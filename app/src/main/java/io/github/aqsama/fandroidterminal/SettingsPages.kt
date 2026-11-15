@@ -132,27 +132,7 @@ internal fun SettingsPage(preferences: Preferences, requestedSection: String? = 
                             AppearanceSettings(font, palette, { font = it; result = "" }, { palette = it; result = "" })
                         }
                         "Extra keyboard keys" -> {
-                            Text(stringResource(R.string.settings_key_row), style = MaterialTheme.typography.titleMedium)
-                            Text(stringResource(R.string.settings_key_row_help), style = MaterialTheme.typography.bodyMedium)
-                            Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(stringResource(R.string.quick_controls), style = MaterialTheme.typography.labelMedium)
-                                    KeyArrangement(listOf("Ctrl", "Alt", "Esc").filter { it in keys })
-                                    Text(stringResource(R.string.additional_keys), style = MaterialTheme.typography.labelMedium)
-                                    KeyArrangement(keys.filter { it !in listOf("Ctrl", "Alt", "Esc") })
-                                }
-                            }
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Preferences.supportedKeys.forEach { name -> FilterChip(name in keys, { keys = if (name in keys) keys - name else if (keys.size < 16) keys + name else keys; result = "" }, enabled = name in keys || keys.size < 16, label = { Text(name) }, leadingIcon = if (name in keys) ({ Icon(painterResource(R.drawable.ic_check), null, Modifier.size(18.dp)) }) else null) } }
-                            keys.forEachIndexed { index, name ->
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(name, Modifier.weight(1f))
-                                    IconButton(enabled = index > 0, onClick = { keys = keys.toMutableList().apply { add(index - 1, removeAt(index)) }; result = "" }) { Icon(painterResource(R.drawable.ic_chevron_up), stringResource(R.string.move_key_up, name)) }
-                                    IconButton(enabled = index < keys.lastIndex, onClick = { keys = keys.toMutableList().apply { add(index + 1, removeAt(index)) }; result = "" }) { Icon(painterResource(R.drawable.ic_chevron_down), stringResource(R.string.move_key_down, name)) }
-                                }
-                            }
-                            Text(stringResource(R.string.key_limit_help), style = MaterialTheme.typography.bodySmall)
-                            Text(stringResource(R.string.settings_modifier_help), style = MaterialTheme.typography.bodySmall)
-                            TextButton(onClick = { keys = listOf("Esc", "Ctrl", "Alt", "Tab", "Up", "Down", "Left", "Right"); result = "" }) { Text(stringResource(R.string.settings_reset_keys)) }
+                            QuickKeyEditor(keys, { keys = it; result = "" })
                         }
                         "Saved commands" -> {
                             Text(stringResource(R.string.settings_command_help))
@@ -313,18 +293,6 @@ internal fun GuestSettingsContent(environment: LinuxEnvironment, count: Int,
             } else message = resources.getString(R.string.check_values)
         }
         Spacer(Modifier.height(8.dp))
-    }
-}
-
-@Composable
-private fun KeyArrangement(keys: List<String>) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (keys.isEmpty()) Text(stringResource(R.string.settings_no_keys), style = MaterialTheme.typography.bodySmall)
-        keys.forEach { name ->
-            val icon = when (name) { "Up" -> R.drawable.ic_key_up; "Down" -> R.drawable.ic_key_down; "Left" -> R.drawable.ic_key_left; "Right" -> R.drawable.ic_key_right; else -> null }
-            val description = when (name) { "Up" -> R.string.key_arrow_up; "Down" -> R.string.key_arrow_down; "Left" -> R.string.key_arrow_left; "Right" -> R.string.key_arrow_right; else -> null }
-            if (icon != null && description != null) Icon(painterResource(icon), stringResource(description), Modifier.size(20.dp)) else Text(name, style = MaterialTheme.typography.labelLarge)
-        }
     }
 }
 

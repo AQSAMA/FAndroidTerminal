@@ -410,4 +410,25 @@
     <string name="opencode_install">تثبيت OpenCode وحفظ اختصار</string>
     <string name="opencode_install_help">اختر Debian أو Ubuntu بمعمارية ARM64 وglibc. راجع متطلبات apt ثم ثبّت أرشيف OpenCode 1.19.5 المثبت مع تحقق SHA-256 واحفظ اختصاراً. لا يدعم هذا المثبت Alpine أو musl. تبقى التغييرات المكتملة بعد الإلغاء أو فشل حفظ الاختصار؛ يمكن إعادة المحاولة بأمان.</string>
     <string name="install_label">تثبيت</string>
+    <string name="keys_preview_help">اضغط مفتاحاً في المعاينة لنقله أو حذفه. تُرتّب المفاتيح من اليسار إلى اليمين.</string>
+    <string name="key_move_before">نقل لليسار</string>
+    <string name="key_move_after">نقل لليمين</string>
+    <string name="keys_available">إضافة مفاتيح · %1$d/16</string>
+    <string name="packages_all">الكل</string>
+    <string name="packages_installed">المثبتة</string>
+    <string name="packages_updates">التحديثات</string>
+    <string name="clear_package_selection">إلغاء التحديد (%1$d)</string>
+    <string name="package_remove_review">مراجعة حذف الحزم</string>
+    <string name="open_external_browser">فتح في متصفح ملفات</string>
+    <string name="external_browser_help">التصفح الخارجي للقراءة فقط. أغلق جلسات هذه البيئة أولاً. يمكن فتح ملفات حتى 64 ميبيبايت؛ صدّر الملفات الأكبر من هنا.</string>
+    <string name="external_browser_unavailable">لا يوجد متصفح مستندات. ثبّت مدير ملفات يدعم مستندات Android.</string>
+    <string name="show_hidden_files">إظهار الملفات المخفية</string>
+    <string name="hide_hidden_files">إخفاء الملفات المخفية</string>
+    <string name="sort_file_name">ترتيب حسب الاسم</string>
+    <string name="sort_file_date">الأحدث أولاً</string>
+    <string name="folder_item_count">%1$d عنصر</string>
+    <string name="file_type_link">رابط</string>
+    <string name="file_type_directory">مجلد</string>
+    <string name="search_files">بحث في هذا المجلد</string>
+    <string name="package_catalog_help">حدّث المستودعات لتصفح جميع الحزم المتاحة. القراءة تستخدم الفهارس المخزنة محلياً.</string>
 </resources>

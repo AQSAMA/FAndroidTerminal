@@ -6,7 +6,7 @@ import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
-data class GuestPackage(val name: String, val installed: String?, val candidate: String?, val architecture: String, val repository: String, val updateAvailable: Boolean = false)
+data class GuestPackage(val name: String, val installed: String?, val candidate: String?, val architecture: String, val repository: String, val updateAvailable: Boolean = false, val description: String = "")
 
 /** Parsers consume machine command output, never terminal cells. Versions remain distribution-local. */
 object PackageMetadata {
@@ -17,7 +17,7 @@ object PackageMetadata {
     fun importNames(text: String): List<String> = names(text.lines().joinToString(" ") { line ->
         if ('\t' in line) line.substringBefore('\t') else line
     })
-    fun apt(available: String, installed: String): List<GuestPackage> {
+    fun apt(available: String, installed: String, descriptions: String = ""): List<GuestPackage> {
         fun rows(text: String) = text.lineSequence().mapNotNull { line ->
             val fields = line.trim().split(Regex("\\s+"))
             if (fields.size < 3 || '/' !in fields[0]) null else {
@@ -26,20 +26,29 @@ object PackageMetadata {
                 else GuestPackage(name, null, fields[1], fields[2], fields[0].substringAfter('/'), line.contains("[upgradable from:"))
             }
         }.toList()
+        val summaries = summaries(descriptions)
         val local = rows(installed).associateBy { it.name to it.architecture }
         val repository = rows(available)
         val remoteKeys = repository.map { it.name to it.architecture }.toSet()
         return (repository.map { it.copy(installed = local[it.name to it.architecture]?.candidate) } +
             local.values.filter { item -> (item.name to item.architecture) !in remoteKeys }
-                .map { it.copy(installed = it.candidate, candidate = null) }).distinctBy { it.name to it.architecture }
+                .map { it.copy(installed = it.candidate, candidate = null) }).distinctBy { it.name to it.architecture }.map { it.copy(description = summaries[it.name].orEmpty()) }
     }
+    private fun summaries(text: String): Map<String, String> = text.lineSequence().mapNotNull { line ->
+        val split = line.indexOf(" - ")
+        if (split < 1) null else line.substring(0, split).substringBefore(':') to line.substring(split + 3).take(1024)
+    }.toMap()
     fun apk(available: String, installed: String, architecture: String, updates: String = ""): List<GuestPackage> {
         fun rows(text: String) = text.lineSequence().mapNotNull { line ->
             Regex("^([a-z0-9][a-z0-9+._-]*)-([0-9][^ ]*)").find(line)?.let { it.groupValues[1] to it.groupValues[2] }
         }.toMap()
         val local = rows(installed); val remote = rows(available)
+        val descriptions = available.lineSequence().mapNotNull { line ->
+            val name = Regex("^([a-z0-9][a-z0-9+._-]*)-[0-9][^ ]* - (.*)$").find(line) ?: return@mapNotNull null
+            name.groupValues[1] to name.groupValues[2].take(1024)
+        }.toMap()
         val upgradeNames = Regex("(?m)^([a-z0-9][a-z0-9+._-]*)-[0-9][^ ]*\\s+<").findAll(updates).map { it.groupValues[1] }.toSet()
-        return (local.keys + remote.keys).map { GuestPackage(it, local[it], remote[it], architecture.trim(), "Configured apk repositories", it in upgradeNames) }
+        return (local.keys + remote.keys).map { GuestPackage(it, local[it], remote[it], architecture.trim(), "Configured apk repositories", it in upgradeNames, descriptions[it].orEmpty()) }
     }
 }
 

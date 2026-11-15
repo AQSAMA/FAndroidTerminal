@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -31,6 +32,8 @@ internal fun PackageScreen(service: TerminalService, initialTarget: String? = nu
     val progress by service.environments.progress.collectAsStateWithLifecycle()
     val batchBusy by service.environments.packageBatchRunning.collectAsStateWithLifecycle()
     val batchOutcomes by service.environments.packageBatchOutcomes.collectAsStateWithLifecycle()
+    var batchOperation by remember { mutableStateOf("Install") }
+    var filter by rememberSaveable { mutableStateOf("All") }
     var batchReview by remember { mutableStateOf<Map<String, List<String>>?>(null) }
     val reviewed by service.environments.packageReview.collectAsStateWithLifecycle()
     val outputs by service.environments.packageOutput.collectAsStateWithLifecycle()
@@ -50,24 +53,67 @@ internal fun PackageScreen(service: TerminalService, initialTarget: String? = nu
         try { service.environments.packageAction(id, service.sessions, operation, names); error = null }
         catch (e: Exception) { error = e.message }
     }
+    val filtered by produceState(initialValue = snapshots.mapValues { it.value.packages }, snapshots, query, filter) {
+        if (query.isNotBlank()) kotlinx.coroutines.delay(120)
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            snapshots.mapValues { (_, snapshot) -> snapshot.packages.filter {
+                (it.name.contains(query, true) || it.description.contains(query, true)) &&
+                    when (filter) { "Installed" -> it.installed != null; "Updates" -> it.updateAvailable; else -> true }
+            } }
+        }
+    }
+    val activeSessions by service.sessions.sessions.collectAsStateWithLifecycle()
+    val attempted = remember { mutableStateListOf<String>() }
+    LaunchedEffect(target, progress.isEmpty(), snapshots.size, activeSessions.size) {
+        if (progress.isEmpty() && !batchBusy) targets.firstOrNull { it.id !in snapshots && it.id !in attempted && activeSessions.none { session -> session.environmentId == it.id } }?.let {
+            attempted += it.id; action(it.id, "Read")
+        }
+    }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.package_context_help), style = MaterialTheme.typography.bodySmall)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(target == null, { target = null; limit = 100 }, label = { Text(stringResource(R.string.all_environments)) })
+        Box {
+            var choosing by remember { mutableStateOf(false) }
+            TextButton({ choosing = true }) { Text(environments.firstOrNull { it.id == target }?.name ?: stringResource(R.string.all_environments)); Icon(painterResource(R.drawable.ic_chevron_down), null) }
+            DropdownMenu(choosing, { choosing = false }) {
+            DropdownMenuItem(text = { Text(stringResource(R.string.all_environments)) }, onClick = { target = null; limit = 100; choosing = false })
             environments.filter { it.ready }.forEach { environment ->
-                FilterChip(target == environment.id, { target = environment.id; limit = 100 }, label = { Text(environment.name) })
+                DropdownMenuItem(text = { Text(environment.name) }, onClick = { target = environment.id; limit = 100; choosing = false })
             }
         }
+        }
         OutlinedTextField(query, { query = it; limit = 100 }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.search_packages)) })
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("All" to R.string.packages_all, "Installed" to R.string.packages_installed, "Updates" to R.string.packages_updates).forEach { (value, label) ->
+                FilterChip(filter == value, { filter = value; limit = 100 }, label = { Text(stringResource(label)) })
+            }
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(enabled = selected.isNotEmpty() && progress.isEmpty() && !batchBusy, onClick = {
+            if (selected.isNotEmpty()) {
+                TextButton({ selected = emptyList() }) { Text(stringResource(R.string.clear_package_selection, selected.size)) }
+                listOf("Upgrade" to R.string.packages_updates, "Remove" to R.string.delete_menu).forEach { (operation, label) ->
+                    val eligible = selected.filter { key ->
+                        snapshots[key.substringBefore('|')]?.packages?.any { row -> row.name == key.substringAfter('|').substringBefore(':') && row.installed != null && (operation != "Upgrade" || row.updateAvailable) } == true
+                    }
+                    TextButton(enabled = eligible.isNotEmpty() && progress.isEmpty() && !batchBusy, onClick = {
+                        val plans = eligible.groupBy({ it.substringBefore('|') }, { it.substringAfter('|') })
+                        try {
+                            service.environments.batchPackages(plans, service.sessions, if (operation == "Remove") "Review removal" else "Review upgrades")
+                            batchOperation = operation; batchReview = plans
+                        } catch (e: Exception) { error = e.message }
+                    }) { Text(stringResource(label)) }
+                }
+            }
+            if (selected.isNotEmpty()) TextButton(enabled = progress.isEmpty() && !batchBusy, onClick = {
                 val plans = selected.groupBy({ it.substringBefore('|') }, { it.substringAfter('|') })
-                try { service.environments.batchPackages(plans, service.sessions, "Review"); batchReview = plans }
+                try { service.environments.batchPackages(plans, service.sessions, "Review"); batchOperation = "Install"; batchReview = plans }
                 catch (e: Exception) { error = e.message }
             }) { Text(stringResource(R.string.package_batch_review)) }
+            Box {
+                var menu by remember { mutableStateOf(false) }
+                IconButton({ menu = true }) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.input_actions_short)) }
+                DropdownMenu(menu, { menu = false }) {
             TextButton(enabled = targets.isNotEmpty() && progress.isEmpty() && !batchBusy, onClick = {
                 val plans = targets.associate { it.id to emptyList<String>() }
-                try { service.environments.batchPackages(plans, service.sessions, "Review upgrades"); batchReview = plans }
+                try { service.environments.batchPackages(plans, service.sessions, "Review upgrades"); batchOperation = "Upgrade"; batchReview = plans }
                 catch (e: Exception) { error = e.message }
             }) { Text(stringResource(R.string.package_batch_upgrade)) }
             TextButton({ editingProfile = null; importing = true }) { Text(stringResource(R.string.import_package_names)) }
@@ -90,17 +136,19 @@ internal fun PackageScreen(service: TerminalService, initialTarget: String? = nu
                 context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
             }) { Text(stringResource(R.string.share_label)) }
         }
+            } }
         error?.let { Text(operationLabel(it), color = MaterialTheme.colorScheme.error) }
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (targets.isEmpty()) item { Text(stringResource(R.string.package_no_environment)) }
             targets.forEach { environment ->
                 val snapshot = snapshots[environment.id]
-                val matching = snapshot?.packages.orEmpty().filter { it.name.contains(query, true) }
+                val matching = filtered[environment.id].orEmpty()
                 item(key = environment.id) {
                     Text("${environment.name} · ${environment.distribution} ${environment.release} · PRoot", style = MaterialTheme.typography.titleMedium)
                     Text(if (snapshot == null) stringResource(R.string.package_not_loaded) else
                         stringResource(R.string.package_freshness, java.util.Date(snapshot.readAt).toString(), snapshot.refreshedAt?.let { java.util.Date(it).toString() } ?: stringResource(R.string.package_refresh_unknown)),
                         style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.package_catalog_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     batchOutcomes[environment.id]?.let { Text(operationLabel(it), style = MaterialTheme.typography.bodySmall) }
                     if (environment.provisioning.isNotBlank()) {
                         Text(stringResource(R.string.provisioning_status, operationLabel(environment.provisioning), environment.packagePlan))
@@ -131,8 +179,11 @@ internal fun PackageScreen(service: TerminalService, initialTarget: String? = nu
                 }
                 items(matching.take(limit), key = { "${environment.id}|${it.name}|${it.architecture}" }) { row ->
                     val key = "${environment.id}|${row.name}" + if (environment.distribution != "alpine" && row.architecture != "all") ":${row.architecture}" else ""
-                    ListItem(modifier = Modifier.toggleable(key in selected, role = Role.Checkbox, onValueChange = { checked -> selected = if (!checked) selected - key else if (selected.size < 100) selected + key else selected }), headlineContent = { Text(row.name) }, supportingContent = {
-                        Text((if (row.updateAvailable) stringResource(R.string.package_update_available) + "\n" else "") + stringResource(R.string.package_versions, row.installed ?: "—", row.candidate ?: "—") + "\n${row.architecture} · ${row.repository}")
+                    ListItem(modifier = Modifier.animateItem().toggleable(key in selected, role = Role.Checkbox, onValueChange = { checked -> selected = if (!checked) selected - key else if (selected.size < 100) selected + key else selected }), headlineContent = { Text(row.name) }, supportingContent = {
+                        Column {
+                        if (row.description.isNotBlank()) Text(row.description, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text((if (row.updateAvailable) stringResource(R.string.package_update_available) + "\n" else "") + stringResource(R.string.package_versions, row.installed ?: "—", row.candidate ?: "—") + "\n${row.architecture} · ${row.repository}", style = MaterialTheme.typography.bodySmall)
+                        }
                     }, leadingContent = {
                         Checkbox(key in selected, null)
                     })
@@ -161,7 +212,7 @@ internal fun PackageScreen(service: TerminalService, initialTarget: String? = nu
             }) { Text(stringResource(R.string.run_label)) } }, dismissButton = { TextButton({ review = null }) { Text(stringResource(R.string.cancel_label)) } })
     }
     batchReview?.let { plans ->
-        AlertDialog(onDismissRequest = { batchReview = null }, title = { Text(stringResource(R.string.package_batch_review)) },
+        AlertDialog(onDismissRequest = { batchReview = null }, title = { Text(stringResource(when (batchOperation) { "Remove" -> R.string.package_remove_review; "Upgrade" -> R.string.package_batch_upgrade; else -> R.string.package_batch_review })) },
             text = { LazyColumn {
                 item { Text(stringResource(R.string.package_operation_warning)) }
                 plans.forEach { (id, names) -> item {
@@ -172,7 +223,7 @@ internal fun PackageScreen(service: TerminalService, initialTarget: String? = nu
                 } }
             } },
             confirmButton = { TextButton(enabled = !batchBusy && progress.isEmpty() && plans.all { (id, names) -> reviewed[id] == names }, onClick = {
-                try { service.environments.batchPackages(plans, service.sessions, if (plans.values.all { it.isEmpty() }) "Upgrade" else "Install"); batchReview = null }
+                try { service.environments.batchPackages(plans, service.sessions, batchOperation); batchReview = null }
                 catch (e: Exception) { error = e.message }
             }) { Text(stringResource(R.string.run_label)) } },
             dismissButton = { TextButton({ batchReview = null }) { Text(stringResource(R.string.cancel_label)) } })

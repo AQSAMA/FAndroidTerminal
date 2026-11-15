@@ -46,7 +46,7 @@ class SettingsUiTest {
         rule.onNodeWithText("Unsaved changes").assertIsDisplayed()
         rule.onNodeWithContentDescription(context.getString(R.string.back_label)).performClick()
         rule.onNodeWithText("Extra keyboard keys").performClick()
-        rule.onNodeWithText("Home").performClick()
+        rule.onNodeWithText("+ Home").performClick()
         rule.onNodeWithText("Save changes").performClick()
         rule.waitUntil(5000) { "Home" in original.keys }
         assertEquals(14, original.font)
