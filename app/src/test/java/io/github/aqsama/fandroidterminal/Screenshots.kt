@@ -23,6 +23,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import io.github.aqsama.fandroidterminal.designsystem.TerminalTheme
 import io.github.aqsama.fandroidterminal.runtime.QuickKeyLayout
 import io.github.aqsama.fandroidterminal.runtime.linux.LinuxEnvironment
+import io.github.aqsama.fandroidterminal.runtime.linux.ReadOnlyGuestFiles
 import io.github.aqsama.fandroidterminal.sessions.SessionStatus
 import io.github.aqsama.fandroidterminal.terminal.TerminalSchemes
 import org.junit.Test
@@ -162,7 +163,7 @@ class Screenshots {
     @Test fun environments() = shot("11-environments") {
         Column {
             ScreenBar("Environments", R.drawable.ic_environments, {})
-            EnvironmentList(listOf(debian, ubuntu, alpine), mapOf(null to 1, "d1" to 2, "u1" to 1), 1, mapOf("a1" to "Downloading Alpine: 45%"), true,
+            EnvironmentList(listOf(debian, ubuntu, alpine), mapOf(null to 1, "d1" to 3, "u1" to 1), 1, mapOf("a1" to "Downloading Alpine: 45%"), true,
                 dismissError = {}, install = {}, restore = {}, restoreDetails = {}, open = {}, files = {}, settings = {}, manageSessions = {}, action = { _, _ -> }, cancel = {}, archivedCounts = mapOf("d1" to 1))
         }
     }
@@ -174,7 +175,8 @@ class Screenshots {
         val current = LocalDensity.current
         CompositionLocalProvider(LocalDensity provides Density(current.density, scale)) {
             Column(Modifier.fillMaxSize()) {
-                ScreenBar(stringResource(screen.titleRes), screen.iconRes, {})
+                ScreenBar(if (screen is Screen.Files) stringResource(R.string.files_in, debian.name)
+                    else stringResource(screen.titleRes), screen.iconRes, {})
                 Box(Modifier.weight(1f)) { content(prefs) }
             }
         }
@@ -196,7 +198,7 @@ class Screenshots {
         UnkernelLaunch(remember { UnkernelOwner().apply { state = UnkernelImage.State.Ready } }, {})
     }
 
-    @Test fun tools() = destination("16-device", Screen.Device) { DeviceToolsScreen {} }
+    @Test fun tools() = destination("16-device", Screen.Device) { DeviceToolsScreen(onBack = {}) }
     @Test fun launchers() = destination("17-launchers", Screen.Launchers) {
         LauncherScreen(it, listOf(debian), {}, { false }, packages = {})
     }
@@ -214,7 +216,7 @@ class Screenshots {
     @Test fun guest() = shot("23-guest") {
         Column {
             ScreenBar(debian.name, Screen.Environments.iconRes, {})
-            GuestSettingsContent(debian, 2, emptyMap(), {}, archivedCount = 1) { _, _ -> }
+            GuestSettingsContent(debian, 3, emptyMap(), {}, archivedCount = 1) { _, _ -> }
         }
     }
     @Test fun newLinux() = destination("24-new-linux", Screen.Environments, dark = false) {
@@ -290,4 +292,22 @@ class Screenshots {
         }
     }
 
+    @Test fun liveDirectory() = destination("35-live-folders", Screen.Files("d1")) {
+        val directory = ReadOnlyGuestFiles.Directory(listOf(
+            ReadOnlyGuestFiles.Entry("src", true, 0),
+            ReadOnlyGuestFiles.Entry("assets", true, 0),
+            ReadOnlyGuestFiles.Entry("README.md", false, 374),
+            ReadOnlyGuestFiles.Entry("main.kt", false, 1953),
+        ))
+        ReadOnlyFilesContent(debian.name, 3, "/root/app", directory, false, false, { _, _ -> }, {}, {}, {})
+    }
+
+    @Test fun livePreview() = destination("36-live-preview", Screen.Files("d1"), dark = false) {
+        val text = ReadOnlyGuestFiles.Text("# App notes\n\n- Test the new parser.\n- Keep the original data.\n")
+        ReadOnlyFilesContent(debian.name, 3, "/root/app/README.md", text, true, false, { _, _ -> }, {}, {}, {})
+    }
+
+    @Test fun chooseSession() = shot("37-new-session") {
+        SessionChooserContent(listOf(debian, ubuntu, alpine), noActions) {}
+    }
 }

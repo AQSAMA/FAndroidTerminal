@@ -153,7 +153,7 @@ internal fun SessionRow(
                             overflow = TextOverflow.Ellipsis,
                         )
                         if (directClose != null && session.archived) {
-                            Text(stringResource(R.string.sidebar_archived_header), style = MaterialTheme.typography.labelSmall,
+                            Text(stringResource(R.string.studio_is_archived), style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -174,12 +174,10 @@ internal fun SessionRow(
                     }
                     SessionStatusChip(session.status)
                     if (directClose != null) {
-                        IconButton(onClick = directClose) {
-                            Icon(
-                                painterResource(R.drawable.ic_delete),
-                                stringResource(R.string.close_named_session, session.title, environmentName),
-                                tint = MaterialTheme.colorScheme.error,
-                            )
+                        val stop = stringResource(R.string.close_named_session, session.title, environmentName)
+                        TextButton(onClick = directClose, modifier = Modifier.semantics { contentDescription = stop },
+                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                            Text(stringResource(if (session.status is SessionStatus.Exited) R.string.close_label else R.string.tabs_end_session))
                         }
                         IconButton(onClick = { menu = true }) {
                             Icon(
@@ -290,7 +288,7 @@ internal fun SessionStatusMark(status: SessionStatus, modifier: Modifier = Modif
     val alpha = if (archived) .7f else 1f
     val tone = when (status) {
         SessionStatus.Running -> if (scheme.surface.luminance() < .5f) Color(0xFF5AD28A) else Color(0xFF167643)
-        SessionStatus.Starting -> scheme.tertiary
+        SessionStatus.Starting, SessionStatus.Closing -> scheme.tertiary
         is SessionStatus.Exited -> scheme.outline
         is SessionStatus.Failed -> scheme.error
     }.copy(alpha = alpha)
@@ -367,10 +365,10 @@ private fun ExecutionModePill(mode: ExecutionMode) {
 private fun SessionStatusChip(status: SessionStatus) {
     when (status) {
         SessionStatus.Running -> Unit
-        SessionStatus.Starting -> {
+        SessionStatus.Starting, SessionStatus.Closing -> {
             Spacer(Modifier.width(6.dp))
             Text(
-                stringResource(R.string.sidebar_starting_short),
+                stringResource(if (status == SessionStatus.Closing) R.string.status_closing else R.string.sidebar_starting_short),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

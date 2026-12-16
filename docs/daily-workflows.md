@@ -2,7 +2,7 @@
 
 ## Start and switch a session
 
-**+** repeats the current environment and execution mode; hold **+** to see all
+**+** repeats the environment with ordinary app permissions. Hold **+** to see all
 available modes. The session name opens **Jump to…**, a searchable list of sessions
 and tools, not a command prompt. Archive hides a tab without stopping its process;
 restore brings it back. Close names the process and discards its terminal history.
@@ -21,9 +21,11 @@ the native text size; Appearance provides an alternative.
    ARM64. Read the required space and confirm the instance name. An installation
    is Ready only after the guest verification. Cancel or retry from the same card;
    other environments are not removed.
-2. Open a terminal, or close that environment's active and archived sessions
-   before Files, package changes or guest ownership operations. **Review sessions**
-   shows which processes block the action. Archiving alone does not release a lock.
+2. Open a terminal. During regular PRoot sessions, **Files** can show a
+   read-only folder listing or small text preview when safe. For writes, package
+   changes and guest ownership operations use **Review sessions**. Archiving alone
+   does not release a lock. **Keep working and return later** pins a shortcut,
+   not a queued operation. Confirm every change yourself.
 3. **Packages** searches and filters the selected environment's catalog. Refresh
    potentially stale metadata, select packages and review the operation before
    applying it. A preview is advisory; the repository can change. Bulk selections
@@ -77,6 +79,9 @@ not change the kernel.
 
 Open **Device tools** for battery information (with explicit JSON copy), vibration,
 a permission-gated torch, and Android connectivity/volume panels. Camera permission
-is requested only when the torch needs it. Turning on the torch in this screen
+is requested only when the torch needs it. The optional brightness control
+affects this window, not Android settings. Reset it to follow the system. The
+temporary screen-on timer lasts ten minutes or until the app leaves the foreground.
+It is separate from the terminal's persistent keep-awake preference. Turning on the torch in this screen
 does not authorize the VM to use it. See the [phone checklist](phone-acceptance.md)
 for missing-hardware, denied-permission and lifecycle checks.

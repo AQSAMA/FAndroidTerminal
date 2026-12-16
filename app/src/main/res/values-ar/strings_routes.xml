@@ -7,15 +7,11 @@
     <string name="routes_android_shell">تفتح فوراً بلا تنزيل لينكس، وتعمل بأذونات التطبيق.</string>
     <string name="routes_optional_vm">آلة Alpine Linux افتراضية</string>
     <string name="routes_vm_intro">اختيارية. لها نواتها وقرصها الخاص وحزمها المنفصلة.</string>
-    <string name="routes_environment_lock">أغلق كل جلسات هذه البيئة، بما فيها المؤرشفة، لاستخدام الملفات أو إدارة الحزم.</string>
-    <string name="routes_guest_lock">أغلق كل جلسات هذه البيئة، بما فيها المؤرشفة، لاستخدام الملفات أو إدارة الحزم أو حفظ الإعدادات.</string>
-    <string name="routes_packages_lock">أغلق كل جلسات هذه البيئة، بما فيها المؤرشفة، قبل تعديل الحزم أو تحديث القائمة.</string>
     <string name="routes_package_empty">ثبّت لينكس المتكامل لاستخدام الحزم</string>
     <string name="routes_package_empty_hint">اختر Debian أو Ubuntu أو Alpine. تُثبّت هذه الحزم داخل لينكس، لا كتطبيقات أندرويد.</string>
     <string name="routes_package_empty_pending">لا توجد بيئة لينكس جاهزة بعد</string>
     <string name="routes_package_pending_hint">تحقّق من التثبيت غير المكتمل في البيئات أو ثبّت بيئة جديدة.</string>
     <string name="routes_package_unsupported_hint">يمكن تثبيت برامج لينكس بشكل منفصل على القرص الخاص بآلة Alpine الافتراضية.</string>
-    <string name="routes_browse_packages">تصفّح الحزم</string>
     <string name="routes_footer_actions">الإجراءات</string>
     <plurals name="routes_review_sessions">
         <item quantity="zero">راجع الجلسات</item>
@@ -27,7 +23,6 @@
     </plurals>
     <string name="routes_browse_only">للتصفّح فقط</string>
     <string name="routes_packages_browse_only">الحزم · للتصفّح فقط</string>
-    <string name="routes_files_locked">الملفات مقفلة</string>
     <string name="routes_catalog_locked">قائمة الحزم مقفلة</string>
     <string name="routes_arm64_required">لينكس المتكامل يتطلب ARM64</string>
     <string name="routes_vm_package_choice">اختر الحزم من داخل الآلة الافتراضية.</string>
@@ -42,7 +37,7 @@
         <item quantity="other">أغلق %1$d جلسة لحفظ الإعدادات. يشمل ذلك الجلسات المؤرشفة.</item>
     </plurals>
     <string name="routes_all_integrated">جميع البيئات المتكاملة</string>
-    <string name="routes_blocker_with_archived">%1$s · %2$s</string>
+    <string name="routes_blocker_with_archived">%1$s، منها %2$s</string>
     <string name="routes_guest_draft_note">يمكنك التعديل الآن. تبقى المسودة هنا حتى تحفظها أو تتخلى عنها.</string>
     <string name="routes_discard_guest_draft">تجاهل المسودة</string>
     <string name="routes_discard_guest_draft_prompt">هل تريد تجاهل هذه التعديلات؟ لن تتغيّر الإعدادات المحفوظة.</string>

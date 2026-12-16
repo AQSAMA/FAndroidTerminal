@@ -31,8 +31,8 @@ internal suspend fun recoverInstallation(
             provisioning = when {
                 latest.packagePlan.isBlank() -> latest.provisioning
                 latest.provisioning in setOf("Complete", "Skipped") -> latest.provisioning
-                failure is CancellationException -> "Cancelled; rootfs ready. Retry or skip packages."
-                else -> "Failed; rootfs ready. Retry or edit packages."
+                failure is CancellationException -> PACKAGE_CANCELLED
+                else -> PACKAGE_FAILED
             },
         )
         failure is CancellationException -> latest.copy(state = "Cancelled — retry when ready")

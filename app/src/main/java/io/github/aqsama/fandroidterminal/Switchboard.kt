@@ -81,7 +81,8 @@ internal fun Switchboard(sessions: List<SessionListEntry>, selectedId: String?, 
             }
         }
         if (tools.isNotEmpty() || showCommands) item { StudioHeading(stringResource(R.string.tools_label)) }
-        items(tools, key = { it.first.encode() }) { (screen, label) ->
+        if (showCommands) item { StudioAction(R.drawable.ic_commands, commandLabel, detail = stringResource(R.string.studio_open_commands), click = commands) }
+        items(tools.sortedByDescending { it.first == Screen.Launchers }, key = { it.first.encode() }) { (screen, label) ->
             val scope = when (screen) {
                 is Screen.Files -> if (occupied) stringResource(R.string.studio_restricted_files, currentName.orEmpty()) else currentName
                 is Screen.Packages -> if (occupied) stringResource(R.string.studio_restricted_packages, currentName.orEmpty()) else currentName
@@ -92,7 +93,6 @@ internal fun Switchboard(sessions: List<SessionListEntry>, selectedId: String?, 
             }
             StudioAction(screen.iconRes, label, detail = scope) { navigate(screen) }
         }
-        if (showCommands) item { StudioAction(R.drawable.ic_commands, commandLabel, detail = stringResource(R.string.studio_open_commands), click = commands) }
         if (tools.isEmpty() && matches.isEmpty() && !showCommands) item {
             Text(stringResource(R.string.no_matching_actions), Modifier.padding(vertical = 16.dp))
         }

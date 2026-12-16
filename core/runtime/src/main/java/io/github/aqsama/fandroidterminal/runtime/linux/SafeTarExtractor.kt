@@ -1,37 +1,21 @@
 // Adapted from Horus 02d6fdd (MIT), Copyright (c) 2026 0x1379.
-// Changes: standalone API, cooperative cancellation, checksum/EOF checks, shared operation buffer, bounded hardlink copies.
+// Changes: separate framing and confined writes, bounded metadata, cancellation, checksums and EOF validation.
 package io.github.aqsama.fandroidterminal.runtime.linux
 
+import io.github.aqsama.fandroidterminal.runtime.linux.SafeTarExtractor.UnsafeArchiveException
 import java.io.EOFException
 import java.io.File
-import java.io.FileInputStream
-import java.io.FileOutputStream
-import java.io.OutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.util.zip.GZIPInputStream
 import org.tukaani.xz.XZInputStream
 
-/**
- * Streaming tar.gz / tar.xz extraction that never lets an archive entry escape the
- * destination root:
- *  - entry names are rejected when absolute, containing "..", or empty;
- *  - every written path's parent is resolved and must stay under the root, so
- *    a symlink planted earlier in the same archive cannot redirect a later
- *    write outside the root;
- *  - hardlink targets must resolve under the root;
- *  - entry count, per-file size, and total size are bounded;
- *  - device/fifo entries are skipped and recorded (a distro rootfs does not
- *    need them under PRoot).
- *
- * Supported formats: ustar (with prefix), GNU long names ('L'), and pax
- * extended headers ('x'/'g') carrying a `path=` override. Sizes must be plain
- * octal; GNU base-256 sizes are rejected.
- *
- * The compression comes from the catalog entry, never from sniffing the file:
- * a pinned archive is exactly one format.
- */
+enum class ArchiveFormat { TAR_GZ, TAR_XZ }
+
+/** Streaming installation into an exclusive staging tree. The catalog, not the file, selects compression. */
 class SafeTarExtractor(
   private val checkCancelled: () -> Unit = {},
   private val maxEntries: Int = 100_000,
@@ -53,363 +37,287 @@ class SafeTarExtractor(
   class UnsafeArchiveException(message: String) : IOException(message)
 
   fun extract(archive: File, destinationRoot: File, format: ArchiveFormat): Summary {
-    if (Files.isSymbolicLink(destinationRoot.toPath())) throw UnsafeArchiveException("destination root is a link")
-    val rootCanonical = destinationRoot.canonicalFile
-    if (!rootCanonical.isDirectory) throw IOException("destination root is not a directory")
-    var entries = 0
-    var files = 0
-    var dirs = 0
-    var symlinks = 0
-    var hardlinks = 0
-    var total = 0L
-    var consumed = 0L
-    val skipped = mutableListOf<String>()
-    var nextPathOverride: String? = null
-    var globalPathOverride: String? = null
+    require(maxEntries >= 0 && maxFileBytes >= 0 && maxTotalBytes >= 0 && xzMemoryLimitKiB >= 0)
+    val destination = destinationRoot.toPath()
+    if (Files.isSymbolicLink(destination)) throw UnsafeArchiveException("destination root is a link")
+    if (!Files.isDirectory(destination, NOFOLLOW_LINKS)) throw IOException("destination root is not a directory")
+    checkCancelled()
+    val tree = TarTree(destination.toRealPath())
+    return archive.inputStream().use { source ->
+      val decoded = when (format) {
+        ArchiveFormat.TAR_GZ -> GZIPInputStream(source, 65536)
+        ArchiveFormat.TAR_XZ -> XZInputStream(source.buffered(65536), xzMemoryLimitKiB)
+      }
+      decoded.use { Extraction(it, tree).run() }
+    }
+  }
 
-    FileInputStream(archive).use { fileInput ->
-      decompress(fileInput, format).use { input ->
-        val header = ByteArray(512)
-        // Per-extraction, not per-entry: rootfs images contain tens of thousands of small files.
-        val buffer = ByteArray(1 shl 16)
-        fun skip(size: Long) = transfer(input, null, size, buffer)
-        while (true) {
-          checkCancelled()
-          if (!readFully(input, header)) throw EOFException("missing tar end blocks")
-          if (header.all { it == 0.toByte() }) {
-            if (!readFully(input, header)) throw UnsafeArchiveException("truncated end-of-archive")
-            if (header.all { it == 0.toByte() }) {
-              // Force decoder footer/CRC checks. A tar writer may add whole zero blocks.
-              while (true) {
-                checkCancelled()
-                val read = input.read(buffer)
-                if (read < 0) break
-                consumed += read
-                if (consumed > maxTotalBytes * 2) throw UnsafeArchiveException("tar stream exceeds byte budget")
-                for (i in 0 until read) if (buffer[i] != 0.toByte()) {
-                  throw UnsafeArchiveException("unexpected data after tar end")
-                }
-              }
-              break
-            }
-            throw UnsafeArchiveException("single zero block in tar stream")
-          }
-          if (++entries > maxEntries) throw UnsafeArchiveException("archive exceeds $maxEntries entries")
-          val expectedChecksum = parseOctal(header, 148, 8)
-          val checksum = header.indices.sumOf { if (it in 148..155) 32 else header[it].toInt() and 255 }
-          if (expectedChecksum != checksum.toLong()) throw UnsafeArchiveException("tar checksum mismatch")
-          val size = parseOctal(header, 124, 12)
-          if (size < 0 || size > maxFileBytes) throw UnsafeArchiveException("unreasonable entry size $size")
-          val typeFlag = header[156]
-          val isPaxHeader = typeFlag == 'x'.code.toByte() || typeFlag == 'g'.code.toByte()
-          val isLongNameHeader = typeFlag == 'L'.code.toByte()
-          val name = if (isPaxHeader || isLongNameHeader) {
-            fixedString(header, 0, 100).takeIf { it.isNotEmpty() }
-          } else {
-            entryName(header, globalPathOverride, nextPathOverride)
-          }
-            ?: throw UnsafeArchiveException("missing entry name")
-          val paddedSize = (size + 511) / 512 * 512
-          consumed += paddedSize + 512
-          if (consumed > maxTotalBytes * 2) throw UnsafeArchiveException("tar stream exceeds byte budget")
+  /** One reader and one transfer buffer per extraction, not per file. */
+  private inner class Extraction(private val input: InputStream, private val tree: TarTree) {
+    private val buffer = ByteArray(65536)
+    private val header = TarHeader()
+    private val global = Overrides()
+    private val local = Overrides()
+    private var awaitingEntry = false
+    private var remainingStream = if (maxTotalBytes > Long.MAX_VALUE / 2) Long.MAX_VALUE else maxTotalBytes * 2
+    private var remainingOutput = maxTotalBytes
+    private var entries = 0
+    private var files = 0
+    private var directories = 0
+    private var symlinks = 0
+    private var hardlinks = 0
+    private val skipped = mutableListOf<String>()
 
-          when (typeFlag) {
-            'L'.code.toByte() -> {
-              nextPathOverride = readInlineString(input, size).trimEnd('\u0000', '\n')
-              skip(paddedSize - size)
-              continue
-            }
-            'x'.code.toByte() -> {
-              val records = readInlineBytes(input, size)
-              nextPathOverride = parsePaxPath(records)
-              skip(paddedSize - size)
-              continue
-            }
-            'g'.code.toByte() -> {
-              val records = readInlineBytes(input, size)
-              parsePaxPath(records)?.let { globalPathOverride = it }
-              skip(paddedSize - size)
-              continue
-            }
-          }
+    fun run(): Summary {
+      while (true) {
+        checkCancelled()
+        readFully(header.bytes)
+        if (header.empty()) break
+        if (entries >= maxEntries) throw UnsafeArchiveException("archive exceeds $maxEntries entries")
+        entries++
+        header.verify()
+        val type = header.type
+        val metadata = type == 'L' || type == 'K' || type == 'x' || type == 'g'
+        val size = if (metadata) header.size else local.size ?: global.size ?: header.size
+        if (size > maxFileBytes) throw UnsafeArchiveException("unreasonable entry size $size")
+        val padding = (512 - size % 512) % 512
+        // Debit each quantity independently; even malicious PAX sizes cannot overflow a sum.
+        chargeStream(512)
+        chargeStream(size)
+        chargeStream(padding)
+        if (metadata) {
+          metadata(type, size)
+        } else {
+          materialize(type, size)
+          local.clear()
+          awaitingEntry = false
+        }
+        transfer(input, null, padding)
+      }
+      finish()
+      return Summary(entries, files, directories, symlinks, hardlinks, skipped, maxTotalBytes - remainingOutput)
+    }
 
-          val safeRelative = sanitizeRelativeName(name)
-          if (safeRelative == null) {
-            // Alpine's official minirootfs starts with a root-directory entry
-            // named "./". It has no payload and must not be treated as a
-            // filesystem path outside the extraction root.
-            if ((name == "." || name == "./") && typeFlag == '5'.code.toByte()) {
-              skip(paddedSize)
-              nextPathOverride = null
-              continue
-            }
-            throw UnsafeArchiveException("unsafe entry name \"$name\"")
-          }
-          val target = File(rootCanonical, safeRelative)
-          ensureUnderRoot(rootCanonical, target)
-
-          when (typeFlag) {
-            '5'.code.toByte() -> {
-              ensureCanonicalUnderRoot(rootCanonical, target)
-              if (!target.isDirectory && !target.mkdirs() && !target.isDirectory) {
-                throw IOException("cannot create directory ${target.relativeToOrNull(rootCanonical)}")
-              }
-              dirs++
-              applyMode(target, header, isDirectory = true)
-              skip(paddedSize)
-            }
-            '2'.code.toByte() -> {
-              val linkTarget = fixedString(header, 157, 100)
-              if (linkTarget.isEmpty()) throw UnsafeArchiveException("symlink without target")
-              ensureParentDirectory(target, rootCanonical)
-              removeEntry(target)
-              Files.createSymbolicLink(
-                target.toPath(),
-                java.nio.file.Paths.get(linkTarget),
-              )
-              symlinks++
-              skip(paddedSize)
-            }
-            '1'.code.toByte() -> {
-              val linkTarget = sanitizeRelativeName(fixedString(header, 157, 100))
-                ?: throw UnsafeArchiveException("unsafe hardlink target")
-              val source = File(rootCanonical, linkTarget)
-              ensureUnderRoot(rootCanonical, source)
-              ensureCanonicalUnderRoot(rootCanonical, source)
-              if (!source.isFile) throw UnsafeArchiveException("hardlink target is not a regular file")
-              ensureParentDirectory(target, rootCanonical)
-              removeEntry(target)
-              total += source.length()
-              if (total > maxTotalBytes) throw UnsafeArchiveException("hardlinks exceed byte budget")
-              source.inputStream().use { sourceInput ->
-                FileOutputStream(target).use { output -> transfer(sourceInput, output, source.length(), buffer) }
-              }
-              target.setExecutable(source.canExecute(), false)
-              hardlinks++
-              skip(paddedSize)
-            }
-            '0'.code.toByte(), 0.toByte(), '7'.code.toByte() -> {
-              total += size
-              if (total > maxTotalBytes) throw UnsafeArchiveException("archive exceeds total byte budget")
-              // writeRegularFile consumes exactly `size` bytes from the stream.
-              writeRegularFile(input, target, size, rootCanonical, buffer)
-              skip(paddedSize - size)
-              applyMode(target, header, isDirectory = false)
-              files++
-            }
-            '3'.code.toByte(), '4'.code.toByte(), '6'.code.toByte() -> {
-              if (skipped.size < 32) skipped.add("$safeRelative (type ${typeFlag.toInt().toChar()})")
-              skip(paddedSize)
-            }
-            else -> throw UnsafeArchiveException("unsupported tar entry type ${typeFlag.toInt().toChar()}")
-          }
-          nextPathOverride = null
+    private fun metadata(type: Char, size: Long) {
+      if (size !in 1..1048576L) throw UnsafeArchiveException("unreasonable inline record size")
+      if (header.bytes[0] == 0.toByte()) throw UnsafeArchiveException("missing entry name")
+      val bytes = ByteArray(size.toInt())
+      readFully(bytes)
+      if (type != 'g') awaitingEntry = true
+      when (type) {
+        'x' -> local.parsePax(bytes)
+        'g' -> global.parsePax(bytes)
+        'L', 'K' -> {
+          val value = bytes.decodeToString(throwOnInvalidSequence = true).trimEnd('\u0000', '\n')
+          if (value.isEmpty() || '\u0000' in value) throw UnsafeArchiveException("invalid GNU long name")
+          if (type == 'L') local.path = value else local.link = value
         }
       }
     }
-    return Summary(entries, files, dirs, symlinks, hardlinks, skipped, total)
-  }
 
-  private fun decompress(input: InputStream, format: ArchiveFormat): InputStream = when (format) {
-    ArchiveFormat.TAR_GZ -> GZIPInputStream(input, 1 shl 16)
-    ArchiveFormat.TAR_XZ -> XZInputStream(input.buffered(1 shl 16), xzMemoryLimitKiB)
-  }
-
-  private fun entryName(header: ByteArray, globalPathOverride: String?, nextPathOverride: String?): String? {
-    val override = nextPathOverride ?: globalPathOverride
-    if (override != null && override.isNotEmpty()) return override
-    val name = fixedString(header, 0, 100)
-    if (name.isEmpty()) return null
-    val magic = fixedString(header, 257, 6)
-    if (magic.startsWith("ustar")) {
-      val prefix = fixedString(header, 345, 155)
-      if (prefix.isNotEmpty()) return "$prefix/$name"
+    private fun materialize(type: Char, size: Long) {
+      val raw = local.path ?: global.path ?: header.name()
+      // Alpine starts with a marker for guest /; never chmod the staging directory itself.
+      if (type == '5' && (raw == "." || raw == "./")) {
+        transfer(input, null, size)
+        return
+      }
+      val name = sanitizeRelativeName(raw) ?: throw UnsafeArchiveException("unsafe entry name \"$raw\"")
+      when (type) {
+        '0', '\u0000', '7' -> {
+          reserveOutput(size)
+          val executable = header.executable
+          tree.write(name, executable) { output -> transfer(input, output, size) }
+          files++
+          return
+        }
+        '5' -> {
+          tree.directory(name)
+          directories++
+        }
+        '2' -> {
+          val link = local.link ?: global.link ?: header.link()
+          if (link.isEmpty() || '\u0000' in link) throw UnsafeArchiveException("symlink without target")
+          tree.link(name, link)
+          symlinks++
+        }
+        '1' -> {
+          val link = sanitizeRelativeName(local.link ?: global.link ?: header.link())
+            ?: throw UnsafeArchiveException("unsafe hardlink target")
+          val source = tree.source(link)
+          val length = Files.size(source)
+          reserveOutput(length)
+          Files.newInputStream(source, NOFOLLOW_LINKS).use { sourceInput ->
+            tree.write(name, Files.isExecutable(source)) { output -> transfer(sourceInput, output, length) }
+          }
+          hardlinks++
+        }
+        '3', '4', '6' -> if (skipped.size < 32) skipped.add("$name (type $type)")
+        else -> throw UnsafeArchiveException("unsupported tar entry type $type")
+      }
+      transfer(input, null, size)
     }
-    return name
+
+    private fun chargeStream(count: Long) {
+      if (count > remainingStream) throw UnsafeArchiveException("tar stream exceeds byte budget")
+      remainingStream -= count
+    }
+
+    private fun reserveOutput(size: Long) {
+      if (size > maxFileBytes || size > remainingOutput) throw UnsafeArchiveException("archive exceeds total byte budget")
+      remainingOutput -= size
+    }
+
+    private fun finish() {
+      if (awaitingEntry) throw UnsafeArchiveException("metadata without a following entry")
+      readFully(header.bytes)
+      if (!header.empty()) throw UnsafeArchiveException("single zero block in tar stream")
+      // Read through the compression footer (including CRC), accepting only complete zero blocks.
+      var extra = 0
+      while (true) {
+        checkCancelled()
+        val count = input.read(buffer)
+        if (count < 0) break
+        if (count == 0) throw EOFException("stalled tar decoder")
+        chargeStream(count.toLong())
+        for (i in 0 until count) if (buffer[i] != 0.toByte()) throw UnsafeArchiveException("unexpected data after tar end")
+        extra = (extra + count) % 512
+      }
+      if (extra != 0) throw UnsafeArchiveException("truncated tar padding")
+    }
+
+    private fun readFully(bytes: ByteArray) {
+      var offset = 0
+      while (offset < bytes.size) {
+        checkCancelled()
+        val count = input.read(bytes, offset, minOf(bytes.size - offset, buffer.size))
+        if (count <= 0) throw EOFException("truncated tar header or metadata")
+        offset += count
+      }
+    }
+
+    private fun transfer(source: InputStream, output: OutputStream?, size: Long) {
+      var remaining = size
+      while (remaining > 0) {
+        checkCancelled()
+        val count = source.read(buffer, 0, minOf(remaining, buffer.size.toLong()).toInt())
+        if (count <= 0) throw EOFException("archive ended inside entry data")
+        output?.write(buffer, 0, count)
+        remaining -= count
+      }
+    }
   }
 
-  /** Rejects absolute paths, empty names, and any "." or ".." component. */
+  /** Strip only the conventional leading "./" and directory suffix, never interior dot segments. */
   fun sanitizeRelativeName(rawName: String): String? {
-    if (rawName.isEmpty() || rawName.length > 4099 || '\u0000' in rawName) return null
-    // Tar writers commonly prefix every path with "./". Strip exactly that
-    // leading marker; dot components anywhere else remain invalid.
-    val relativeName = if (rawName.startsWith("./")) rawName.substring(2) else rawName
-    val withoutTrailingSlash = relativeName.trimEnd('/')
-    if (withoutTrailingSlash.isEmpty()) return null
-    if (relativeName.startsWith("/") || relativeName.contains("\\")) return null
-    if (withoutTrailingSlash.split('/').any { it.isEmpty() || it == "." || it == ".." }) return null
-    if (withoutTrailingSlash.length > 4096) return null
-    return withoutTrailingSlash
-  }
-
-  private fun ensureUnderRoot(rootCanonical: File, target: File) {
-    val parent = target.parentFile ?: throw UnsafeArchiveException("entry has no parent directory")
-    ensurePathWithinRoot(rootCanonical, parent, "entry escapes the extraction root")
-  }
-
-  private fun writeRegularFile(input: InputStream, target: File, size: Long, root: File, buffer: ByteArray) {
-    ensureParentDirectory(target, root)
-    val effectiveParent = target.parentFile?.canonicalFile
-    if (effectiveParent != null && effectiveParent != root.canonicalFile &&
-      !effectiveParent.path.startsWith(root.canonicalFile.path + File.separator)
-    ) {
-      throw UnsafeArchiveException("resolved parent escapes the extraction root")
+    if (rawName.isEmpty() || rawName.length > 4099 || '\u0000' in rawName || '\\' in rawName) return null
+    val start = if (rawName.startsWith("./")) 2 else 0
+    var end = rawName.length
+    while (end > start && rawName[end - 1] == '/') end--
+    if (end - start !in 1..4096) return null
+    var component = start
+    for (cursor in start..end) {
+      if (cursor != end && rawName[cursor] != '/') continue
+      val length = cursor - component
+      if (length == 0 || rawName[component] == '.' &&
+          (length == 1 || length == 2 && rawName[component + 1] == '.')) return null
+      component = cursor + 1
     }
-    removeEntry(target)
-    FileOutputStream(target, false).use { output -> transfer(input, output, size, buffer) }
-  }
-
-  private fun applyMode(target: File, header: ByteArray, isDirectory: Boolean) {
-    val mode = parseOctal(header, 100, 8).toInt()
-    val executable = isDirectory || (mode and 0b001_001_001) != 0
-    target.setReadable(true, false)
-    target.setWritable(true, true)
-    target.setExecutable(executable, false)
-  }
-
-  private fun readInlineBytes(input: InputStream, size: Long): ByteArray {
-    if (size <= 0 || size > 1L * 1024 * 1024) throw UnsafeArchiveException("unreasonable inline record size")
-    val bytes = ByteArray(size.toInt())
-    if (!readFully(input, bytes)) throw EOFException("archive ended inside an inline record")
-    return bytes
-  }
-
-  private fun readInlineString(input: InputStream, size: Long): String =
-    readInlineBytes(input, size).toString(Charsets.UTF_8)
-
-  private fun transfer(input: InputStream, output: OutputStream?, size: Long, buffer: ByteArray) {
-    var remaining = size
-    while (remaining > 0) {
-      checkCancelled()
-      val chunk = minOf(buffer.size.toLong(), remaining).toInt()
-      val read = input.read(buffer, 0, chunk)
-      if (read <= 0) throw EOFException("archive ended inside entry data")
-      output?.write(buffer, 0, read)
-      remaining -= read
-    }
-  }
-
-  private fun readFully(input: InputStream, buffer: ByteArray): Boolean {
-    var offset = 0
-    while (offset < buffer.size) {
-      val read = input.read(buffer, offset, buffer.size - offset)
-      if (read < 0) { if (offset == 0) return false else throw EOFException("truncated tar header") }
-      offset += read
-    }
-    return true
-  }
-
-  private fun fixedString(header: ByteArray, offset: Int, length: Int): String {
-    var end = offset
-    val limit = minOf(offset + length, header.size)
-    while (end < limit && header[end] != 0.toByte()) end++
-    return String(header, offset, end - offset, Charsets.UTF_8)
-  }
-
-  private fun parseOctal(header: ByteArray, offset: Int, length: Int): Long {
-    var value = 0L
-    var seen = false
-    for (i in offset until offset + length) {
-      val byte = header[i]
-      if (byte == 0.toByte() || byte == ' '.code.toByte()) {
-        if (seen) break
-        continue
-      }
-      if (byte < '0'.code.toByte() || byte > '7'.code.toByte()) {
-        if (byte.toInt() and 0x80 != 0) throw UnsafeArchiveException("base-256 tar sizes are not supported")
-        throw UnsafeArchiveException("non-octal byte in tar numeric field")
-      }
-      seen = true
-      value = value * 8 + (byte - '0'.code.toByte())
-    }
-    return value
-  }
-
-  private fun parsePaxPath(records: ByteArray): String? {
-    var offset = 0
-    var path: String? = null
-    while (offset < records.size) {
-      val space = records.indexOfByte(' '.code.toByte(), offset)
-      if (space <= offset) throw UnsafeArchiveException("malformed pax record")
-      val recordLength = records.copyOfRange(offset, space).toString(Charsets.US_ASCII).toIntOrNull()
-        ?: throw UnsafeArchiveException("malformed pax record length")
-      if (recordLength <= space - offset + 2 || recordLength > records.size - offset) {
-        throw UnsafeArchiveException("pax record exceeds its header size")
-      }
-      if (records[offset + recordLength - 1] != '\n'.code.toByte()) {
-        throw UnsafeArchiveException("pax record is not newline terminated")
-      }
-      val payloadStart = space + 1
-      val payloadEnd = offset + recordLength - 1
-      val payload = records.copyOfRange(payloadStart, payloadEnd).toString(Charsets.UTF_8)
-      if (payload.startsWith("path=")) path = payload.substringAfter("path=")
-      offset += recordLength
-    }
-    return path
-  }
-
-  private fun ByteArray.indexOfByte(value: Byte, start: Int): Int {
-    for (index in start until size) if (this[index] == value) return index
-    return -1
-  }
-
-  private fun ensureParentDirectory(target: File, root: File) {
-    val parent = target.parentFile
-    if (parent == null) return
-
-    // Resolve before creating anything. If an earlier archive entry planted a
-    // symlink in this path, mkdirs() can fail with a generic IOException or
-    // appear to succeed while redirecting the write outside the root. The
-    // canonical check must be the first operation on the parent path.
-    val canonicalRoot = root.canonicalFile
-    ensurePathWithinRoot(canonicalRoot, parent, "resolved parent escapes the extraction root")
-
-    if (!parent.isDirectory && !parent.mkdirs() && !parent.isDirectory) {
-      throw IOException("cannot create parent for ${target.relativeToOrNull(root)}")
-    }
-
-    // Re-check after mkdirs() in case the filesystem changed between the two
-    // operations, or a symlink appeared in a concurrently modified tree.
-    ensurePathWithinRoot(canonicalRoot, parent, "resolved parent escapes the extraction root")
-  }
-
-  /**
-   * Checks the lexical path and every symlink component. File.canonicalFile
-   * does not resolve dangling symlinks on all supported filesystems, so the
-   * link target is resolved explicitly before mkdirs() is allowed to run.
-   */
-  private fun ensurePathWithinRoot(root: File, path: File, message: String) {
-    val rootPath = root.toPath().toAbsolutePath().normalize()
-    val candidate = path.toPath().toAbsolutePath().normalize()
-    if (!candidate.startsWith(rootPath)) throw UnsafeArchiveException(message)
-
-    var cursor = rootPath
-    for (component in rootPath.relativize(candidate)) {
-      cursor = cursor.resolve(component)
-      if (!Files.isSymbolicLink(cursor)) continue
-      val linkTarget = Files.readSymbolicLink(cursor)
-      val resolved = (if (linkTarget.isAbsolute) linkTarget else cursor.parent.resolve(linkTarget))
-        .toAbsolutePath()
-        .normalize()
-      if (!resolved.startsWith(rootPath)) throw UnsafeArchiveException(message)
-    }
-  }
-
-  private fun ensureCanonicalUnderRoot(root: File, target: File) {
-    val canonical = target.canonicalFile
-    if (canonical != root.canonicalFile && !canonical.path.startsWith(root.canonicalFile.path + File.separator)) {
-      throw UnsafeArchiveException("resolved link target escapes the extraction root")
-    }
-  }
-
-  private fun removeEntry(target: File) {
-    if (!target.exists() && !Files.isSymbolicLink(target.toPath())) return
-    if (Files.isSymbolicLink(target.toPath())) {
-      Files.delete(target.toPath())
-    } else {
-      EnvironmentFiles.deleteStaging(target)
-    }
+    return rawName.substring(start, end)
   }
 }
 
-enum class ArchiveFormat { TAR_GZ, TAR_XZ }
+/** A reusable 512-byte USTAR header. GNU's alternative layout uses the prefix field for timestamps. */
+private class TarHeader {
+  val bytes = ByteArray(512)
+  val type: Char get() = bytes[156].toInt().toChar()
+  val executable: Boolean get() = octal(100, 8).toInt() and 0b001_001_001 != 0
+  val size: Long get() = octal(124, 12)
+
+  fun empty() = bytes.all { it == 0.toByte() }
+
+  fun verify() {
+    val actual = bytes.indices.sumOf { if (it in 148..155) 32 else bytes[it].toInt() and 255 }
+    if (octal(148, 8) != actual.toLong()) throw UnsafeArchiveException("tar checksum mismatch")
+  }
+
+  fun name(): String {
+    val name = field(0, 100)
+    if (name.isEmpty()) throw UnsafeArchiveException("missing entry name")
+    if (bytes[345] != 0.toByte() && field(257, 6) == "ustar") return "${field(345, 155)}/$name"
+    return name
+  }
+
+  fun link(): String = field(157, 100)
+
+  private fun field(start: Int, length: Int): String {
+    var end = start
+    while (end < start + length && bytes[end] != 0.toByte()) end++
+    return bytes.decodeToString(start, end, throwOnInvalidSequence = true)
+  }
+
+  private fun octal(start: Int, length: Int): Long {
+    var value = 0L
+    var digits = false
+    var ended = false
+    for (i in start until start + length) {
+      val digit = bytes[i].toInt()
+      when {
+        digit == 0 || digit == 32 -> ended = digits
+        digit < 0 -> throw UnsafeArchiveException("base-256 tar sizes are not supported")
+        ended || digit !in 48..55 -> throw UnsafeArchiveException("non-octal byte in tar numeric field")
+        else -> {
+          digits = true
+          value = value * 8 + (digit - 48)
+        }
+      }
+    }
+    return value
+  }
+}
+
+/** PAX lengths count encoded bytes, including the length itself and the terminating newline. */
+private class Overrides {
+  var path: String? = null
+  var link: String? = null
+  var size: Long? = null
+
+  fun clear() {
+    path = null
+    link = null
+    size = null
+  }
+
+  fun parsePax(bytes: ByteArray) {
+    var start = 0
+    while (start < bytes.size) {
+      var cursor = start
+      var length = 0
+      while (cursor < bytes.size && bytes[cursor].toInt() in 48..57) {
+        length = length * 10 + (bytes[cursor++].toInt() - 48)
+        if (length > bytes.size - start) throw UnsafeArchiveException("pax record exceeds its header size")
+      }
+      val end = start + length
+      if (cursor == start || cursor + 3 >= end || bytes[cursor++].toInt() != 32 || bytes[end - 1].toInt() != 10) {
+        throw UnsafeArchiveException("malformed pax record")
+      }
+      val key = cursor
+      while (cursor < end - 1 && bytes[cursor].toInt() != '='.code) cursor++
+      if (cursor == key || cursor == end - 1) throw UnsafeArchiveException("missing pax key or value")
+      val name = String(bytes, key, cursor - key, Charsets.US_ASCII)
+      fun value() = bytes.decodeToString(cursor + 1, end - 1, throwOnInvalidSequence = true)
+      when (name) {
+        "path" -> path = value().ifEmpty { null }
+        "linkpath" -> link = value().ifEmpty { null }
+        "size" -> {
+          val numeric = value()
+          size = if (numeric.isEmpty()) null else numeric.toLongOrNull()?.takeIf { it >= 0 }
+            ?: throw UnsafeArchiveException("invalid pax size")
+        }
+        "GNU.sparse.map", "GNU.sparse.size", "GNU.sparse.realsize" ->
+          throw UnsafeArchiveException("sparse tar entries are not supported")
+      }
+      start = end
+    }
+  }
+}

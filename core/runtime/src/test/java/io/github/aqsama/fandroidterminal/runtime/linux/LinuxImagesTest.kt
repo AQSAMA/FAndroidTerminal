@@ -87,4 +87,23 @@ class LinuxImagesTest {
             EnvironmentFiles.deleteTree(directory)
         }
     }
+
+    @Test fun invalidPinOrTransportCannotEnterTheInstallationCatalog() {
+        val image = LinuxImages.get("alpine")
+        for (invalid in listOf(
+            image.copy(url = image.url.replace("https:", "http:")),
+            image.copy(url = image.url.replace("https://", "https://name@")),
+            image.copy(url = image.url + "#fragment"),
+            image.copy(format = ArchiveFormat.TAR_XZ),
+            image.copy(sha256 = "０".repeat(64)),
+            image.copy(sha256 = image.sha256.dropLast(1)),
+            image.copy(bytes = 0),
+            image.copy(minimumFreeMiB = 1),
+        )) {
+            assertThrows(IllegalArgumentException::class.java) { invalid.verifyPin() }
+        }
+        val expected = image.expectedDigest()
+        image.expectedDigest().fill(0)
+        assertArrayEquals(expected, image.expectedDigest())
+    }
 }

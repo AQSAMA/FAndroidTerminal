@@ -21,6 +21,7 @@ import org.connectbot.terminal.TerminalEmulatorFactory
 sealed interface SessionStatus {
     data object Starting : SessionStatus
     data object Running : SessionStatus
+    data object Closing : SessionStatus
     data class Exited(val code: Int) : SessionStatus
     data class Failed(val message: String) : SessionStatus
 }
@@ -39,13 +40,14 @@ class TerminalSession internal constructor(
 
     private val closed = AtomicBoolean()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    // Reaping must not be cancelled with the terminal's data workers.
+    private val process = SessionProcess(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
     private val keyboard = TerminalInput()
     private val sizes = Channel<TerminalDimensions>(Channel.CONFLATED)
     private val state = MutableStateFlow<SessionStatus>(SessionStatus.Starting)
     val status: StateFlow<SessionStatus> = state.asStateFlow()
     private val bells = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val bell: SharedFlow<Unit> = bells.asSharedFlow()
-    private var transport: SessionTransport? = null
     private val terminalLock = Any()
     private var outputFinished = false
     private var stopping = false
@@ -66,43 +68,32 @@ class TerminalSession internal constructor(
     )
 
     internal fun start(open: suspend () -> SessionTransport) {
-        scope.launch {
-            try {
-                val opened = withContext(NonCancellable) { open() }
-                if (closed.get() || stopping) {
-                    opened.close()
-                    return@launch
-                }
-                transport = opened
-                // A tab may already have been measured while its process was starting.
-                sizes.trySend(emulator.dimensions)
-                worker {
-                    for (size in sizes) {
-                        opened.resize(size.rows.coerceAtLeast(1), size.columns.coerceAtLeast(1),
-                            size.widthPixels, size.heightPixels)
-                    }
-                }
-                state.value = SessionStatus.Running
-                worker { keyboard.drain(opened::write) }
-                val reader = worker { readOutput(opened) }
-                val code = opened.awaitExit()
-                stopInput()
-                // A detached child may retain the slave. Preserve final output but never
-                // let a late read append bytes after the exit marker or a tab close.
-                withTimeoutOrNull(1_000) { reader.join() }
-                reader.cancel()
-                disconnect()
-                synchronized(terminalLock) {
-                    outputFinished = true
-                    if (!closed.get() && state.value !is SessionStatus.Failed) {
-                        emulator.writeInput("\r\n[Session finished: $code]\r\n".toByteArray())
-                        state.value = SessionStatus.Exited(code)
-                    }
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                fail(error)
+        process.start(open, ::run, ::fail)
+    }
+
+    private suspend fun run(opened: SessionTransport) {
+        // A tab may already have been measured while its process was starting.
+        sizes.trySend(emulator.dimensions)
+        worker {
+            for (size in sizes) {
+                opened.resize(size.rows.coerceAtLeast(1), size.columns.coerceAtLeast(1),
+                    size.widthPixels, size.heightPixels)
+            }
+        }
+        state.value = SessionStatus.Running
+        worker { keyboard.drain(opened::write) }
+        val reader = worker { readOutput(opened) }
+        val code = opened.awaitExit()
+        stopInput()
+        // A detached child may retain the slave. Preserve final output but never
+        // let a late read append bytes after the exit marker or a tab close.
+        withTimeoutOrNull(1_000) { reader.join() }
+        reader.cancel()
+        synchronized(terminalLock) {
+            outputFinished = true
+            if (!closed.get() && state.value !is SessionStatus.Failed) {
+                emulator.writeInput("\r\n[Session finished: $code]\r\n".toByteArray())
+                state.value = SessionStatus.Exited(code)
             }
         }
     }
@@ -136,25 +127,28 @@ class TerminalSession internal constructor(
         sizes.cancel()
     }
 
-    private fun disconnect() {
-        val owned = transport ?: return
-        transport = null
-        runCatching { owned.close() }
-    }
-
     private fun fail(error: Exception) {
         if (closed.get() || state.value is SessionStatus.Failed) return
         stopInput()
-        disconnect()
+        process.stop()
         state.value = SessionStatus.Failed(error.message ?: error.javaClass.simpleName)
         scope.cancel()
     }
 
-    override fun close() {
-        if (!closed.compareAndSet(false, true)) return
-        stopInput()
-        disconnect()
-        scope.cancel()
-        synchronized(terminalLock) { emulator.close() }
+    internal fun closeWhenReaped(release: () -> Unit) {
+        if (closed.compareAndSet(false, true)) {
+            state.value = SessionStatus.Closing
+            stopInput()
+            scope.cancel()
+            process.afterReap {
+                release()
+                synchronized(terminalLock) { emulator.close() }
+            }
+            process.stop()
+        } else {
+            process.afterReap(release)
+        }
     }
+
+    override fun close() = closeWhenReaped {}
 }

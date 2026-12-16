@@ -25,11 +25,16 @@ results rather than terminal screen text. No growing Compose transcript substitu
 for VT emulation. The terminal grid and command text remain LTR even in Arabic UI.
 
 Running and archived sessions count toward an environment's ownership locks.
-Graphical Files, package administration, settings that modify a guest, clone,
+File changes, package administration, settings that modify a guest, clone,
 deletion and backup use these locks and show scoped recovery rather than closing
 sessions automatically. The Storage Access Framework grants stream access to
 selected files, not universal access to a filesystem path. Unrelated ready
-environments can still have their own sessions.
+environments can still have their own sessions. Live Files can request a short
+read-only snapshot from a running integrated PRoot environment. The service
+checks session and operation ownership; the native reader confines paths to
+the private guest, rejects links, mounts and special files and caps text at
+64 KiB. No write or external-provider capability is shared. If these checks
+cannot run, the user can continue in the shell or review sessions instead.
 
 ### Execution authority
 
@@ -43,7 +48,7 @@ environments can still have their own sessions.
   reference-counted ownership repair. Interruption can leave a recovery marker;
   Working mode offers repair. Root applications still have real device authority.
 
-The session's mode does not change while it runs. Tap **+** to repeat context;
+The session's mode does not change while it runs. Tap **+** to repeat the environment without elevated authority;
 hold it or use the chooser for another authority. Working mode controls optional
 shared storage for Android and individual environments. A PRoot grant can expose
 `/shared`, optionally as a future session's start directory. This does not redefine

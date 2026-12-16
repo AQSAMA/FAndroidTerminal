@@ -7,15 +7,11 @@
     <string name="routes_android_shell">Opens immediately. No Linux download; runs with app permissions.</string>
     <string name="routes_optional_vm">Alpine Linux VM</string>
     <string name="routes_vm_intro">Optional. Has its own kernel, private disk, and separate packages.</string>
-    <string name="routes_environment_lock">Close all sessions in this environment, including archived ones, to use Files or manage packages.</string>
-    <string name="routes_guest_lock">Close all sessions in this environment, including archived ones, to use Files, manage packages, or save settings.</string>
-    <string name="routes_packages_lock">Close all sessions in this environment, including archived ones, before changing packages or refreshing the list.</string>
     <string name="routes_package_empty">Install integrated Linux to use Packages</string>
     <string name="routes_package_empty_hint">Choose Debian, Ubuntu, or Alpine. These packages are installed inside Linux, not as Android apps.</string>
     <string name="routes_package_empty_pending">No Linux environment is ready yet</string>
     <string name="routes_package_pending_hint">Check an unfinished installation in Environments, or install a new one.</string>
     <string name="routes_package_unsupported_hint">Linux software can be installed separately on the Alpine VM’s private disk.</string>
-    <string name="routes_browse_packages">Browse packages</string>
     <string name="routes_footer_actions">Actions</string>
     <plurals name="routes_review_sessions">
         <item quantity="one">Review %1$d session</item>
@@ -23,7 +19,6 @@
     </plurals>
     <string name="routes_browse_only">Browse only</string>
     <string name="routes_packages_browse_only">Packages · browse only</string>
-    <string name="routes_files_locked">Files locked</string>
     <string name="routes_catalog_locked">Catalog locked</string>
     <string name="routes_arm64_required">Integrated Linux requires ARM64</string>
     <string name="routes_vm_package_choice">Choose Packages inside the VM.</string>
@@ -34,7 +29,7 @@
         <item quantity="other">Close %1$d sessions to save settings. Archived sessions count too.</item>
     </plurals>
     <string name="routes_all_integrated">All integrated environments</string>
-    <string name="routes_blocker_with_archived">%1$s · %2$s</string>
+    <string name="routes_blocker_with_archived">%1$s, including %2$s</string>
     <string name="routes_guest_draft_note">You can edit now. Your draft stays here until you save or discard it.</string>
     <string name="routes_discard_guest_draft">Discard draft</string>
     <string name="routes_discard_guest_draft_prompt">Discard these edits? The saved settings won’t change.</string>

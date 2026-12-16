@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 class SessionManager(private val context: Context) : AutoCloseable {
     val generation: String = UUID.randomUUID().toString()
     private val sequence = mutableMapOf<String?, Int>()
+    private val closing = mutableSetOf<String>()
     private val registry = MutableStateFlow<List<TerminalSession>>(emptyList())
     val sessions: StateFlow<List<TerminalSession>> = registry.asStateFlow()
 
@@ -36,20 +37,20 @@ class SessionManager(private val context: Context) : AutoCloseable {
     }
 
     fun archive(id: String, archived: Boolean) {
-        registry.value.firstOrNull { it.id == id }?.archived = archived
+        registry.value.firstOrNull { it.id == id && it.status.value != SessionStatus.Closing }?.archived = archived
     }
 
     fun remove(id: String) {
-        val previous = registry.value
-        val target = previous.firstOrNull { it.id == id } ?: return
-        registry.value = previous - target
-        target.close()
+        val target = registry.value.firstOrNull { it.id == id } ?: return
+        if (!closing.add(id)) return
+        target.closeWhenReaped {
+            registry.value = registry.value - target
+            closing.remove(id)
+        }
     }
 
     override fun close() {
-        val previous = registry.value
-        registry.value = emptyList()
-        previous.forEach(TerminalSession::close)
+        for (session in registry.value) remove(session.id)
     }
 
     companion object { const val LIMIT = 12 }

@@ -12,11 +12,9 @@
     <string name="launcher_edit_title">تعديل الاختصار</string>
     <string name="launcher_environment">بيئة لينكس</string>
     <string name="launcher_command">البرنامج والمعاملات</string>
-    <string name="package_guest_scope">بيئة الحزم</string>
     <string name="package_target_unavailable">هذه البيئة غير متاحة حالياً.</string>
     <string name="package_show_detailed">اعرض الصفوف المفصّلة</string>
     <string name="package_show_compact">اعرض الصفوف المختصرة</string>
-    <string name="package_guest_explanation">تُثبّت الحزم داخل لينكس، لا كتطبيقات أندرويد.</string>
     <string name="package_cache_needed">لم تُحمّل قائمة الحزم</string>
     <string name="package_filter_empty">لا توجد حزم في هذا العرض.</string>
     <string name="package_review_selected_updates">راجع التحديثات المحددة</string>

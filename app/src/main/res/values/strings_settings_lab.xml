@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lab_scope">Apply to</string>
+    <string name="lab_scope_note">Packages apply to new installations. The shell and folder also affect new sessions in environments that use these defaults.</string>
+    <string name="lab_defaults_failed">Could not save. Check available storage and try again.</string>
+    <string name="lab_default_paths">Only installed shells and existing folders are used.</string>
+    <string name="lab_package_names">Package names</string>
+    <string name="lab_package_error">Use up to 100 package names separated by spaces or commas.</string>
+    <string name="lab_package_empty">No extra packages. Choose a preset or enter names.</string>
+    <string name="lab_package_count">Selected: %1$d. Presets add to this list.</string>
+    <string name="lab_common_plan">The development preset adds Git, curl and Python. Choose a distribution for its build tools.</string>
+    <string name="lab_image_shell">Leave blank to use each distribution’s shell.</string>
+    <string name="lab_blank_path">If blank: %1$s</string>
+    <string name="lab_unavailable">Unavailable. Choose another option.</string>
+    <string name="lab_no_results">No matching settings</string>
+    <string name="lab_reset_note">Reset terminal colors, font, text size and app theme?</string>
+    <string name="lab_home_copied">Home path copied</string>
+    <string name="lab_home_copy">Copy home path</string>
+    <string name="lab_changed_command">This command changed. Reopen it before editing.</string>
+    <string name="lab_build">Build %1$s</string>
+    <string name="lab_more_commands">Show more commands (%1$d remaining)</string>
+</resources>

@@ -9,4 +9,6 @@
         <item quantity="many">اعرض %1$d جلسة إضافية</item>
         <item quantity="other">اعرض %1$d جلسة إضافية</item>
     </plurals>
+    <string name="studio_is_archived">مؤرشفة</string>
+    <string name="tabs_end_session">إيقاف</string>
 </resources>

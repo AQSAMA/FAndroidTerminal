@@ -181,7 +181,7 @@ internal fun EnvironmentList(environments: List<LinuxEnvironment>, sessionCounts
                             }
                         }
                     }
-                    NavigationRow(R.drawable.ic_alpine, stringResource(R.string.routes_optional_vm),
+                    NavigationRow(R.drawable.ic_guest_vm, stringResource(R.string.routes_optional_vm),
                         stringResource(R.string.routes_vm_intro), vm)
                 }
             }
@@ -245,16 +245,16 @@ internal fun EnvironmentCard(environment: LinuxEnvironment, count: Int, stage: S
                     FilledTonalIconButton(onClick = newSession, enabled = !atSessionLimit) { Icon(painterResource(R.drawable.ic_add), stringResource(R.string.new_session_in, environment.name)) }
                     FilledTonalIconButton(onClick = settings) { Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.guest_settings_title)) }
                     }
-                    if (count > 0) Column(Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(stringResource(R.string.routes_files_locked), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
-                        Text(blockedSessionsLabel(count, archivedCount), style = MaterialTheme.typography.bodySmall,
+                    if (count > 0) Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(blockedSessionsLabel(count, archivedCount), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(onClick = reviewSessions) { Text(reviewSessionLabel(count)) }
                     }
                     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = if (count > 0) reviewSessions else files) {
-                            Icon(painterResource(if (count > 0) R.drawable.ic_terminal else R.drawable.ic_files), null, Modifier.size(18.dp))
+                        TextButton(onClick = files) {
+                            Icon(painterResource(R.drawable.ic_files), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (count > 0) reviewSessionLabel(count) else stringResource(R.string.files_label))
+                            Text(stringResource(R.string.files_label))
                         }
                         if (packages != null) TextButton(onClick = packages) {
                             Icon(painterResource(R.drawable.ic_list), null, Modifier.size(18.dp))

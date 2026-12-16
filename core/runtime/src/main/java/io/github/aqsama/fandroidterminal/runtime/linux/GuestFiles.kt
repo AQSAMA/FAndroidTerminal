@@ -1,165 +1,211 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.aqsama.fandroidterminal.runtime.linux
 
-import java.io.*
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.nio.ByteBuffer
-import java.nio.charset.CodingErrorAction
-import java.nio.file.*
+import java.nio.file.FileVisitResult
+import java.nio.file.FileVisitResult.CONTINUE
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.nio.file.StandardOpenOption.CREATE_NEW
 import java.nio.file.attribute.BasicFileAttributes
 
-/** Guest absolute links are rooted in rootfs, never resolved against Android /. */
-class GuestFiles(private val root: File, private val cancelled: () -> Unit = {}) {
-    private val base = root.toPath().toAbsolutePath().normalize()
+/** The service holds admission for this guest throughout each operation, including reads. */
+class GuestFiles(root: File, private val cancelled: () -> Unit = {}) {
+    private val paths = GuestPaths(root, cancelled)
 
     data class Entry(val name: String, val directory: Boolean, val link: Boolean, val bytes: Long, val modified: Long)
-    fun resolve(path: String, followFinal: Boolean = true): Path {
-        require(path.startsWith('/') && path.length <= 4096 && '\u0000' !in path) { "Use an absolute guest path" }
-        check(!Files.isSymbolicLink(base)) { "Environment root cannot be a link" }
-        val pending = java.util.ArrayDeque(path.split('/').filter { it.isNotEmpty() })
-        var current = base
-        var links = 0
-        while (pending.isNotEmpty()) {
-            cancelled()
-            val part = pending.removeFirst()
-            if (part == ".") continue
-            if (part == "..") { require(current != base) { "Path escapes guest root" }; current = current.parent; continue }
-            current = current.resolve(part)
-            if (Files.isSymbolicLink(current) && (followFinal || pending.isNotEmpty())) {
-                check(++links <= 40) { "Symlink loop" }
-                val rawLink = Files.readSymbolicLink(current)
-                val backing = prootBackingRelative(base, rawLink)
-                val link = if (backing != null) Paths.get("/" + backing) else rawLink
-                current = if (link.isAbsolute) base else current.parent
-                link.toString().split('/').filter { it.isNotEmpty() }.asReversed().forEach { pending.addFirst(it) }
-            }
-        }
-        require(current.startsWith(base)) { "Path escapes guest root" }
-        return current
-    }
-    /** Resolve guest links/dot segments while retaining the guest-root boundary. */
-    fun canonicalPath(path: String): String = "/" + resolve("/").relativize(resolve(path)).joinToString("/")
+
+    fun resolve(path: String, followFinal: Boolean = true): Path = paths.resolve(path, followFinal)
+
+    fun canonicalPath(path: String): String = "/" + paths.base.relativize(resolve(path)).toString()
+
     fun list(path: String): List<Entry> {
         val entries = mutableListOf<Entry>()
         Files.newDirectoryStream(resolve(path)).use { stream ->
-            for (p in stream) {
-                cancelled(); require(entries.size < 5000) { "Directory exceeds 5,000 entries. Use the terminal to narrow it." }
-                val a = Files.readAttributes(p, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
-                entries += Entry(p.fileName.toString(), a.isDirectory, a.isSymbolicLink, a.size(), a.lastModifiedTime().toMillis())
+            for (child in stream) {
+                cancelled()
+                require(entries.size < 5000) { "Directory exceeds 5,000 entries. Use the terminal to narrow it." }
+                val attrs = Files.readAttributes(child, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+                entries += Entry(
+                    child.fileName.toString(), attrs.isDirectory, attrs.isSymbolicLink,
+                    attrs.size(), attrs.lastModifiedTime().toMillis(),
+                )
             }
         }
         entries.sortWith(compareBy<Entry> { !it.directory }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
         return entries
     }
+
+    private fun openRegular(path: String, message: String): InputStream {
+        val file = resolve(path)
+        require(Files.isRegularFile(file, NOFOLLOW_LINKS)) { message }
+        return Files.newInputStream(file, NOFOLLOW_LINKS)
+    }
+
     fun read(path: String): String {
-        val p = resolve(path)
-        require(Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)) { "Select a regular text file" }
-        val bytes = Files.newInputStream(p, LinkOption.NOFOLLOW_LINKS).use { it.readBytesBounded(1024 * 1024) }
+        val bytes = openRegular(path, "Select a regular text file").use { it.readBytesBounded(1024 * 1024, cancelled) }
         require(0.toByte() !in bytes) { "Binary file; export it instead" }
-        return Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
+        // A strict decoder prevents an editor save from replacing malformed input with U+FFFD.
+        return Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
     }
+
+    fun export(path: String, output: OutputStream) {
+        openRegular(path, "Export selects a regular file").use { it.copyBounded(output, cancelled) }
+    }
+
     fun write(path: String, input: InputStream, overwrite: Boolean = false, limit: Long = 4L * 1024 * 1024 * 1024) {
+        require(limit >= 0)
         val target = resolve(path)
-        require(target != base)
-        val exists = Files.exists(target, LinkOption.NOFOLLOW_LINKS)
+        require(target != paths.base) { "Cannot replace guest root" }
+        val exists = Files.exists(target, NOFOLLOW_LINKS)
         require(!exists || overwrite) { "Destination exists; confirm overwrite" }
-        require(!exists || Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) { "Only regular files can be replaced" }
-        val temp = Files.createTempFile(target.parent, ".fandroid-", ".partial")
+        require(!exists || Files.isRegularFile(target, NOFOLLOW_LINKS)) { "Only regular files can be replaced" }
+        val temporary = Files.createTempFile(target.parent, ".fandroid-", ".partial")
         try {
-            Files.newOutputStream(temp).use { output -> copy(input, output, limit) }
-            if (exists) Files.setPosixFilePermissions(temp, Files.getPosixFilePermissions(target, LinkOption.NOFOLLOW_LINKS))
+            Files.newOutputStream(temporary, NOFOLLOW_LINKS).use { input.copyBounded(it, cancelled, limit) }
+            if (exists) preservePermissions(target, temporary)
             cancelled()
-            if (overwrite) Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-            else Files.move(temp, target)
-        } finally { Files.deleteIfExists(temp) }
+            if (exists) Files.move(temporary, target, ATOMIC_MOVE, REPLACE_EXISTING)
+            else Files.move(temporary, target)
+        } finally {
+            Files.deleteIfExists(temporary)
+        }
     }
-    fun mkdir(path: String) { Files.createDirectory(resolve(path, false)) }
+
+    fun mkdir(path: String) { Files.createDirectory(paths.entry(path)) }
+
     fun delete(path: String) {
-        val p = resolve(path, false); require(p != base) { "Cannot delete guest root" }
-        Files.walkFileTree(p, object : SimpleFileVisitor<Path>() {
-            override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+        Files.walkFileTree(paths.entry(path), object : GuestVisitor() {
+            override fun visitFile(file: Path, attrs: BasicFileAttributes) = remove(file)
+            override fun postVisitDirectory(dir: Path, exc: IOException?) = remove(dir, exc)
+
+            private fun remove(path: Path, error: IOException? = null): FileVisitResult {
+                if (error != null) throw error
                 cancelled()
-                return FileVisitResult.CONTINUE
-            }
-            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
-                cancelled()
-                Files.delete(file)
-                return FileVisitResult.CONTINUE
-            }
-            override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
-                if (exc != null) throw exc
-                cancelled()
-                Files.delete(dir)
-                return FileVisitResult.CONTINUE
+                Files.delete(path)
+                return CONTINUE
             }
         })
     }
+
     fun transfer(source: String, destination: String, move: Boolean) {
-        val src = resolve(source, false); val dst = resolve(destination, false)
-        require(src != base && !dst.startsWith(src)) { "Choose a destination outside the source" }
-        require(!Files.exists(dst, LinkOption.NOFOLLOW_LINKS)) { "Destination exists. Choose another name." }
-        if (move) { cancelled(); Files.move(src, dst); return }
-        val temp = Files.createTempDirectory(dst.parent, ".fandroid-copy-")
-        try { copyTree(src, temp.resolve("item"), ByteArray(65536)); cancelled(); Files.move(temp.resolve("item"), dst) }
-        finally { EnvironmentFiles.deleteStaging(temp.toFile()) }
-    }
-    private fun copyTree(src: Path, dst: Path, buffer: ByteArray, depth: Int = 0) {
-        cancelled(); require(depth < 128) { "Directory nesting exceeds 128" }
-        when {
-            Files.isSymbolicLink(src) -> Files.createSymbolicLink(dst, Files.readSymbolicLink(src))
-            Files.isDirectory(src, LinkOption.NOFOLLOW_LINKS) -> {
-                Files.createDirectory(dst)
-                Files.newDirectoryStream(src).use { stream -> stream.forEach { copyTree(it, dst.resolve(it.fileName), buffer, depth + 1) } }
-                Files.setPosixFilePermissions(dst, Files.getPosixFilePermissions(src))
-            }
-            Files.isRegularFile(src, LinkOption.NOFOLLOW_LINKS) -> {
-                Files.newInputStream(src, LinkOption.NOFOLLOW_LINKS).use { input -> Files.newOutputStream(dst, StandardOpenOption.CREATE_NEW).use { copy(input, it, buffer = buffer) } }
-                Files.setPosixFilePermissions(dst, Files.getPosixFilePermissions(src))
-            }
-            else -> error("Special files cannot be copied")
+        val src = paths.entry(source)
+        val dst = paths.entry(destination)
+        require(!dst.startsWith(src)) { "Choose a destination outside the source" }
+        require(Files.notExists(dst, NOFOLLOW_LINKS)) { "Destination exists. Choose another name." }
+        if (move) {
+            cancelled()
+            Files.move(src, dst)
+            return
+        }
+        val staging = Files.createTempDirectory(dst.parent, ".fandroid-copy-")
+        try {
+            val item = staging.resolve("item")
+            Files.walkFileTree(src, emptySet(), 128, CopyVisitor(src, item))
+            cancelled()
+            Files.move(item, dst)
+        } finally {
+            EnvironmentFiles.deleteStaging(staging.toFile())
         }
     }
+
     fun usage(): Long {
         var bytes = 0L
-        Files.walkFileTree(root.toPath(), object : SimpleFileVisitor<Path>() {
-            override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
-                cancelled()
-                return FileVisitResult.CONTINUE
-            }
+        Files.walkFileTree(resolve("/"), object : GuestVisitor() {
             override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                 cancelled()
                 bytes = Math.addExact(bytes, attrs.size())
-                return FileVisitResult.CONTINUE
+                return CONTINUE
             }
         })
         return bytes
     }
-    fun export(path: String, output: OutputStream) {
-        val p = resolve(path); require(Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)) { "Export selects a regular file" }
-        Files.newInputStream(p, LinkOption.NOFOLLOW_LINKS).use { copy(it, output) }
-    }
-    private fun copy(input: InputStream, output: OutputStream, limit: Long = Long.MAX_VALUE, buffer: ByteArray = ByteArray(65536)) {
-        var total = 0L
-        while (true) {
+
+    private open inner class GuestVisitor : SimpleFileVisitor<Path>() {
+        override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
             cancelled()
-            val n = input.read(buffer)
-            if (n < 0) break
-            check(n != 0) { "File provider returned no data" }
-            require(n <= limit - total) { "File exceeds size limit" }
-            output.write(buffer, 0, n)
-            total += n
+            return CONTINUE
         }
     }
-}
-internal fun InputStream.readBytesBounded(limit: Int): ByteArray {
-    val result = ByteArrayOutputStream(); val buffer = ByteArray(8192)
-    while (true) { val n = read(buffer); if (n < 0) break; require(result.size() + n <= limit) { "File exceeds ${limit / 1024} KiB limit" }; result.write(buffer, 0, n) }
-    return result.toByteArray()
+
+    /** One operation buffer, no link following, permissions applied after populating each directory. */
+    private inner class CopyVisitor(private val src: Path, private val dst: Path) : GuestVisitor() {
+        private val buffer = ByteArray(65536)
+        private fun target(path: Path) = dst.resolve(src.relativize(path))
+
+        override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+            super.preVisitDirectory(dir, attrs)
+            Files.createDirectory(target(dir))
+            return CONTINUE
+        }
+
+        override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
+            if (exc != null) throw exc
+            cancelled()
+            preservePermissions(dir, target(dir))
+            return CONTINUE
+        }
+
+        override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+            cancelled()
+            // At maxDepth walkFileTree reports a directory as a leaf. Do not silently truncate the copy.
+            require(!attrs.isDirectory && (file == src || src.relativize(file).nameCount < 128)) {
+                "Directory nesting exceeds 128"
+            }
+            val dest = target(file)
+            when {
+                attrs.isSymbolicLink -> Files.createSymbolicLink(dest, Files.readSymbolicLink(file))
+                attrs.isRegularFile -> {
+                    Files.newInputStream(file, NOFOLLOW_LINKS).use { input ->
+                        Files.newOutputStream(dest, CREATE_NEW).use { input.copyBounded(it, cancelled, buffer = buffer) }
+                    }
+                    preservePermissions(file, dest)
+                }
+                else -> error("Special files cannot be copied")
+            }
+            return CONTINUE
+        }
+    }
+
+    private fun preservePermissions(source: Path, target: Path) {
+        Files.setPosixFilePermissions(target, Files.getPosixFilePermissions(source, NOFOLLOW_LINKS))
+    }
 }
 
-/** PRoot's emulated hardlinks use host-absolute intermediate and backing names. */
-internal fun prootBackingRelative(root: Path, target: Path): String? {
-    val normalized = target.normalize()
-    if (!target.isAbsolute || !normalized.startsWith(root) || !isProotBacking(target.fileName.toString())) return null
-    return root.relativize(normalized).toString()
+private fun InputStream.copyBounded(
+    output: OutputStream,
+    cancelled: () -> Unit,
+    limit: Long = Long.MAX_VALUE,
+    buffer: ByteArray = ByteArray(65536),
+) {
+    var remaining = limit
+    while (true) {
+        cancelled()
+        // Probe at most one byte beyond the limit, even for streaming document providers.
+        val request = if (remaining < buffer.size) remaining.toInt() + 1 else buffer.size
+        val count = read(buffer, 0, request)
+        if (count < 0) return
+        check(count > 0) { "File provider returned no data" }
+        require(count <= remaining) { "File exceeds size limit" }
+        output.write(buffer, 0, count)
+        remaining -= count
+    }
 }
-internal fun isProotBacking(name: String) = name.startsWith(".l2s.") || name.startsWith(".proot.l2s.")
+
+internal fun InputStream.readBytesBounded(limit: Int): ByteArray = readBytesBounded(limit) {}
+
+private fun InputStream.readBytesBounded(limit: Int, cancelled: () -> Unit): ByteArray {
+    require(limit >= 0)
+    val result = ByteArrayOutputStream()
+    copyBounded(result, cancelled, limit.toLong(), ByteArray(8192))
+    return result.toByteArray()
+}

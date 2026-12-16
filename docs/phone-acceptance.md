@@ -40,7 +40,10 @@ verify this APK on the phone. This is a checklist, not a record of completed tes
   two sessions, write a harmless marker in one and read it in the other. A second
   instance must not see the marker. Add a shell or utility via the scoped Packages
   manager; record actual installed and candidate versions.
-- Keep an archived session open and confirm Files/Packages explain the lock.
+- Keep an archived session open. Confirm Files previews small text in a regular PRoot
+  workspace, refuses special files and links, and never exposes edits or sharing.
+  Packages should still allow inspection, not mutation. Fall back to a clear lock
+  when safe previews are unavailable. Close only the sessions named in the prompt.
   Cancel a Close confirmation; confirm only the disposable sessions and return.
   Exercise file/folder navigation, create/edit, copy/move/rename, link handling
   and import/export through Android's document picker. Review selection/direction

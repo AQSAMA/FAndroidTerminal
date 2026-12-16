@@ -51,6 +51,10 @@ class PtyTransport private constructor(
 
     override suspend fun awaitExit(): Int = process.exit.await()
 
+    override suspend fun awaitClosed() {
+        process.exit.await()
+    }
+
     override fun close() {
         synchronized(descriptorLock) {
             if (!closed.compareAndSet(false, true)) return
@@ -94,12 +98,17 @@ class PtyTransport private constructor(
                     acquire(spec, rows, columns).also { created = it }
                 }
             } catch (error: Throwable) {
-                created?.close()
+                created?.let { opened ->
+                    withContext(NonCancellable) {
+                        opened.close()
+                        opened.awaitClosed()
+                    }
+                }
                 throw error
             }
         }
 
-        private fun acquire(spec: ShellSpec, rows: Int, columns: Int): PtyTransport {
+        private suspend fun acquire(spec: ShellSpec, rows: Int, columns: Int): PtyTransport {
             val ids = IntArray(1)
             val fd = JNI.createSubprocess(
                 spec.executable, spec.cwd, spec.arguments.toTypedArray(),
@@ -126,6 +135,8 @@ class PtyTransport private constructor(
                 runCatching { writer?.close() }
                 runCatching { reader?.close() }
                 runCatching { master?.close() ?: JNI.close(fd) }
+                // The caller cannot retain a lease through a failure that hides the child.
+                withContext(NonCancellable) { child.exit.await() }
                 throw error
             }
         }

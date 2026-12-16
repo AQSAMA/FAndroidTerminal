@@ -16,3 +16,5 @@ mkdir "$build/failure"
 timeout 15s "$JAVA_HOME/bin/java" -Xcheck:jni -Djava.library.path="$build/failure" -cp "$build" PtyHostTest failed-setup
 "${compiler[@]}" tests/native/ChrootPathsTest.c -o "$build/chroot-paths"
 "$build/chroot-paths"
+"${compiler[@]}" -pthread tests/native/ReadOnlyFilesTest.c -o "$build/read-only-files"
+timeout 15s "$build/read-only-files"

@@ -1,7 +1,7 @@
 # FAndroidTerminal
 
 A native Android terminal with persistent Linux workspaces and a separate Linux VM.
-Start in the Android shell. Tap **+** to repeat the current session context, or hold it
+Start in the Android shell. Tap **+** to repeat the environment without elevated authority, or hold it
 to choose where the next shell runs. Tap the session name to find a session or tool.
 
 | Open | What it runs |
@@ -9,7 +9,7 @@ to choose where the next shell runs. Tap the session name to find a session or t
 | **Android shell** | A real PTY under the app's Android user ID by default. It is not ADB shell or root. |
 | **Environments** | Debian, Ubuntu or Alpine ARM64 under PRoot, with separate files, package management and backup. PRoot's guest root is not Android root. |
 | **Linux VM** | Alpine on [unkernel](https://github.com/pithings/unkernel), with its own kernel and private disk. Android System WebView must support WebAssembly JSPI. Optional Alpine package downloads are separate from Android app installs. |
-| **Device tools** | Battery status and explicit copy, vibration, a permission-gated torch, and Android network and volume panels. These app controls are not exposed as shell commands or guest APIs. |
+| **Device tools** | Battery status and explicit copy, vibration, a permission-gated torch, temporary app brightness and screen-on timer, Android network and volume panels. These app controls are not exposed as shell commands or guest APIs. |
 
 Android 10 or later is required. The APKs target ARM64 and x86_64; the native PRoot
 workspaces require ARM64. A VM disk is not included in workspace backups. See

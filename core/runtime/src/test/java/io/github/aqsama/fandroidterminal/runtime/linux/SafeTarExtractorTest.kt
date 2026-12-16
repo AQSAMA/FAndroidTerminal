@@ -223,4 +223,90 @@ class SafeTarExtractorTest(private val format: ArchiveFormat) {
       SafeTarExtractor(maxTotalBytes = 512).extract(archive, temp.newFolder(), format)
     }
   }
+
+  @Test
+  fun `pax and gnu long links apply to only their own entries`() {
+    val longPath = "usr/lib/" + "اسم-".repeat(24)
+    val result = extractFrom(listOf(
+      TarFixture.Entry.GnuLongName(longPath, TarFixture.Entry.File("placeholder", byteArrayOf(1, 2))),
+      TarFixture.Entry.Pax(mapOf("linkpath" to longPath, "path" to "alias", "mtime" to "42")),
+      TarFixture.Entry.Hardlink("ignored", "missing"),
+      TarFixture.Entry.GnuLongLink("/$longPath"),
+      TarFixture.Entry.Symlink("link", "missing"),
+      TarFixture.Entry.Symlink("other", "alias"),
+    ))
+    assertEquals(4L, result.totalBytes)
+    assertEquals("/$longPath", Files.readSymbolicLink(extractionRoot.resolve("link").toPath()).toString())
+    assertEquals("alias", Files.readSymbolicLink(extractionRoot.resolve("other").toPath()).toString())
+    assertTrue(extractionRoot.resolve("alias").readBytes().contentEquals(byteArrayOf(1, 2)))
+  }
+
+  @Test
+  fun `pax size controls the payload boundary and overflows are rejected before writing`() {
+    val payload = ByteArray(513) { 42 }
+    extractFrom(listOf(
+      TarFixture.Entry.Pax(mapOf("size" to "513")),
+      TarFixture.Entry.Raw(TarFixture.header("data", size = 0), payload),
+      TarFixture.Entry.File("next", byteArrayOf(9)),
+    ))
+    assertTrue(payload.contentEquals(extractionRoot.resolve("data").readBytes()))
+    assertEquals(1L, extractionRoot.resolve("next").length())
+    assertThrows(SafeTarExtractor.UnsafeArchiveException::class.java) {
+      extractFrom(listOf(
+        TarFixture.Entry.Pax(mapOf("size" to Long.MAX_VALUE.toString())),
+        TarFixture.Entry.File("oversize", byteArrayOf()),
+      ))
+    }
+    assertFalse(extractionRoot.resolve("oversize").exists())
+  }
+
+  @Test
+  fun `rejects malformed or dangling metadata and invalid checksums`() {
+    val badPax = "999999999999 path=x\n".toByteArray()
+    val corrupt = TarFixture.header("file").apply { this[1] = 97 }
+    for (entry in listOf(
+      TarFixture.Entry.Raw(corrupt),
+      TarFixture.Entry.Raw(TarFixture.header("pax", size = badPax.size.toLong(), typeFlag = 'x'), badPax),
+      TarFixture.Entry.Pax(mapOf("path" to "no-following-entry")),
+    )) {
+      assertThrows(SafeTarExtractor.UnsafeArchiveException::class.java) { extractFrom(listOf(entry)) }
+      assertTrue(extractionRoot.listFiles()!!.isEmpty())
+    }
+  }
+
+  @Test
+  fun `resolves internal directory links but refuses an indirect escape before mkdir`() {
+    extractFrom(listOf(
+      TarFixture.Entry.Dir("usr/bin"),
+      TarFixture.Entry.Symlink("bin", "usr/bin"),
+      TarFixture.Entry.File("bin/tool", byteArrayOf(7)),
+    ))
+    assertEquals(1L, extractionRoot.resolve("usr/bin/tool").length())
+    val outside = temp.newFolder("outside")
+    assertThrows(SafeTarExtractor.UnsafeArchiveException::class.java) {
+      extractFrom(listOf(
+        TarFixture.Entry.Symlink("hop", "other"),
+        TarFixture.Entry.Symlink("other", "../outside"),
+        TarFixture.Entry.Dir("hop/newdir"),
+      ))
+    }
+    assertTrue(outside.listFiles()!!.isEmpty())
+  }
+
+  @Test
+  fun `hardlink expansion has a separate byte budget and cannot replace its own source`() {
+    val source = TarFixture.Entry.File("source", ByteArray(4096) { 1 })
+    val archive = temp.newFile().apply {
+      writeBytes(TarFixture.build(listOf(source, TarFixture.Entry.Hardlink("copy", "source")), format))
+    }
+    val root = temp.newFolder()
+    assertThrows(SafeTarExtractor.UnsafeArchiveException::class.java) {
+      SafeTarExtractor(maxTotalBytes = 5000).extract(archive, root, format)
+    }
+    assertFalse(root.resolve("copy").exists())
+    assertThrows(java.io.IOException::class.java) {
+      extractFrom(listOf(source, TarFixture.Entry.Hardlink("source", "source")))
+    }
+    assertTrue(source.content.contentEquals(extractionRoot.resolve("source").readBytes()))
+  }
 }

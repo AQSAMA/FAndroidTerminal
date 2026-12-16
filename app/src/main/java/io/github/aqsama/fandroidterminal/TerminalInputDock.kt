@@ -99,6 +99,19 @@ private val arrows = mapOf(
     "Up" to R.drawable.ic_key_up, "Down" to R.drawable.ic_key_down,
     "Left" to R.drawable.ic_key_left, "Right" to R.drawable.ic_key_right,
 )
+private val defaultRow = QuickKeyLayout.parse(QuickKeyLayout.DEFAULT).always
+
+/** Fold side arrows ahead of vertical history navigation. Unplaced keys stay in the second row. */
+internal fun historyStrip(width: Dp, widths: Map<String, Dp>): List<String> {
+    val order = listOf("Up", "Down", "Ctrl", "Esc", "Tab")
+    var budget = width
+    val visible = order.filter {
+        val size = widths.getValue(it)
+        (budget >= size).also { fits -> if (fits) budget -= size }
+    }
+    return defaultRow.filter(visible::contains)
+}
+
 private val keySlot = 44.dp
 private val control = 48.dp
 private val line = 52.dp
@@ -170,14 +183,21 @@ internal fun TerminalKeyControls(
                 // Keep arrows together when the pane is tall; when short, page as one strip.
                 val split = minOf(maxHeight, screenHeight) >= 400.dp && layout.always.size > 4 &&
                     layout.always.keyWidth(widths) > width && suffix.toSet() == arrows.keys
-                val first = if (split) layout.always.dropLast(4) else layout.always
+                val compact = !split && layout.always == defaultRow && layout.always.keyWidth(widths) > width
+                val first = when {
+                    split -> layout.always.dropLast(4)
+                    compact -> historyStrip(width, widths)
+                    else -> layout.always
+                }
+                // Preserve user-customized layouts verbatim. Only the stock row folds side arrows.
+                val extras = if (compact) layout.always.filterNot(first::contains) + layout.expanded else layout.expanded
                 var spare = width - first.keyWidth(widths)
-                val additional = if (!expanded && !split && maxWidth >= 570.dp) layout.expanded.takeWhile {
+                val additional = if (!expanded && !split && !compact && maxWidth >= 570.dp) layout.expanded.takeWhile {
                     spare -= widths.getValue(it)
                     spare >= 0.dp
                 } else emptyList()
                 val compactActions = actions != null &&
-                    layout.expanded.keyWidth(widths) > maxWidth - (control * 3 + divider * 2)
+                    extras.keyWidth(widths) > maxWidth - (control * 3 + divider * 2)
                 Column(Modifier.fillMaxWidth()) {
                     Row(Modifier.fillMaxWidth().height(line), verticalAlignment = Alignment.CenterVertically) {
                         AnimatedContent(selecting, Modifier.weight(1f), label = "dock row",
@@ -212,7 +232,7 @@ internal fun TerminalKeyControls(
                                 DockIcon(R.drawable.ic_commands, stringResource(R.string.commands_title), true, actions.commands)
                                 DockDivider()
                             }
-                            KeyRow(layout.expanded, widths, expandedTitle, enabled, modifiers, press, Modifier.weight(1f))
+                            KeyRow(extras, widths, expandedTitle, enabled, modifiers, press, Modifier.weight(1f))
                             if (actions != null) {
                                 DockDivider()
                                 DockMenu(enabled, selection, actions, compactActions)

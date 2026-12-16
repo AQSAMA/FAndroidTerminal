@@ -315,7 +315,7 @@ internal fun UnkernelLaunch(owner: UnkernelOwner, start: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainer) {
                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(painterResource(R.drawable.ic_alpine), null, Modifier.size(36.dp), tint = colors.primary)
+                    Icon(painterResource(R.drawable.ic_guest_vm), null, Modifier.size(36.dp), tint = colors.primary)
                     Text(ltr("Alpine Linux 3.24"), style = MaterialTheme.typography.headlineSmall)
                     Text(stringResource(R.string.unkernel_summary), color = colors.onSurfaceVariant)
                     Text(stringResource(R.string.unkernel_backup_notice), style = MaterialTheme.typography.bodySmall,

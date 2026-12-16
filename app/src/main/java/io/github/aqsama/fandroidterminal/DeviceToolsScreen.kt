@@ -23,6 +23,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -33,7 +35,11 @@ import kotlinx.coroutines.launch
 
 /** All actions require a foreground tap. None are callable by guests or terminal escape sequences. */
 @Composable
-internal fun DeviceToolsScreen(onBack: () -> Unit) {
+internal fun DeviceToolsScreen(
+    onBack: () -> Unit,
+    display: DeviceWindowControls = rememberDeviceWindowControls(),
+    terminalKeepAwake: Boolean = false,
+) {
     val context = LocalContext.current
     val resources = androidx.compose.ui.platform.LocalResources.current
     val notices = remember { SnackbarHostState() }
@@ -63,6 +69,7 @@ internal fun DeviceToolsScreen(onBack: () -> Unit) {
                 }.onSuccess { notify(R.string.device_copied, returnAction = true) }
                     .onFailure { notify(R.string.device_copy_failed) }
             }
+            DisplayControls(display, terminalKeepAwake) { notify(it) }
             SettingsGroup(stringResource(R.string.device_hardware)) {
                 DeviceTorch { notify(it) }
                 val vibrator = remember(context) { deviceVibrator(context) }
@@ -175,6 +182,60 @@ private fun BatteryPanel(copy: (DeviceBattery) -> Unit) {
                 Icon(painterResource(R.drawable.ic_copy), null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.device_copy_json))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DisplayControls(display: DeviceWindowControls, terminalKeepAwake: Boolean, notify: (Int) -> Unit) {
+    val locale = LocalConfiguration.current.locales[0]
+    val brightnessTitle = stringResource(R.string.device_window_brightness)
+    val brightness = display.brightness
+    val brightnessValue = if (!display.canSetBrightness) stringResource(R.string.device_window_brightness_unavailable)
+        else brightness?.let { NumberFormat.getPercentInstance(locale).format(it) }
+            ?: stringResource(R.string.device_system_brightness)
+    SettingsGroup(stringResource(R.string.device_display)) {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp)) {
+                Text(brightnessTitle, style = MaterialTheme.typography.titleMedium)
+                Text(brightnessValue, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Text(stringResource(R.string.device_window_brightness_scope), Modifier.padding(top = 5.dp),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (display.canSetBrightness) {
+                    // A pending drag is not a direct control API: apply only an explicit completed change.
+                    var requested by remember(brightness) { mutableFloatStateOf(brightness ?: 0.5f) }
+                    Slider(
+                        value = requested, onValueChange = { requested = it },
+                        onValueChangeFinished = {
+                            if (!display.setBrightness(requested)) {
+                                requested = display.brightness ?: 0.5f
+                                notify(R.string.device_brightness_failed)
+                            }
+                        },
+                        steps = 16, valueRange = DeviceWindowControls.MIN_BRIGHTNESS..1f,
+                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = brightnessTitle },
+                    )
+                    if (brightness != null) TextButton(onClick = {
+                        if (!display.resetBrightness()) notify(R.string.device_brightness_failed)
+                    }) { Text(stringResource(R.string.device_reset_brightness)) }
+                }
+            }
+        }
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val active = display.keepAwakeActive
+                Text(stringResource(R.string.device_awake_title), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(if (active) R.string.device_awake_active else R.string.device_awake_help),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (terminalKeepAwake) Text(stringResource(R.string.device_awake_terminal_preference), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (active) OutlinedButton(onClick = display::stopKeepAwake) {
+                    Text(stringResource(R.string.device_awake_stop))
+                } else FilledTonalButton(onClick = {
+                    if (!display.startKeepAwake()) notify(R.string.device_awake_failed)
+                }) { Text(stringResource(R.string.device_awake_start)) }
             }
         }
     }

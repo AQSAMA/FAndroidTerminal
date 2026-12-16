@@ -12,11 +12,9 @@
     <string name="launcher_edit_title">Edit launcher</string>
     <string name="launcher_environment">Linux environment</string>
     <string name="launcher_command">Executable and arguments</string>
-    <string name="package_guest_scope">Package environment</string>
     <string name="package_target_unavailable">This environment is no longer available.</string>
     <string name="package_show_detailed">Switch to detailed rows</string>
     <string name="package_show_compact">Switch to compact rows</string>
-    <string name="package_guest_explanation">Packages are installed in Linux, not as Android apps.</string>
     <string name="package_cache_needed">Package list not loaded</string>
     <string name="package_filter_empty">No packages in this view.</string>
     <string name="package_review_selected_updates">Review selected updates</string>

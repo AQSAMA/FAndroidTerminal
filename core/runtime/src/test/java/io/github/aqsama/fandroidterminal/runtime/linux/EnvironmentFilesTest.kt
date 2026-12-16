@@ -103,4 +103,64 @@ class EnvironmentFilesTest {
         assertEquals(env, store.load().single())
         assertEquals("payload", project.readText())
     }
+
+    @Test fun recoveryAndDeletionLeaveRootOwnedPayloadsAlone() {
+        val store = EnvironmentFiles(temp.newFolder())
+        val id = environment().id
+        val dir = store.instance(id).apply { mkdir() }
+        val marker = dir.resolve("root-access.pending").apply { writeText("pending") }
+        dir.resolve("restore.pending").writeText("restore")
+        val payload = dir.resolve("user-data").apply { writeText("keep") }
+        store.recoverRestores()
+        assertThrows(IllegalStateException::class.java) { store.deleteInstance(id) }
+        assertEquals("keep", payload.readText())
+        assertTrue(marker.delete())
+        store.recoverRestores()
+        assertFalse(dir.exists())
+    }
+
+    @Test fun aRecordSymlinkIsNeitherLoadedNorFollowedOnPublication() {
+        val store = EnvironmentFiles(temp.newFolder())
+        val env = environment()
+        val dir = store.instance(env.id).apply { mkdir() }
+        val outside = temp.newFile().apply { writeText("name=Do not modify") }
+        val link = dir.resolve("record.properties").toPath()
+        Files.createSymbolicLink(link, outside.toPath())
+        assertTrue(store.load().isEmpty())
+        store.save(env)
+        assertEquals(env, store.load().single())
+        assertFalse(Files.isSymbolicLink(link))
+        assertEquals("name=Do not modify", outside.readText())
+    }
+
+    @Test fun everyRecordFieldSurvivesThePropertiesCodecWithEscapes() {
+        val store = EnvironmentFiles(temp.newFolder())
+        val env = environment().copy(
+            name = "مختبر = ٢", state = "Ready", dns = "9.9.9.9", compatibility = false,
+            startDirectory = "/root/a b", shell = "/bin/sh", variables = "PROMPT=a=b\nLABEL=طرفية",
+            distribution = "alpine", release = "3.22.8", provisioning = "Saved: OK",
+            packagePlan = "curl\npython3", inheritShell = true, inheritDirectory = true,
+        ).validated()
+        store.save(env)
+        assertEquals(env, EnvironmentFiles(store.directory).load().single())
+    }
+
+    @Test fun cancellingInsideADeepPayloadRetainsTheTombstoneUntilRetry() {
+        val store = EnvironmentFiles(temp.newFolder())
+        val env = environment().copy(state = "Deleting")
+        store.save(env)
+        val folder = store.root(env.id).resolve("home/project").apply { mkdirs() }
+        repeat(50) { folder.resolve("item$it").writeText("data") }
+        assertThrows(CancellationException::class.java) {
+            store.deleteInstance(env.id) { payload ->
+                EnvironmentFiles.deleteTree(payload) {
+                    if (folder.list()!!.size < 50) throw CancellationException()
+                }
+            }
+        }
+        assertEquals(49, folder.list()!!.size)
+        assertEquals(env, EnvironmentFiles(store.directory).load().single())
+        store.deleteInstance(env.id)
+        assertFalse(store.instance(env.id).exists())
+    }
 }

@@ -123,7 +123,7 @@ internal fun WorkspaceChrome(
         val stripFits = tabs.size > 1 && !wide && !short && maxWidth >= 220.dp
         val focused = stripFits && focusMode && current != null
         val showTabs = stripFits && !focused
-        val showSearch = maxWidth >= 280.dp && !(compact && focused)
+        val showSearch = maxWidth >= 280.dp && !(compact && (focused || short))
         Column(Modifier.fillMaxSize()) {
             WorkspaceTopBar(current, wide, canOpen, readyEnvironments, actions, showTabs,
                 compact, short || focused, focused, showSearch) {
@@ -175,7 +175,7 @@ private fun WorkspaceTopBar(current: WorkspaceTab?, wide: Boolean, canOpen: Bool
                         Spacer(Modifier.width(7.dp))
                         SessionStatusMark(current.entry.status)
                     }
-                    Text(ltr(if (showTabs) authority else authority + " · " + current.entry.title),
+                    Text(ltr(if (showTabs) authority else authority + " · " + tabTitle(current.entry.title, compact)),
                         style = MaterialTheme.typography.labelMedium,
                         color = if (!mode.needsProvider) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.tertiary,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -214,7 +214,7 @@ private fun WorkspaceTopBar(current: WorkspaceTab?, wide: Boolean, canOpen: Bool
                     }
                     HorizontalDivider()
                 }
-                ActionMenuItem(stringResource(R.string.unkernel_title), R.drawable.ic_alpine) { menu = false; actions.navigate(Screen.Unkernel) }
+                ActionMenuItem(stringResource(R.string.unkernel_title), R.drawable.ic_guest_vm) { menu = false; actions.navigate(Screen.Unkernel) }
                 ActionMenuItem(stringResource(R.string.device_tools_title), R.drawable.ic_tools) { menu = false; actions.navigate(Screen.Device) }
                 ActionMenuItem(stringResource(R.string.settings_label), R.drawable.ic_settings) { menu = false; actions.navigate(Screen.Settings) }
             }
@@ -242,43 +242,56 @@ private fun NewSessionButton(environmentId: String?, canOpen: Boolean, actions: 
 @Composable
 private fun SessionChooser(ready: List<LinuxEnvironment>, actions: WorkspaceActions, dismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
-            SheetHeader(stringResource(R.string.studio_session_modes), dismiss)
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-                StudioHeading(stringResource(R.string.studio_host))
-                StudioAction(R.drawable.ic_android, stringResource(R.string.android_shell), detail = ExecutionMode.Android.identity) {
-                    dismiss(); actions.newSession(null, ExecutionMode.Android)
+        SessionChooserContent(ready, actions, dismiss)
+    }
+}
+
+@Composable
+internal fun SessionChooserContent(ready: List<LinuxEnvironment>, actions: WorkspaceActions, dismiss: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+        SheetHeader(stringResource(R.string.studio_session_modes), dismiss)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            StudioHeading(stringResource(R.string.studio_host))
+            StudioAction(R.drawable.ic_android, stringResource(R.string.android_shell), detail = ExecutionMode.Android.identity) {
+                dismiss(); actions.newSession(null, ExecutionMode.Android)
+            }
+            StudioHeading(stringResource(R.string.studio_new_linux))
+            ready.forEach { guest ->
+                StudioAction(contextIcon(guest.distribution), guest.name, detail = ExecutionMode.PRoot.identity) {
+                    dismiss(); actions.newSession(guest.id, ExecutionMode.PRoot)
                 }
-                StudioHeading(stringResource(R.string.studio_new_linux))
+            }
+            StudioAction(R.drawable.ic_environments, stringResource(R.string.manage_environments)) {
+                dismiss(); actions.navigate(Screen.Environments)
+            }
+            StudioAction(R.drawable.ic_guest_vm, stringResource(R.string.unkernel_title), detail = stringResource(R.string.studio_vm_summary)) {
+                dismiss(); actions.navigate(Screen.Unkernel)
+            }
+            var expanded by remember { mutableStateOf(false) }
+            TextButton(onClick = { expanded = !expanded }, Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.studio_other_modes))
+                Icon(painterResource(if (expanded) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down), null)
+            }
+            if (expanded) {
+                listOf(ExecutionMode.Shizuku, ExecutionMode.Root).forEach { mode ->
+                    StudioAction(R.drawable.ic_shield, mode.identity) { dismiss(); actions.newSession(null, mode) }
+                }
                 ready.forEach { guest ->
-                    StudioAction(contextIcon(guest.distribution), guest.name, detail = ExecutionMode.PRoot.identity) {
-                        dismiss(); actions.newSession(guest.id, ExecutionMode.PRoot)
-                    }
-                }
-                StudioAction(R.drawable.ic_environments, stringResource(R.string.manage_environments)) {
-                    dismiss(); actions.navigate(Screen.Environments)
-                }
-                StudioAction(R.drawable.ic_alpine, stringResource(R.string.unkernel_title), detail = stringResource(R.string.studio_vm_summary)) {
-                    dismiss(); actions.navigate(Screen.Unkernel)
-                }
-                var expanded by remember { mutableStateOf(false) }
-                TextButton(onClick = { expanded = !expanded }, Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.studio_other_modes))
-                    Icon(painterResource(if (expanded) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down), null)
-                }
-                if (expanded) {
-                    listOf(ExecutionMode.Shizuku, ExecutionMode.Root).forEach { mode ->
-                        StudioAction(R.drawable.ic_shield, mode.identity) { dismiss(); actions.newSession(null, mode) }
-                    }
-                    ready.forEach { guest ->
-                        StudioAction(R.drawable.ic_shield, guest.name, detail = ExecutionMode.Chroot.identity) {
-                            dismiss(); actions.newSession(guest.id, ExecutionMode.Chroot)
-                        }
+                    StudioAction(R.drawable.ic_shield, guest.name, detail = ExecutionMode.Chroot.identity) {
+                        dismiss(); actions.newSession(guest.id, ExecutionMode.Chroot)
                     }
                 }
             }
         }
     }
+}
+
+/** Retain the ordinal that distinguishes the built-in session names in a narrow strip.
+ * The switcher and accessibility description always expose the full name. */
+internal fun tabTitle(title: String, compact: Boolean): String {
+    if (!compact || !title.startsWith("Terminal ")) return title
+    val ordinal = title.removePrefix("Terminal ")
+    return if (ordinal.length in 1..6 && ordinal.all { it in '0'..'9' }) "#$ordinal" else title
 }
 
 /** Fit the active tab first, then recently selected ones, without changing traversal order. */
@@ -321,12 +334,13 @@ private fun SessionTabs(tabs: List<WorkspaceTab>, selectedId: String?, recent: L
     val density = LocalDensity.current
     val activeIndex = tabs.indexOfFirst { it.entry.id == selectedId }
     val priority = (listOf(activeIndex) + recent.map { id -> tabs.indexOfFirst { it.entry.id == id } } +
+        tabs.indices.filter { tabs[it].entry.status == SessionStatus.Running }.reversed() +
         tabs.indices.reversed()).filter { it >= 0 }.distinct()
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
         val widths = with(density) {
-            val minimum = IntArray(tabs.size) { if (it == activeIndex) 118.dp.roundToPx() else 72.dp.roundToPx() }
+            val minimum = IntArray(tabs.size) { if (it == activeIndex) 142.dp.roundToPx() else 104.dp.roundToPx() }
             val ideal = IntArray(tabs.size) { i ->
-                val controls = if (i == activeIndex) 82.dp else 38.dp
+                val controls = if (i == activeIndex) 86.dp else 42.dp
                 val status = if (tabs[i].entry.status == SessionStatus.Running) 0.dp else 13.dp
                 val title = measure.measure(tabs[i].entry.title, style = style, maxLines = 1).size.width
                 (title + (controls + status).roundToPx()).coerceIn(minimum[i], 200.dp.roundToPx())
@@ -372,7 +386,7 @@ private fun SessionTab(tab: WorkspaceTab, active: Boolean, width: Dp, actions: W
             .padding(start = 8.dp, end = if (active) 0.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             Icon(painterResource(contextIcon(tab.distribution)), null, Modifier.size(16.dp), tint = contextColor(tab.distribution))
-            Text(tab.entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            Text(tabTitle(tab.entry.title, width < if (active) 146.dp else 118.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
             if (tab.entry.status != SessionStatus.Running) SessionStatusMark(tab.entry.status)
@@ -414,7 +428,7 @@ private fun EmptyWorkspace(hasArchived: Boolean, canOpen: Boolean, actions: Work
         Text(stringResource(if (hasArchived) R.string.archived_terminal_empty else R.string.open_terminal_hint), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Button(onClick = { actions.newSession(null, null) }, enabled = canOpen) { Icon(painterResource(R.drawable.ic_add), null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.new_android_shell)) }
         OutlinedButton(onClick = { actions.navigate(Screen.Environments) }) { Icon(painterResource(R.drawable.ic_environments), null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.manage_environments)) }
-        FilledTonalButton(onClick = { actions.navigate(Screen.Unkernel) }) { Icon(painterResource(R.drawable.ic_alpine), null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.unkernel_title)) }
+        FilledTonalButton(onClick = { actions.navigate(Screen.Unkernel) }) { Icon(painterResource(R.drawable.ic_guest_vm), null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.unkernel_title)) }
         TextButton(onClick = actions.switchboard) { Text(stringResource(R.string.jump_title)) }
         if (hasArchived) TextButton(onClick = actions.openDrawer) { Text(stringResource(R.string.view_archived_sessions)) }
     }

@@ -32,8 +32,9 @@ class TerminalService : Service() {
         private set
 
     /** Invalidates pending UI requests when Close all wins during a provider prompt. */
-    var launchGeneration: Long = 0
-        private set
+    private val epoch = MutableStateFlow(0L)
+    val launchEpoch: kotlinx.coroutines.flow.StateFlow<Long> get() = epoch
+    val launchGeneration: Long get() = epoch.value
     private val launches = LinkedHashSet<Job>()
     private val pendingLaunches = MutableStateFlow(0)
     private var initialSessionRequested = false
@@ -68,7 +69,7 @@ class TerminalService : Service() {
         if (intent?.action == ACTION_STOP) {
             // Never cancel an install/restore/package mutation when closing terminals.
             if (foregroundStart != null) foregroundStart = startId
-            launchGeneration++
+            epoch.value++
             launches.toList().forEach { it.cancel() }
             sessions.close()
             if (foregroundStart == null && currentWork().canReleaseForeground) stopSelfResult(startId)
@@ -171,7 +172,7 @@ class TerminalService : Service() {
         // The restore owns staged files even when there are no terminals. Release it
         // independently of the session collection and any cancelled operation job.
         foregroundStart = null
-        launchGeneration++
+        epoch.value++
         environments.closePreparedRestore()
         scope.cancel()
         launches.clear()

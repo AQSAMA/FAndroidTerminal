@@ -9,6 +9,13 @@ interface SessionTransport : AutoCloseable {
     suspend fun write(bytes: ByteArray)
     fun resize(rows: Int, columns: Int, widthPixels: Int = 0, heightPixels: Int = 0)
     suspend fun awaitExit(): Int
+
+    /**
+     * Called after close. Transports owning a local child must await its reap even if an
+     * earlier exit observer was cancelled. Synchronous/provider close needs no second wait.
+     */
+    suspend fun awaitClosed() {}
+
     override fun close()
 }
 

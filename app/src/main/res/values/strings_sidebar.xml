@@ -14,7 +14,6 @@
     <string name="sidebar_archived_expand">Show archived sessions: %1$d</string>
     <string name="sidebar_archived_collapse">Collapse archived sessions</string>
     <string name="sidebar_launch_tool">Launch %1$s in %2$s</string>
-    <string name="sidebar_nav_launchers">Launchers</string>
     <string name="sidebar_session_capacity">Open sessions: %1$d of %2$d</string>
     <string name="sidebar_exit_code">exit %1$s</string>
     <string name="sidebar_failed_short">failed</string>

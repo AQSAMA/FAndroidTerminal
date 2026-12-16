@@ -21,6 +21,17 @@ button:active,button[aria-pressed=true],.primary{background:var(--accent);color:
 footer{grid-row:4;gap:4px;border-top:1px solid var(--line);padding:7px 6px;overflow:auto;scrollbar-width:none}
 footer button{padding:0;min-width:42px;flex:1;font:500 14px/1 monospace}
 footer button:nth-child(n+4){font-size:18px}
+/* Keep complete touch targets and the native history-key order. On narrow phones
+   the software keyboard already provides Enter; never show a clipped sliver. */
+@media(max-width:375px){
+  footer{gap:2px;padding-inline:4px}
+  footer button{min-width:0;min-height:48px}
+  footer #enter{display:none}
+}
+@media(max-width:309px){
+  footer{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+  footer #enter{display:block}
+}
 dialog{width:min(94vw,450px);max-height:92dvh;color:inherit;border:1px solid var(--line);padding:18px;background:#181f23;border-radius:21px}
 dialog::backdrop{background:#020609b8}
 dialog .row{margin-block:12px;flex-wrap:wrap}

@@ -6,6 +6,7 @@ import android.system.Os
 import android.system.OsConstants
 import com.termux.terminal.JNI
 import io.github.aqsama.fandroidterminal.runtime.SessionTransport
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -85,6 +86,17 @@ internal class RemoteTransport private constructor(
     private val release: () -> Unit,
 ) : SessionTransport {
     private val closed = AtomicBoolean()
+    private val terminated = CompletableDeferred<Unit>()
+    private val binder = remote.asBinder()
+
+    init {
+        try {
+            binder.linkToDeath({ terminated.complete(Unit) }, 0)
+        } catch (failure: RemoteException) {
+            if (binder.isBinderAlive) throw failure
+            terminated.complete(Unit)
+        }
+    }
 
     override suspend fun read(buffer: ByteArray): Int = withContext(Dispatchers.IO) {
         try { input.read(buffer) } catch (_: IOException) { -1 }
@@ -100,6 +112,11 @@ internal class RemoteTransport private constructor(
     }
 
     override suspend fun awaitExit() = withContext(Dispatchers.IO) { remote.waitForExit() }
+
+    override suspend fun awaitClosed() {
+        // destroy is oneway. Live Files must not treat queued Binder teardown as completed.
+        terminated.await()
+    }
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return

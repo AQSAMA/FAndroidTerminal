@@ -5,9 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.runtime.*
 import io.github.aqsama.fandroidterminal.runtime.ExecutionMode
-import io.github.aqsama.fandroidterminal.runtime.SharedWorkspace
 import io.github.aqsama.fandroidterminal.runtime.linux.CliLauncher
-import io.github.aqsama.fandroidterminal.sessions.ExecutionAccess
 import io.github.aqsama.fandroidterminal.sessions.SessionStatus
 import io.github.aqsama.fandroidterminal.sessions.TerminalService
 import io.github.aqsama.fandroidterminal.sessions.TerminalSession
@@ -61,11 +59,13 @@ class WorkspaceController(
 
     /** Visible selection: the remembered session, else the newest unarchived one. */
     fun selected(sessions: List<TerminalSession>): TerminalSession? {
-        val active = sessions.filterNot { it.archived }
-        val previous = sessions.firstOrNull { it.id == selectedId }
-        return active.firstOrNull { it.id == selectedId }
-            ?: active.lastOrNull { it.environmentId == previous?.environmentId }
-            ?: active.lastOrNull()
+        val id = selectedId
+        val previous = sessions.firstOrNull { it.id == id }
+        if (previous != null) {
+            if (!previous.archived) return previous
+            sessions.lastOrNull { !it.archived && it.environmentId == previous.environmentId }?.let { return it }
+        }
+        return sessions.lastOrNull { !it.archived }
     }
 
     fun environmentName(session: TerminalSession): String =
@@ -84,108 +84,111 @@ class WorkspaceController(
     fun cycle(step: Int) {
         val active = sessionList.filterNot { it.archived }
         if (active.isEmpty()) return
-        val index = active.indexOfFirst { it.id == selected(sessionList)?.id }.coerceAtLeast(0)
-        selectedId = active[(index + step + active.size) % active.size].id
+        val id = selected(active)?.id
+        val index = active.indexOfFirst { it.id == id }.coerceAtLeast(0)
+        selectedId = active[Math.floorMod(index + step % active.size, active.size)].id
     }
 
-    // Main-thread ownership must still be current after a provider prompt or filesystem
-    // suspension. Keep the last admission check contiguous with registration, not with I/O.
-    private fun checkLaunch(owner: TerminalService, generation: Long, id: String?, mode: ExecutionMode) {
-        if (owner.launchGeneration != generation) throw CancellationException("Launch was closed")
-        check(service === owner) { resources.getString(R.string.status_starting) }
-        check(sessionList.size < SESSION_LIMIT) { resources.getString(R.string.session_limit_reached, SESSION_LIMIT) }
-        check((id != null) == mode.linux) { resources.getString(R.string.environment_busy) }
-        check(id == null || owner.environments.canLaunch(id)) { resources.getString(R.string.environment_busy) }
-        check(!chrootConflict(id, mode)) { resources.getString(R.string.chroot_switch_blocked) }
-    }
-
-    private fun chrootConflict(id: String?, mode: ExecutionMode) = sessionList.any {
-        it.environmentId == id && ((it.mode == ExecutionMode.Chroot) != (mode == ExecutionMode.Chroot))
-    }
-
-    /** Opens a session in [environmentId] (null = Android). Defaults to the selected session's mode there. */
+    /** Shortcut opens a sandboxed session. Elevated modes require an explicit chooser action. */
     fun open(environmentId: String?, directory: String? = null, mode: ExecutionMode? = null) {
+        val request = if (mode == null) SessionLaunch(environmentId, directory = directory)
+            else SessionLaunch(environmentId, mode, directory)
+        submit(request)
+    }
+
+    fun launch(launcher: CliLauncher) = submit(SessionLaunch(launcher.environmentId, launcher = launcher))
+
+    private fun submit(request: SessionLaunch) {
         val owner = service ?: run { error = resources.getString(R.string.status_starting); return }
-        if (sessionList.size >= SESSION_LIMIT) { error = resources.getString(R.string.session_limit_reached, SESSION_LIMIT); drawerRequests++; return }
-        val current = selected(sessionList)
-        val chosen = mode ?: current?.takeIf { it.environmentId == environmentId }?.mode
-            ?: if (environmentId == null) ExecutionMode.Android else ExecutionMode.PRoot
-        val generation = owner.launchGeneration
+        val slot = state.launchSlot
+        slot.checkEpoch(owner.launchGeneration)
+        if (slot.busy) return
+        if (sessionList.size >= SESSION_LIMIT) {
+            error = resources.getString(R.string.session_limit_reached, SESSION_LIMIT)
+            drawerRequests++
+            return
+        }
+        val origin = LaunchResult(owner.sessions.generation, navigator.current, selectedId)
+        val token = slot.claim() ?: return
+        val admission = SessionAdmission(context, owner) {
+            service === owner && slot.owns(token) && state.ownsGeneration(origin.generation)
+        }
         scope.launch {
+            var outcome: LaunchResult? = null
             try {
-                checkLaunch(owner, generation, environmentId, chosen)
-                val access = ExecutionAccess(context)
-                val sharing = SharedWorkspace(context)
-                val session = when {
-                    chosen == ExecutionMode.Shizuku -> {
-                        access.authorizeShizuku()
-                        val shared = sharing.mountFor(null)
-                        checkLaunch(owner, generation, environmentId, chosen)
-                        TerminalService.ensureStarted(context)
-                        owner.sessions.create(mode = chosen, transport = {
-                            access.shizukuTransport(shared?.takeIf { it.start }?.folder?.path).first
-                        }).also { it.executionIdentity = "Android · Shizuku · UID ${rikka.shizuku.Shizuku.getUid()}" }
-                    }
-                    environmentId != null -> {
-                        val spec = owner.environments.specification(environmentId, directory, chosen == ExecutionMode.Chroot)
-                        checkLaunch(owner, generation, environmentId, chosen)
-                        TerminalService.ensureStarted(context)
-                        owner.sessions.create(environmentId, "Terminal", spec, chosen)
-                    }
-                    else -> {
-                        val spec = access.androidSpec(chosen, sharing)
-                        checkLaunch(owner, generation, environmentId, chosen)
-                        TerminalService.ensureStarted(context)
-                        owner.sessions.create(null, "Shell", spec, chosen)
-                    }
-                }
-                selectedId = session.id; overlay = null; error = null
-                navigator.home()
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { error = e.message }
+                outcome = origin.copy(id = admission.create(request).id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                outcome = origin.copy(error = failure.message ?: resources.getString(R.string.launch_failed_generic))
+            } finally {
+                slot.finish(token, outcome)
+            }
         }
     }
 
-    /** Shows the newest open session of an environment, or opens one if there is none. */
+    /** The newly attached UI consumes the result once, after rotation if necessary.
+     * A late provider response must not interrupt another command, route or confirmation. */
+    internal fun receive(result: LaunchResult) {
+        val current = service ?: return
+        if (!state.launchSlot.consume(result)) return
+        if (current.sessions.generation != result.generation) return
+        if (result.error != null) {
+            error = result.error
+        } else if (overlay == null && result.mayFocus(navigator.current, selectedId)) {
+            session(result.id)?.let {
+                selectedId = it.id
+                error = null
+                navigator.home()
+            }
+        }
+    }
+
+    /** Prefer an existing foreground terminal; do not start another when all are archived. */
     fun resume(environmentId: String?) {
-        sessionList.lastOrNull { it.environmentId == environmentId && !it.archived }?.let(::select) ?: open(environmentId)
-    }
-
-    fun launch(launcher: CliLauncher) {
-        val owner = service ?: return
-        val generation = owner.launchGeneration
-        scope.launch {
-            try {
-                checkLaunch(owner, generation, launcher.environmentId, ExecutionMode.PRoot)
-                val spec = owner.environments.launcherSpecification(launcher)
-                checkLaunch(owner, generation, launcher.environmentId, ExecutionMode.PRoot)
-                TerminalService.ensureStarted(context)
-                val session = owner.sessions.create(launcher.environmentId, launcher.name, spec)
-                selectedId = session.id; overlay = null; error = null
-                navigator.home()
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { error = e.message }
-        }
+        val rows = sessionList.filter { it.environmentId == environmentId }
+        val target = rows.lastOrNull { !it.archived && it.status.value == SessionStatus.Running }
+            ?: rows.lastOrNull { !it.archived } ?: rows.lastOrNull()
+        if (target != null) select(target) else open(environmentId)
     }
 
     fun archive(session: TerminalSession, archived: Boolean) { service?.sessions?.archive(session.id, archived) }
     fun close(session: TerminalSession) { service?.sessions?.remove(session.id) }
 
-    /** Clipboard paste. Multi-line text asks first unless the user turned that off. */
+    /** Read plain text only. Never open a provider URI or turn a copied Intent into shell input. */
     fun paste(selection: org.connectbot.terminal.SelectionController? = null) {
-        val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
-        val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString() ?: return
         val target = selected(sessionList) ?: return
-        if (target.status.value != SessionStatus.Running) { error = resources.getString(R.string.session_finished_input); return }
-        if (text.length > 1_048_576) { error = resources.getString(R.string.paste_too_large); return }
-        if (preferences.confirmMultilinePaste && ('\n' in text || '\r' in text)) overlay = Overlay.Send(target.id, text, run = false, fromDraft = false)
-        else { selection?.clearSelection(); target.emulator.pasteText(text) }
+        if (target.status.value != SessionStatus.Running) {
+            error = resources.getString(R.string.session_finished_input)
+            return
+        }
+        val item = try {
+            context.getSystemService(ClipboardManager::class.java).primaryClip
+                ?.takeIf { it.itemCount > 0 }?.getItemAt(0)
+        } catch (_: SecurityException) { null }
+        val text = item?.text?.toString()
+        if (text.isNullOrEmpty()) {
+            error = resources.getString(R.string.clipboard_plain_only)
+            return
+        }
+        when (InputReview.paste(text, preferences.confirmMultilinePaste)) {
+            InputReview.Decision.Unsafe -> error = resources.getString(R.string.clipboard_hidden)
+            InputReview.Decision.TooLarge -> error = resources.getString(R.string.paste_too_large)
+            InputReview.Decision.Confirm -> overlay = Overlay.Send(target.id, text, run = false, fromDraft = false)
+            InputReview.Decision.Direct -> {
+                selection?.clearSelection()
+                target.emulator.pasteText(text)
+            }
+        }
     }
 
     /** Delivers confirmed text; [run] presses Enter after it. */
     fun send(request: Overlay.Send, workspace: WorkspaceState) {
+        if (overlay !== request) return
         val destination = session(request.sessionId)
         when {
+            InputReview.paste(request.text, false) == InputReview.Decision.Unsafe ->
+                error = resources.getString(R.string.clipboard_hidden)
             destination == null -> error = resources.getString(R.string.session_closed_input)
             destination.status.value != SessionStatus.Running -> error = resources.getString(R.string.session_finished_input)
             else -> {

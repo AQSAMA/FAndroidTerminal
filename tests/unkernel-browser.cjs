@@ -160,7 +160,17 @@ async function main() {
     assert.equal(await page.locator('main').getAttribute('dir'), 'ltr');
     assert.equal(await page.locator('#status').innerText(), 'ألباين الافتراضي');
     assert.equal(await page.locator('#network').innerText(), 'بلا شبكة');
+    for (const width of [300, 320, 338, 360, 376, 411]) {
+      await page.setViewportSize({width, height: 420});
+      assert.ok(await page.locator('footer').evaluate(el => el.scrollWidth <= el.clientWidth));
+      for (const id of ['esc', 'tab', 'ctrl', 'left', 'up', 'down', 'right']) {
+        const key = await page.locator('#' + id).boundingBox();
+        assert.ok(key && key.x >= 0 && key.x + key.width <= width + 0.01 && key.width >= 40, 'visible key: ' + id);
+      }
+    }
+    await page.setViewportSize({width: 338, height: 420});
     await command('cat notes/persist', '1369');
+    await page.screenshot({path: path.join(stage, 'unkernel-ar.png')});
     await page.evaluate(() => window.stallSync());
     await page.evaluate(() => window.requestSyncAndStop());
     assert.equal(await page.title(), 'unsaved');

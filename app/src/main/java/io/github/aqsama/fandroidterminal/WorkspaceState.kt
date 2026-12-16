@@ -26,6 +26,8 @@ class WorkspaceState : ViewModel() {
     }
 
     private var serviceGeneration: String? = null
+    internal val launchSlot = LaunchSlot()
+    internal fun ownsGeneration(generation: String) = serviceGeneration == generation
     var startupHandled: String? = null
     var selectedSessionId by mutableStateOf<String?>(null)
     private val commands = mutableMapOf<String, CommandDraft>()
@@ -38,6 +40,7 @@ class WorkspaceState : ViewModel() {
         if (serviceGeneration != generation) {
             selectedSessionId = null
             startupHandled = null
+            launchSlot.invalidate()
             dropCommands()
             serviceGeneration = generation
         }

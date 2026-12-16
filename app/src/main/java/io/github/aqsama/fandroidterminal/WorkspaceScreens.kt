@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.aqsama.fandroidterminal.runtime.linux.*
 import io.github.aqsama.fandroidterminal.sessions.TerminalService
+import io.github.aqsama.fandroidterminal.sessions.SessionStatus
+import io.github.aqsama.fandroidterminal.sessions.canBrowseLive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -139,8 +141,12 @@ internal fun FilesPage(service: TerminalService, id: String, environmentName: St
         }.onFailure { error = it.message; completed(it as? Exception ?: IllegalStateException(it)) }
     }
     val sessions by service.sessions.sessions.collectAsStateWithLifecycle()
-    val owners = sessions.count { it.environmentId == id }
+    val guestOwners = sessions.filter { it.environmentId == id }
+    val owners = guestOwners.size
     val occupied = owners > 0
+    val closing = guestOwners.map { it.status.collectAsStateWithLifecycle().value }.any { it == SessionStatus.Closing }
+    val live = occupied && !closing && canBrowseLive(id, sessions.map { it.environmentId to it.mode })
+    var browsingWithDraft by rememberSaveable(id, editPath, live) { mutableStateOf(false) }
     var listedPath by remember(id) { mutableStateOf<String?>(null) }
     val available = !occupied && progress.isEmpty() && listedPath == path
     val canNavigate = !occupied && progress.isEmpty()
@@ -194,7 +200,7 @@ internal fun FilesPage(service: TerminalService, id: String, environmentName: St
             }
         }
     }
-    BackHandler(editPath != null) { if (draft.dirty) prompt = "Discard edits" else editPath = null }
+    BackHandler(editPath != null && !(live && browsingWithDraft)) { if (draft.dirty) prompt = "Discard edits" else editPath = null }
     // Keep the provider URI separate from the selected entry; never interpret it as a host path.
     var importUri by rememberSaveable(id) { mutableStateOf<String?>(null) }
     var importDirectory by rememberSaveable(id) { mutableStateOf<String?>(null) }
@@ -208,14 +214,49 @@ internal fun FilesPage(service: TerminalService, id: String, environmentName: St
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) { val target = exportPath ?: return@rememberLauncherForActivityResult; work("Exporting file…") { guest -> context.contentResolver.openOutputStream(uri, "wt")!!.use { guest.export(target, it) } } }
     }
+    // Preserve the editor draft and SAF registrations, but never reuse a live row
+    // or path for a write, an intent, a provider grant or the offline editor.
+    LaunchedEffect(occupied) {
+        if (occupied) {
+            if (prompt != "Discard edits") prompt = null
+            selected = null
+            expandedPath = null
+            fileMenu = false
+            createMenu = false
+            usage = null
+        }
+    }
+    if (occupied && (editPath == null || live && browsingWithDraft)) {
+        if (live) {
+            Column(Modifier.fillMaxSize()) {
+                if (editPath != null) TextButton(onClick = { browsingWithDraft = false }) {
+                    Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.live_return_draft))
+                }
+                ReadOnlyFilesPage(service, id, environmentName, owners, sessions, path, progress.isEmpty(),
+                    manageSessions, returnToTerminal)
+            }
+        } else {
+            SettingsColumn {
+                FeatureEmptyState(R.drawable.ic_shield, stringResource(R.string.files_paused),
+                    stringResource(if (closing) R.string.files_wait_for_close else R.string.live_elevated))
+                SettingsGroup {
+                    NavigationRow(R.drawable.ic_terminal, stringResource(R.string.return_to_terminal), onClick = returnToTerminal)
+                    NavigationRow(R.drawable.ic_shell, reviewSessionLabel(owners), onClick = manageSessions)
+                }
+            }
+        }
+        return
+    }
     if (editPath != null) {
         Page(editPath!!, environmentName + " · " + stringResource(R.string.editor_subtitle)) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(enabled = !occupied && progress.isEmpty(), onClick = { val target = editPath!!; val content = text; val original = baseline; work("Saving text…", { failure -> if (failure == null) { baseline = content; if (text == content) editPath = null } }) { guest -> check(guest.read(target) == original) { "File changed on disk. Your draft is retained; export or copy your edits before reloading" }; guest.write(target, content.byteInputStream(), true, 1048576) } }) { Text(stringResource(R.string.save_label)) }; TextButton(onClick = { if (draft.dirty) prompt = "Discard edits" else editPath = null }) { Text(stringResource(R.string.close_label)) }; IconButton(onClick = { expandedPath = editPath }) { Icon(painterResource(R.drawable.ic_info), stringResource(R.string.full_path)) } }
             if (occupied) {
-                Text(stringResource(R.string.files_terminal_help), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.live_draft_locked), style = MaterialTheme.typography.bodySmall)
+                if (live) TextButton(onClick = { browsingWithDraft = true }) { Text(stringResource(R.string.live_browse)) }
                 TextButton(onClick = returnToTerminal) { Text(stringResource(R.string.return_to_terminal)) }
-                Text(stringResource(R.string.files_blocked), style = MaterialTheme.typography.bodyMedium)
                 OutlinedButton(onClick = manageSessions) { Icon(painterResource(R.drawable.ic_shell), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(reviewSessionLabel(owners)) }
             } else error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (editorLimitError) Text(stringResource(R.string.editor_size_limit), color = MaterialTheme.colorScheme.error)
@@ -225,85 +266,77 @@ internal fun FilesPage(service: TerminalService, id: String, environmentName: St
     } else Page(stringResource(R.string.files_label), showTitle = false) {
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (occupied) {
-                    FeatureEmptyState(R.drawable.ic_files, stringResource(R.string.files_paused), stringResource(R.string.files_blocked))
-                    SettingsGroup {
-                        NavigationRow(R.drawable.ic_terminal, stringResource(R.string.return_to_terminal), onClick = returnToTerminal)
-                        NavigationRow(R.drawable.ic_shell, reviewSessionLabel(owners), onClick = manageSessions)
-                    }
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(environmentName, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (listedPath == path) Text(stringResource(R.string.folder_item_count, visibleEntries.size),
-                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(enabled = canNavigate && path != "/", onClick = ::parent) {
-                                Icon(painterResource(R.drawable.ic_chevron_up), stringResource(R.string.file_parent_folder))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(environmentName, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (listedPath == path) Text(stringResource(R.string.folder_item_count, visibleEntries.size),
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(enabled = canNavigate && path != "/", onClick = ::parent) {
+                            Icon(painterResource(R.drawable.ic_chevron_up), stringResource(R.string.file_parent_folder))
+                        }
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            val scroll = rememberScrollState()
+                            LaunchedEffect(path, scroll.maxValue) {
+                                if (scroll.maxValue != Int.MAX_VALUE) scroll.scrollTo(scroll.maxValue)
                             }
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                val scroll = rememberScrollState()
-                                LaunchedEffect(path, scroll.maxValue) {
-                                    if (scroll.maxValue != Int.MAX_VALUE) scroll.scrollTo(scroll.maxValue)
-                                }
-                                Row(Modifier.weight(1f).horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {
-                                    TextButton(enabled = canNavigate, onClick = { path = "/" }) { Text("/", fontFamily = FontFamily.Monospace) }
-                                    var crumb = ""
-                                    path.split('/').filter { it.isNotEmpty() }.forEach { part ->
-                                        crumb += "/$part"; val destination = crumb
-                                        Text("/", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        TextButton(enabled = canNavigate, onClick = { path = destination }) {
-                                            Text(part, Modifier.widthIn(max = 168.dp), fontFamily = FontFamily.Monospace,
-                                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
+                            Row(Modifier.weight(1f).horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(enabled = canNavigate, onClick = { path = "/" }) { Text("/", fontFamily = FontFamily.Monospace) }
+                                var crumb = ""
+                                path.split('/').filter { it.isNotEmpty() }.forEach { part ->
+                                    crumb += "/$part"; val destination = crumb
+                                    Text("/", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    TextButton(enabled = canNavigate, onClick = { path = destination }) {
+                                        Text(part, Modifier.widthIn(max = 168.dp), fontFamily = FontFamily.Monospace,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                             }
-                            IconButton(onClick = { expandedPath = path }) { Icon(painterResource(R.drawable.ic_info), stringResource(R.string.full_path)) }
+                        }
+                        IconButton(onClick = { expandedPath = path }) { Icon(painterResource(R.drawable.ic_info), stringResource(R.string.full_path)) }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box {
+                        FilledTonalIconButton(enabled = available, onClick = { createMenu = true }) { Icon(painterResource(R.drawable.ic_add), stringResource(R.string.new_import)) }
+                        DropdownMenu(createMenu, { createMenu = false }) {
+                            ActionMenuItem(stringResource(R.string.new_folder), R.drawable.ic_folder_add) { createMenu = false; prompt = "New folder" }
+                            ActionMenuItem(stringResource(R.string.new_text_file), R.drawable.ic_file) { createMenu = false; prompt = "New text file" }
+                            ActionMenuItem(stringResource(R.string.import_file), R.drawable.ic_download) { createMenu = false; importDirectory = path; importer.launch(arrayOf("*/*")) }
                         }
                     }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Box {
-                            FilledTonalIconButton(enabled = available, onClick = { createMenu = true }) { Icon(painterResource(R.drawable.ic_add), stringResource(R.string.new_import)) }
-                            DropdownMenu(createMenu, { createMenu = false }) {
-                                ActionMenuItem(stringResource(R.string.new_folder), R.drawable.ic_folder_add) { createMenu = false; prompt = "New folder" }
-                                ActionMenuItem(stringResource(R.string.new_text_file), R.drawable.ic_file) { createMenu = false; prompt = "New text file" }
-                                ActionMenuItem(stringResource(R.string.import_file), R.drawable.ic_download) { createMenu = false; importDirectory = path; importer.launch(arrayOf("*/*")) }
+                    TextButton(enabled = available && sessions.size < 12, onClick = { terminal(id, path) }, modifier = Modifier.weight(1f)) { Icon(painterResource(R.drawable.ic_shell), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.file_terminal_short), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                    Box {
+                        IconButton(enabled = !occupied, onClick = { fileMenu = true }) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.directory_options)) }
+                        DropdownMenu(fileMenu, { fileMenu = false }) {
+                            ActionMenuItem(stringResource(R.string.open_external_browser), R.drawable.ic_files, available) { fileMenu = false; openExternal() }
+                            ActionMenuItem(stringResource(if (showHidden) R.string.hide_hidden_files else R.string.show_hidden_files), R.drawable.ic_file) { fileMenu = false; showHidden = !showHidden }
+                            ActionMenuItem(stringResource(if (sortNewest) R.string.sort_file_name else R.string.sort_file_date), R.drawable.ic_sort) { fileMenu = false; sortNewest = !sortNewest }
+                            ActionMenuItem(stringResource(R.string.go_to_folder), R.drawable.ic_files, canNavigate) { fileMenu = false; prompt = "Go to directory" }
+                            ActionMenuItem(stringResource(R.string.storage_usage), R.drawable.ic_storage, available) {
+                                fileMenu = false; var bytes = 0L; var free = 0L
+                                work("Measuring storage…", { failure -> if (failure == null) usage = "${bytes / 1048576} MiB · ${free / 1048576} MiB" }) { bytes = it.usage(); free = service.filesDir.usableSpace }
                             }
-                        }
-                        TextButton(enabled = available && sessions.size < 12, onClick = { terminal(id, path) }, modifier = Modifier.weight(1f)) { Icon(painterResource(R.drawable.ic_shell), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.file_terminal_short), maxLines = 2, overflow = TextOverflow.Ellipsis) }
-                        Box {
-                            IconButton(enabled = !occupied, onClick = { fileMenu = true }) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.directory_options)) }
-                            DropdownMenu(fileMenu, { fileMenu = false }) {
-                                ActionMenuItem(stringResource(R.string.open_external_browser), R.drawable.ic_files, available) { fileMenu = false; openExternal() }
-                                ActionMenuItem(stringResource(if (showHidden) R.string.hide_hidden_files else R.string.show_hidden_files), R.drawable.ic_file) { fileMenu = false; showHidden = !showHidden }
-                                ActionMenuItem(stringResource(if (sortNewest) R.string.sort_file_name else R.string.sort_file_date), R.drawable.ic_sort) { fileMenu = false; sortNewest = !sortNewest }
-                                ActionMenuItem(stringResource(R.string.go_to_folder), R.drawable.ic_files, canNavigate) { fileMenu = false; prompt = "Go to directory" }
-                                ActionMenuItem(stringResource(R.string.storage_usage), R.drawable.ic_storage, available) {
-                                    fileMenu = false; var bytes = 0L; var free = 0L
-                                    work("Measuring storage…", { failure -> if (failure == null) usage = "${bytes / 1048576} MiB · ${free / 1048576} MiB" }) { bytes = it.usage(); free = service.filesDir.usableSpace }
-                                }
-                                ActionMenuItem(stringResource(R.string.refresh_label), R.drawable.ic_refresh, progress.isEmpty()) { fileMenu = false; revision++ }
-                            }
+                            ActionMenuItem(stringResource(R.string.refresh_label), R.drawable.ic_refresh, progress.isEmpty()) { fileMenu = false; revision++ }
                         }
                     }
-                    OutlinedTextField(fileQuery, { fileQuery = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-                        label = { Text(stringResource(R.string.search_files)) }, leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
-                        trailingIcon = if (fileQuery.isNotEmpty()) ({ IconButton({ fileQuery = "" }) { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.clear_search)) } }) else null)
-                    if (progress.isNotEmpty() || loadedDirectory != path && error == null) {
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                        Text(stringResource(if (id in progress || progress.isEmpty()) R.string.files_working else R.string.files_workspace_busy),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    error?.let {
-                        Text(operationLabel(it), color = MaterialTheme.colorScheme.error)
-                        if (listedPath != path) TextButton(enabled = canNavigate, onClick = { revision++ }) { Text(stringResource(R.string.retry_label)) }
-                    }
-                    if (showHidden || sortNewest) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (showHidden) InputChip(true, onClick = { showHidden = false }, label = { Text(stringResource(R.string.files_hidden_on)) })
-                        if (sortNewest) InputChip(true, onClick = { sortNewest = false }, label = { Text(stringResource(R.string.sort_file_date)) })
-                    }
+                }
+                OutlinedTextField(fileQuery, { fileQuery = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text(stringResource(R.string.search_files)) }, leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
+                    trailingIcon = if (fileQuery.isNotEmpty()) ({ IconButton({ fileQuery = "" }) { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.clear_search)) } }) else null)
+                if (progress.isNotEmpty() || loadedDirectory != path && error == null) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text(stringResource(if (id in progress || progress.isEmpty()) R.string.files_working else R.string.files_workspace_busy),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                error?.let {
+                    Text(operationLabel(it), color = MaterialTheme.colorScheme.error)
+                    if (listedPath != path) TextButton(enabled = canNavigate, onClick = { revision++ }) { Text(stringResource(R.string.retry_label)) }
+                }
+                if (showHidden || sortNewest) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (showHidden) InputChip(true, onClick = { showHidden = false }, label = { Text(stringResource(R.string.files_hidden_on)) })
+                    if (sortNewest) InputChip(true, onClick = { sortNewest = false }, label = { Text(stringResource(R.string.sort_file_date)) })
                 }
             } }
             if (!occupied && loadedDirectory == path && visibleEntries.isEmpty() && progress.isEmpty() && error == null) item {

@@ -122,4 +122,69 @@ class WorkspaceToolsTest {
         assertEquals(setOf("project"), File(root, "root").list()!!.toSet())
         assertEquals(100_000L, File(root, "root/project/one").length())
     }
+
+    @Test fun dotSegmentsCannotTurnEntryDeletionIntoRecursiveReferentDeletion() = fixture { files, env ->
+        val guest = GuestFiles(files.root(env.id))
+        val root = files.root(env.id).toPath()
+        Files.createDirectory(root.resolve("root/project"))
+        Files.createSymbolicLink(root.resolve("alias"), java.nio.file.Paths.get("/root/project"))
+        guest.write("/alias/data", "saved".byteInputStream())
+        for (target in listOf("/alias/.", "/alias/../", "/alias/data/..", "/root/..")) {
+            assertThrows(IllegalArgumentException::class.java) { guest.delete(target) }
+        }
+        assertEquals("/root", guest.canonicalPath("/alias/.."))
+        assertThrows(IllegalArgumentException::class.java) { guest.transfer("/root", "/alias/nested", false) }
+        guest.delete("/alias")
+        assertEquals("saved", guest.read("/root/project/data"))
+    }
+
+    @Test fun copyVisitsDirectoriesOnceAndPreservesDanglingLinksAndModes() = fixture { files, env ->
+        val root = files.root(env.id).toPath()
+        val folder = Files.createDirectory(root.resolve("root/source"))
+        val nested = Files.createDirectory(folder.resolve("nested"))
+        val source = Files.write(nested.resolve("exec"), ByteArray(70000) { 7 })
+        assertTrue(source.toFile().setExecutable(true))
+        val dangling = java.nio.file.Paths.get("../missing")
+        Files.createSymbolicLink(nested.resolve("alias"), dangling)
+        val guest = GuestFiles(root.toFile())
+        guest.transfer("/root/source", "/root/duplicate", false)
+        val copy = root.resolve("root/duplicate/nested")
+        assertEquals(dangling, Files.readSymbolicLink(copy.resolve("alias")))
+        assertArrayEquals(Files.readAllBytes(source), Files.readAllBytes(copy.resolve("exec")))
+        assertEquals(Files.getPosixFilePermissions(source), Files.getPosixFilePermissions(copy.resolve("exec")))
+        assertThrows(IllegalArgumentException::class.java) { guest.transfer("/root/source", "/root/duplicate", true) }
+        assertTrue(Files.exists(source))
+    }
+
+    @Test fun oversizeOrStalledInputNeverReplacesTheOriginalOrReadsPastLimitPlusOne() = fixture { files, env ->
+        val guest = GuestFiles(files.root(env.id))
+        guest.write("/root/value", "old".byteInputStream(), limit = 3)
+        val input = ByteArray(65536).inputStream()
+        assertThrows(IllegalArgumentException::class.java) { guest.write("/root/value", input, true, 7) }
+        assertEquals(65536 - 8, input.available())
+        val stalled = object : InputStream() {
+            override fun read() = error("No single byte reads")
+            override fun read(bytes: ByteArray, offset: Int, length: Int) = 0
+        }
+        assertThrows(IllegalStateException::class.java) { guest.write("/root/value", stalled, true) }
+        assertEquals("old", guest.read("/root/value"))
+        assertEquals(listOf("value"), guest.list("/root").map { it.name })
+    }
+
+    @Test fun editorRejectsInvalidTextWithoutBlockingBinaryExport() = fixture { files, env ->
+        val root = files.root(env.id)
+        val guest = GuestFiles(root)
+        val raw = byteArrayOf(0xc2.toByte())
+        guest.write("/root/nontext", raw.inputStream())
+        assertThrows(java.nio.charset.CharacterCodingException::class.java) { guest.read("/root/nontext") }
+        val output = ByteArrayOutputStream()
+        guest.export("/root/nontext", output)
+        assertArrayEquals(raw, output.toByteArray())
+        guest.write("/root/huge", ByteArray(1024 * 1024 + 1) { 65 }.inputStream())
+        assertThrows(IllegalArgumentException::class.java) { guest.read("/root/huge") }
+        var calls = 0
+        assertThrows(CancellationException::class.java) {
+            GuestFiles(root) { if (++calls == 6) throw CancellationException() }.read("/root/huge")
+        }
+    }
 }

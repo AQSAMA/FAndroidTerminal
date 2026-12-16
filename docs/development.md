@@ -75,3 +75,7 @@ CI uses 1000 plus the Android CI workflow run number. `VERSION_CODE` and
 `VERSION_NAME` are explicit for Production. Keep credentials, APKs, caches and
 local SDK paths out of Git. Record any adapted source and revision in
 [reuse-map.md](reuse-map.md), `dependencies.lock.json` and the notices.
+
+## Rebuild scope and benchmarks
+
+See [the baseline inventory, verifier and host measurements](rebuild-evidence.md).

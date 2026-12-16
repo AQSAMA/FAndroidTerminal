@@ -5,4 +5,6 @@
         <item quantity="one">Show %1$d more session</item>
         <item quantity="other">Show %1$d more sessions</item>
     </plurals>
+    <string name="studio_is_archived">Archived</string>
+    <string name="tabs_end_session">Stop</string>
 </resources>

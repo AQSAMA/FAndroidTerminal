@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_read_only">للقراءة فقط · ⁦PRoot⁩</string>
+    <string name="live_reading">جارٍ قراءة ملفات البيئة…</string>
+    <string name="live_snapshot">هذه معاينة ثابتة. حدّثها لرؤية التغييرات التي أجريتها في الطرفية.</string>
+    <string name="live_limits">عاين نصوص ⁦UTF-8⁩ حتى ⁦64 KiB⁩. للتعديل أو التصدير، أغلق جلسات هذه البيئة.</string>
+    <string name="live_guest_root">الانتقال إلى جذر البيئة ⁦/⁩</string>
+    <string name="live_unavailable">المعاينة غير متاحة</string>
+    <string name="live_text_error">يمكن معاينة ملفات ⁦UTF-8⁩ النصية العادية حتى ⁦64 KiB⁩ فقط. ربما تغيّر الملف. جرّب التحديث أو افتحه في الطرفية.</string>
+    <string name="live_folder_error">تغيّر المجلد أو تعذّر التحقق منه بأمان. جرّب المجلد الأب أو استخدم الطرفية. لا تتوفر الروابط ونقاط الربط هنا.</string>
+    <string name="live_empty_text">هذا الملف النصي فارغ.</string>
+    <string name="live_no_results">لا توجد ملفات مطابقة متاحة للمعاينة.</string>
+    <string name="live_omitted">بعض العناصر مخفية، ومنها الروابط ونقاط الربط والملفات الخاصة.</string>
+    <string name="live_limited">تقتصر المعاينة على العناصر المتاحة من أول ٤٠٩٦ عنصرًا. لعرض القائمة كاملة، استخدم الطرفية.</string>
+    <string name="live_too_large">يتجاوز حد المعاينة ⁦64 KiB⁩</string>
+    <string name="files_wait_for_close">انتظر انتهاء إغلاق الطرفية قبل فتح الملفات.</string>
+    <string name="live_elevated">تتوقف المعاينة عند فتح أي جلسة بصلاحيات الجذر أو ⁦Shizuku⁩ أو ⁦root-chroot⁩، بما فيها الجلسات المؤرشفة. يمكنك التصفح من الطرفية.</string>
+    <string name="live_draft_locked">ستبقى مسودتك مفتوحة. لحفظ التغييرات، أغلق جلسات هذه البيئة بما فيها المؤرشفة.</string>
+    <string name="live_browse">تصفّح دون إغلاق المسودة</string>
+    <string name="live_return_draft">العودة إلى المسودة</string>
+</resources>

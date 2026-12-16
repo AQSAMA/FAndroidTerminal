@@ -171,10 +171,10 @@ internal fun PackageScreen(service: TerminalService, initialTarget: String? = nu
                 error?.let { item(key = "package_error") { Text(operationLabel(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) } }
                 if (ready.isEmpty()) item {
                     if (!supported) {
-                        FeatureEmptyState(R.drawable.ic_alpine, stringResource(R.string.routes_arm64_required),
+                        FeatureEmptyState(R.drawable.ic_guest_vm, stringResource(R.string.routes_arm64_required),
                             stringResource(R.string.routes_package_unsupported_hint))
                         Button(vm, Modifier.fillMaxWidth()) {
-                            Icon(painterResource(R.drawable.ic_alpine), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                            Icon(painterResource(R.drawable.ic_guest_vm), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
                             Text(stringResource(R.string.routes_open_alpine_vm))
                         }
                         Text(stringResource(R.string.routes_vm_package_choice),
@@ -195,7 +195,7 @@ internal fun PackageScreen(service: TerminalService, initialTarget: String? = nu
                         if (busy) Text(stringResource(R.string.operations_busy_hint), Modifier.padding(vertical = 8.dp),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(16.dp))
-                        SettingsGroup { NavigationRow(R.drawable.ic_alpine, stringResource(R.string.routes_optional_vm),
+                        SettingsGroup { NavigationRow(R.drawable.ic_guest_vm, stringResource(R.string.routes_optional_vm),
                             stringResource(R.string.routes_vm_intro), vm) }
                     }
                 }
