@@ -39,12 +39,9 @@ private data class AccessSnapshot(
     val pending: Set<String> = emptySet(),
     val permitted: Boolean = false,
     val folderReady: Boolean = false,
+    val folderPath: String? = null,
     val grants: Map<String?, WorkspaceGrant> = emptyMap(),
 )
-
-private fun sharedFolderReady(): Boolean = with(SharedWorkspace.folder) {
-    isDirectory && canRead() && canWrite()
-}
 
 private fun needsRecovery(files: EnvironmentFiles, id: String): Boolean =
     Files.exists(File(files.instance(id), "root-access.pending").toPath(), LinkOption.NOFOLLOW_LINKS)
@@ -60,6 +57,7 @@ internal fun WorkingModeSettings(
     val resources = LocalResources.current
     val inspecting = LocalInspectionMode.current
     val access = remember(context) { ExecutionAccess(context) }
+    val workspace = remember(context) { SharedWorkspace(context) }
     val scope = rememberCoroutineScope()
     var revision by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf<AccessArea?>(null) }
@@ -78,8 +76,7 @@ internal fun WorkingModeSettings(
     var snapshot by remember(context, ids, occupied, revision) { mutableStateOf<AccessSnapshot?>(null) }
     LaunchedEffect(context, ids, occupied, revision) {
         snapshot = if (inspecting) AccessSnapshot() else withContext(Dispatchers.IO) {
-            val workspace = SharedWorkspace(context)
-            val permitted = workspace.permitted()
+            val storage = workspace.status()
             val pending = runCatching {
                 val files = EnvironmentFiles(File(context.filesDir, "environments"))
                 ids.filter { needsRecovery(files, it) }.toSet()
@@ -88,9 +85,10 @@ internal fun WorkingModeSettings(
                 rootAvailable = access.rootBinary() != null,
                 shizuku = runCatching { access.shizukuStatus() }.getOrNull(),
                 pending = pending,
-                permitted = permitted,
-                folderReady = permitted && sharedFolderReady(),
-                grants = (listOf<String?>(null) + ids).associateWith { workspace.grant(it) },
+                permitted = storage.permitted,
+                folderReady = storage.ready,
+                folderPath = storage.folder?.path,
+                grants = workspace.grants(listOf<String?>(null) + ids),
             )
         }
     }
@@ -188,13 +186,7 @@ internal fun WorkingModeSettings(
     }
 
     fun save(id: String?, share: Boolean, start: Boolean) = task(AccessArea.Storage) {
-        withContext(Dispatchers.IO) {
-            val workspace = SharedWorkspace(context)
-            if (share) check(workspace.permitted() && sharedFolderReady()) {
-                resources.getString(R.string.boundary_storage_missing)
-            }
-            workspace.save(id, share, start)
-        }
+        workspace.save(id, share, start)
         resources.getString(R.string.shared_next_sessions)
     }
 
@@ -215,10 +207,7 @@ internal fun WorkingModeSettings(
             Text(stringResource(R.string.boundary_storage_missing), style = MaterialTheme.typography.bodySmall)
             FilledTonalButton(enabled = enabled, onClick = {
                 task(AccessArea.Storage) {
-                    withContext(Dispatchers.IO) {
-                        SharedWorkspace(context).create()
-                        check(sharedFolderReady()) { resources.getString(R.string.boundary_storage_missing) }
-                    }
+                    workspace.create()
                     null
                 }
             }) { Text(stringResource(R.string.shared_create)) }
@@ -239,7 +228,9 @@ internal fun WorkingModeSettings(
             }
         }
         SettingsDetails(stringResource(R.string.shared_details)) {
-            Text(SharedWorkspace.folder.path, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr))
+            status.folderPath?.let { path ->
+                Text(path, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr))
+            }
             Text(stringResource(R.string.shared_boundary), style = MaterialTheme.typography.bodySmall)
         }
     }

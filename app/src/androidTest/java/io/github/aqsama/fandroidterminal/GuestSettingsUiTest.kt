@@ -44,7 +44,7 @@ class GuestSettingsUiTest {
         rule.setContent { MaterialTheme { GuestSettingsContent(initial, 2, emptyMap(), { reviewed = true }) { _, _ -> saved = true } } }
         field(R.string.guest_dns).performTextReplacement("8.8.8.8")
         rule.onNodeWithText(context.getString(R.string.guest_save)).assertIsNotEnabled()
-        rule.onAllNodesWithText(context.getString(R.string.review_sessions)).onLast().performClick()
+        rule.onNodeWithText(context.resources.getQuantityString(R.plurals.routes_review_sessions, 2, 2)).performClick()
         rule.onNodeWithText("8.8.8.8").assertExists()
         rule.runOnIdle { assertTrue(reviewed); assertFalse(saved) }
     }

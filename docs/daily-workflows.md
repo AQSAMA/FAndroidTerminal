@@ -1,106 +1,82 @@
-# Daily Linux workflows
+# Everyday terminal and Linux workflows
 
-The approved neutral Terax palette, connected June settings, drawer motion,
-terminal input ownership and pinch sizing remain the visual foundation.
+## Start and switch a session
 
-## Current implementation
+**+** repeats the current environment and execution mode; hold **+** to see all
+available modes. The session name opens **Jump to…**, a searchable list of sessions
+and tools, not a command prompt. Archive hides a tab without stopping its process;
+restore brings it back. Close names the process and discards its terminal history.
+A process can survive tab, Activity and screen changes, not force-stop or Android
+process death. Choose a startup destination in **Settings → Terminal & tools**.
 
-- Startup chooses Android shell, environment management, session navigation or a
-  specific installed instance. The connected Activity applies this once only
-  after environment loading. Rebinding borrows existing service sessions.
-  An unavailable target opens Environments with a Settings recovery message.
-- Packages is a dedicated screen. Each environment retains its own metadata,
-  architecture, installed/candidate versions and read/refresh times. Cached data
-  is explicitly potentially stale. Results render in pages of 100. Selection
-  is limited to 100 names; copy/share carries versions and context. Import accepts
-  plain names or the copied tab-separated format, then reviews on the new target.
-- apt/apk administrative commands use a clean PRoot launch and structured bounded
-  process results, never terminal text. Simulation precedes installation/update
-  confirmation. Locks are not removed. Closing guest sessions before operations
-  is conservative admission shared with Files. Other guests remain independent.
-  Repair uses dpkg configure or apk fix. Cancellation kills the owning PRoot;
-  completed package changes remain and can need repair.
-- Global and distribution package profiles persist in the existing workspace
-  preferences. A distribution override replaces the global plan (empty disables
-  extra packages). The resolved names appear before rootfs installation and are
-  recorded on the instance. Provisioning follows verification; failure/cancellation
-  retains Ready rootfs and durable retry/skip status. Packages offers retry, durable plan editing, or skip, with retained package output. Editable essentials and
-  development presets are convenience additions.
-- Preferred shells/directories apply to future environments after guest
-  executable/directory checks. New environments inherit current defaults for new
-  sessions. Existing per-instance settings can enable inheritance or validate explicit overrides.
-  Guest settings can discover executable shells and link to package installation.
-  No running session is reconfigured.
-- CLI launchers persist ordered argv lists and instance/directory references.
-  Each activation creates a new owned session. Paths are checked inside the guest.
-  Arguments are literal, not shell interpolation. Shortcut removal never uninstalls
-  a tool. An unavailable tool gives a Packages/edit repair message. The explicit OpenCode installer reuses the existing packaged, version/SHA-pinned
-  ARM64 glibc installer after apt prerequisite review, then saves the launcher.
-  It rejects Alpine/musl. Other tools use the guest package flow or their explicit
-  official installation path; no unreviewed installation script is downloaded.
-- Workspace backups select settings groups and complete environments, including
-  home, hidden CLI/login files, permissions and links. Environment V3 retains
-  provisioning metadata and reads V1/V2. Workspace V1 adds SHA-256 integrity and
-  optional password encryption. PBKDF2-HMAC-SHA256 (210,000 iterations) derives an
-  AES-256-GCM key; independently authenticated 64 KiB records bound memory.
-  Sequence/size AAD and an authenticated final record reject reorder/truncation.
-  Restore authenticates and validates settings/archives before promoting copies.
-  Existing environments are never replaced. New identities remap launchers/startup;
-  unavailable launcher references remain editable, while unavailable startup targets
-  fall back explicitly. Settings-only restore retains same-device references.
-  Selected settings present in the file replace their current values; other
-  settings remain. Environment promotion rollback removes newly created copies
-  on archive failure. A settings commit failure preserves copies for recovery.
-- System/Light/Dark theme and terminal-only, resumed-Activity screen-awake mode
-  persist. Quick keys have accessible reorder buttons and existing isolated drafts
-  with explicit Save feedback.
+**Text** actions cover paste, selection and the command draft. Reviewing a draft
+never runs it; explicit confirmation sends it to the named session. Multiline
+paste shows a preview. **Settings → Quick keys** edits two rows; the Termux
+layout is optional and never replaces a saved layout automatically. Pinch changes
+the native text size; Appearance provides an alternative.
 
-## Evidence and limits
+## Work in a native Linux environment
 
-Focused host tests exercise package parsing, input rejection, cancellation,
-backup round trips, encryption across records, wrong passwords, integrity failure,
-validation-before-promotion and staging cleanup. Android UI tests compile but need
-phone/device execution. No emulator is used.
+1. Open **Environments** and choose a pinned Debian, Ubuntu or Alpine image on
+   ARM64. Read the required space and confirm the instance name. An installation
+   is Ready only after the guest verification. Cancel or retry from the same card;
+   other environments are not removed.
+2. Open a terminal, or close that environment's active and archived sessions
+   before Files, package changes or guest ownership operations. **Review sessions**
+   shows which processes block the action. Archiving alone does not release a lock.
+3. **Packages** searches and filters the selected environment's catalog. Refresh
+   potentially stale metadata, select packages and review the operation before
+   applying it. A preview is advisory; the repository can change. Bulk selections
+   for several environments execute separately, not as one transaction. If a
+   cancel or failure leaves partial package changes, use the scoped repair action;
+   the app does not delete package-manager locks.
+4. **CLI launchers** start a fresh session in a named environment using executable
+   and literal arguments, without interpreting them as shell source. The app's
+   optional OpenCode installer reviews prerequisites and supports ARM64/glibc
+   guests, not Alpine/musl. Check the actual CLI version and interaction before
+   treating a build as compatible. Removing a launcher does not uninstall a tool.
+5. **Guest defaults** apply to future launches. Set package profiles, the preferred
+   shell or start directory, or configure an existing instance to inherit/override
+   defaults. An optional provisioning failure can leave the base ready; review
+   diagnostics, edit and retry, or skip extras.
 
-Metadata snapshots are service memory, not a promise of process-death restoration.
-Package selections and updates can be reviewed across environments and then
-executed sequentially with separate outcomes. There is no atomic cross-environment
-package transaction; completed changes survive cancellation or later failures. Simulation is advisory because
-repositories can change before execution. The shell/tool installation path uses
-the package browser, the explicit pinned OpenCode ARM64/glibc installer, or an
-explicitly user-run official installer; it is not a universal installer for
-arbitrary architectures/libcs.
+## Use the separate Linux VM
 
-Backup restore authenticates a preview and lets users select individual bundled
-environments or settings only; it does not offer per-file restores or replacement
-of existing trees. Full backups need
-substantial temporary internal storage (authenticated payload plus staged archives).
-Exports interrupted by cancellation must be discarded. Passwords remain memory-only
-and cannot be recovered. Android Keystore material and expired/revoked/server-bound
-credentials may require login again. Processes are never backup contents.
+Open **Linux VM** from Environments or **Jump to…**. First launch downloads
+17.4 MB from the pinned unkernel release and verifies the kernel and Alpine image.
+Update Android System WebView if the JSPI support check fails. Alpine VM package
+downloads are off by default: enable them for a session only when you need tools.
+Inside the guest, **Packages** installs a tool, refreshes the index or upgrades
+packages; expand **Command output** for details. It cannot install Android APKs.
 
-The existing host renders predate the newly added functional screens. Neither those
-renders nor JVM tests establish phone layout, IME, gestures, native guest execution,
-OEM background policy or performance for this revision.
+Use **Save disk and stop** before leaving. If saving fails, keep Linux open and
+retry; the separately confirmed stop without saving can discard recent changes.
+The private VM disk is neither a native environment nor part of workspace backups.
+New application versions carry runtime update pins; guest package upgrades do
+not change the kernel.
 
+## Copy, back up and restore
 
-## Independent review and follow-up
+- Use **Files** to browse and edit one environment or exchange selected files
+  through the Android document picker. Use **Working mode → Shared workspace** for
+  opt-in shared storage. Enable the grant only for contexts that need it; **Start
+  in shared folder** changes the initial directory of new sessions only.
+- **Backup & restore** can select changed settings and complete native environments,
+  including hidden guest configuration, permissions and links. Password protection
+  is optional. Before exporting, close the selected guests' sessions and leave
+  enough temporary internal space. Discard a canceled or incomplete export.
+- Restore checks the archive before promotion and copies selected environments
+  into new instances. It does not overwrite existing environments or restore
+  individual files in place. Selected settings can update current preferences.
+  A settings-save failure after environment restore does not erase the new copies.
+  Missing shortcut references stay editable. Passwords cannot be recovered.
+  Live processes and Android Keystore entries are not included; copied guest
+  credentials may still require signing in again.
 
-Fresh critic A (gpt-6.1-sol/high, Standards) and critic B
-(gpt-6.1-terra/high, Spec) independently reviewed commit 4862116 against 7925bd8
-using the same source, continuation brief and check log. Both completed; no
-phone or new-screen visual evidence was claimed.
+## Device actions
 
-Material findings were addressed in the follow-up: strict JSON preference types;
-retaining/remapping settings-only launcher/startup references; closed command
-stdin; service-lifetime startup generation and service-owned initial launch;
-snapshotting defaults before asynchronous save; durable profile edit/retry and
-diagnostics; shell defaults after failed/skipped provisioning; individual restore
-selection; labeled selection rows; localized operation/recovery states; contextual
-launcher repair and guest tool checks; cross-environment package review/outcomes.
-
-New focused tests cover stdin EOF and selecting one authenticated environment.
-Portable-settings type/reference regression tests are Android instrumentation
-tests: compiled for delivery, with execution deferred to an explicitly authorized
-device check. Follow-up fixes were inspected by the primary agent; the critics
-did not approve the later revision or supply phone evidence.
+Open **Device tools** for battery information (with explicit JSON copy), vibration,
+a permission-gated torch, and Android connectivity/volume panels. Camera permission
+is requested only when the torch needs it. Turning on the torch in this screen
+does not authorize the VM to use it. See the [phone checklist](phone-acceptance.md)
+for missing-hardware, denied-permission and lifecycle checks.

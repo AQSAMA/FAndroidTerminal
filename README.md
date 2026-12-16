@@ -1,54 +1,45 @@
 # FAndroidTerminal
 
-A native Android terminal platform built with Kotlin, Jetpack Compose and Material 3 Expressive.
+A native Android terminal with persistent Linux workspaces and a separate Linux VM.
+Start in the Android shell. Tap **+** to repeat the current session context, or hold it
+to choose where the next shell runs. Tap the session name to find a session or tool.
 
-The foundation implements **Android shell sessions**, a real PTY, touch terminal input,
-selection, paste, a configurable-size terminal surface, session tabs and a foreground
-session service. UI components are adapted from June; terminal emulation uses ConnectBot
-termlib; PTY creation is based on Termux.
+| Open | What it runs |
+| --- | --- |
+| **Android shell** | A real PTY under the app's Android user ID by default. It is not ADB shell or root. |
+| **Environments** | Debian, Ubuntu or Alpine ARM64 under PRoot, with separate files, package management and backup. PRoot's guest root is not Android root. |
+| **Linux VM** | Alpine on [unkernel](https://github.com/pithings/unkernel), with its own kernel and private disk. Android System WebView must support WebAssembly JSPI. Optional Alpine package downloads are separate from Android app installs. |
+| **Device tools** | Battery status and explicit copy, vibration, a permission-gated torch, and Android network and volume panels. These app controls are not exposed as shell commands or guest APIs. |
 
-**This shell runs as the app's Android UID.** It is not an ADB/root shell and does not
-include a standalone Termux package environment yet. Standalone Debian, Ubuntu and Alpine
-ARM64 userlands use packaged PRoot with verified downloads and independent environment
-files/settings. GUI files, editing and backup/restore share the existing session-safety
-locks. PRoot guest root is not Android root. SSH/SFTP, an existing-Termux bridge and
-privileged backends remain future slices. See [current verification](docs/redesign-review.md)
-for the limits of host checks and pending phone acceptance.
+Android 10 or later is required. The APKs target ARM64 and x86_64; the native PRoot
+workspaces require ARM64. A VM disk is not included in workspace backups. See
+[everyday workflows](docs/daily-workflows.md) for storage, recovery and runtime details.
 
-## Try a pull request
+## Try a build
 
-Open its **Android CI** run and download `android-build`. It contains a temporary-signed
-`bootstrap-debug.apk`, an unsigned Preview APK and build metadata. The debug APK installs
-alongside Production, Preview and Termux. Its CI-generated debug signing key is temporary:
-updating a debug APK from another runner can require uninstalling the old Dev build.
+On a pull request, prefer the signed Preview link if available. Otherwise open the
+**Android CI** run and download the `android-build` artifact. It contains
+`bootstrap-debug.apk`, an unsigned Preview APK, and source/checksum metadata. The
+temporary Debug key may not match a previous Dev build; uninstalling Dev removes
+its data. Preview, Debug and Production are separate apps with separate data.
 
-After maintainer signing setup and the bootstrap PR are merged, trusted same-repository
-PR builds also receive a directly downloadable, stable-signed Preview APK through a
-`preview-pr-N` pre-release and an updated PR comment. Preview has its own application ID
-and preserves data when updating to a newer Preview build signed by the same key.
+A build or screenshot is not physical-phone acceptance. Record the installed
+version and commit from **Settings → About this app**, then use the
+[phone checklist](docs/phone-acceptance.md). Release and signing details are in
+[Preview and Production](docs/releases.md).
 
-## Build
-
-See [development](docs/development.md). Quick start:
+## Build from source
 
 ```sh
 scripts/bootstrap.sh
 ./gradlew :app:assembleDebug
 ```
 
-Android 10+; initial APKs include ARM64 and x86_64. Source, toolchain and action versions
-are pinned. Only the termlib source dependency participates in Gradle. Study checkouts under
-`references/` are local, ignored, and absent from repository checkouts.
+See [development](docs/development.md) for the pinned JDK/Android toolchain, local
+checks and verification layers. See [architecture](docs/architecture.md),
+[design](docs/design.md), [roadmap](docs/roadmap.md) and the
+[source provenance map](docs/reuse-map.md) for implementation context.
 
-## Engineering map
-
-- [Architecture](docs/architecture.md) and [roadmap](docs/roadmap.md)
-- [Sources used by the application](docs/reuse-map.md)
-- [Preview, signing and Production](docs/releases.md)
-- [Repository administration](docs/github-setup.md)
-- [Development and verification](docs/development.md)
-- [Third-party notices](THIRD_PARTY_NOTICES.md)
-
-GPL-3.0-only for this application's code, with upstream components retaining their licenses.
-The source and build instructions shipped here are the corresponding-source starting point;
-redistributors must keep matching source, dependency revisions and notices available.
+The application is GPL-3.0-only. Upstream components retain their licenses; see
+[third-party notices](THIRD_PARTY_NOTICES.md) and the in-app license list. Keep
+matching source, dependency revisions and notices available when redistributing.

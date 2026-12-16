@@ -164,4 +164,77 @@ class PortableSettingsTest {
         assertEquals(R.string.boundary_command_invalid, savedCommandError("one\ntwo"))
         assertEquals(R.string.boundary_command_length, savedCommandError("a".repeat(16385)))
     }
+
+    @Test fun staleLocalScalarsExportAValidBackupWithoutChangingLivePreferences() {
+        val validOldScheme = "Retired scheme"
+        check(store.edit().putInt("font", 45).putInt("accentHue", -12).putInt("accentChroma", 200)
+            .putString("palette", validOldScheme).putString("terminalFont", "Retired font")
+            .putString("paletteStyle", "RetiredStyle").putString("keepAwake", "true").putString("snippets", "literal").commit())
+        val before = store.all
+        val portable = PortableSettings(context)
+        val omitted = mutableSetOf<String>()
+        val bytes = portable.export(setOf("appearance", "input")) { omitted.addAll(it) }
+        val settings = portable.validate(bytes)
+        assertEquals(28, settings.getInt("font"))
+        assertEquals(0, settings.getInt("accentHue"))
+        assertEquals(90, settings.getInt("accentChroma"))
+        assertEquals(validOldScheme, settings.getString("palette"))
+        assertEquals("Retired font", settings.getString("terminalFont"))
+        assertEquals("literal", settings.getString("snippets"))
+        assertFalse(settings.has("paletteStyle"))
+        assertFalse(settings.has("keepAwake"))
+        assertEquals(setOf("paletteStyle", "keepAwake"), omitted)
+        assertEquals(before, store.all)
+
+        check(store.edit().clear().putBoolean("keepAwake", false).commit())
+        portable.restore(bytes, setOf("appearance", "input"), emptyMap())
+        assertEquals(28, Preferences(context).font)
+        assertFalse(store.getBoolean("keepAwake", true))
+        assertEquals("literal", Preferences(context).snippets)
+    }
+
+    @Test fun selectedLocalLaunchersIgnoreBadRowsAndRetainAllValidDistinctRows() {
+        fun row(id: String, arguments: JSONArray) = JSONObject().put("id", id).put("name", "Tool")
+            .put("environmentId", UUID.randomUUID().toString()).put("directory", "/root").put("arguments", arguments)
+        val first = row(UUID.randomUUID().toString(), JSONArray().put("/usr/bin/tool").put("keep spaces"))
+        val second = row(UUID.randomUUID().toString(), JSONArray().put("/usr/bin/bar").put("value")).put("legacyIcon", "tool")
+        val badType = row(UUID.randomUUID().toString(), JSONArray().put("/usr/bin/bar").put(42))
+        val raw = JSONArray().put(first).put(JSONObject()).put(first).put(badType).put(second).toString()
+        check(store.edit().putString("launchers", raw).commit())
+        val portable = PortableSettings(context)
+        val omitted = mutableSetOf<String>()
+        val bytes = portable.export(setOf("startup")) { omitted.addAll(it) }
+        val rows = JSONArray(portable.validate(bytes).getString("launchers"))
+        assertEquals(2, rows.length())
+        assertEquals("keep spaces", rows.getJSONObject(0).getJSONArray("arguments").getString(1))
+        assertEquals(second.getString("id"), rows.getJSONObject(1).getString("id"))
+        assertFalse(rows.getJSONObject(1).has("legacyIcon"))
+        assertEquals(setOf("launchers"), omitted)
+        assertEquals(raw, store.getString("launchers", null))
+    }
+
+    @Test fun validOversizedCommandsFailBeforeExportRatherThanTruncating() {
+        val oversized = "echo 42\n".repeat(2500)
+        check(store.edit().putString("snippets", oversized).putInt("font", 18).commit())
+        val portable = PortableSettings(context)
+        val error = assertThrows(IllegalArgumentException::class.java) { portable.export(setOf("input", "appearance")) }
+        assertEquals(context.getString(R.string.backup_validation_commands_too_large), error.message)
+        assertEquals(oversized, store.getString("snippets", null))
+        assertEquals(18, portable.validate(portable.export(setOf("appearance"))).getInt("font"))
+    }
+
+    @Test fun importedDocumentsRemainStrictEvenWhenLocalPreferencesCanBeRepaired() {
+        val portable = PortableSettings(context)
+        val row = JSONObject().put("id", UUID.randomUUID().toString()).put("name", "Tool")
+            .put("environmentId", UUID.randomUUID().toString()).put("directory", "/root")
+            .put("arguments", JSONArray().put("/usr/bin/tool").put(42))
+        val badArgs = JSONObject().put("launchers", JSONArray().put(row).toString()).toString()
+        row.put("arguments", JSONArray().put("/usr/bin/tool")).put("extra", "unknown")
+        val badField = JSONObject().put("launchers", JSONArray().put(row).toString()).toString()
+        for (value in listOf(badArgs, badField, "{\"font\":12} trailing", "{\"bad\":true}", "{\"keepAwake\":null}")) {
+            assertThrows(value, IllegalArgumentException::class.java) { portable.validate(value.toByteArray()) }
+        }
+        val invalidUtf8 = "{\"snippets\":\"".toByteArray() + 0xc3.toByte() + "\"}".toByteArray()
+        assertThrows(IllegalArgumentException::class.java) { portable.validate(invalidUtf8) }
+    }
 }

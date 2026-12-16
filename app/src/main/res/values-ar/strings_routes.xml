@@ -14,7 +14,7 @@
     <string name="routes_package_empty_hint">اختر Debian أو Ubuntu أو Alpine. تُثبّت هذه الحزم داخل لينكس، لا كتطبيقات أندرويد.</string>
     <string name="routes_package_empty_pending">لا توجد بيئة لينكس جاهزة بعد</string>
     <string name="routes_package_pending_hint">تحقّق من التثبيت غير المكتمل في البيئات أو ثبّت بيئة جديدة.</string>
-    <string name="routes_package_unsupported_hint">لينكس المتكامل غير متاح على هذا الجهاز. حزم آلة Alpine الافتراضية منفصلة.</string>
+    <string name="routes_package_unsupported_hint">يمكن تثبيت برامج لينكس بشكل منفصل على القرص الخاص بآلة Alpine الافتراضية.</string>
     <string name="routes_browse_packages">تصفّح الحزم</string>
     <string name="routes_footer_actions">الإجراءات</string>
     <plurals name="routes_review_sessions">
@@ -25,4 +25,46 @@
         <item quantity="many">راجع %1$d جلسة</item>
         <item quantity="other">راجع %1$d جلسة</item>
     </plurals>
+    <string name="routes_browse_only">للتصفّح فقط</string>
+    <string name="routes_packages_browse_only">الحزم · للتصفّح فقط</string>
+    <string name="routes_files_locked">الملفات مقفلة</string>
+    <string name="routes_catalog_locked">قائمة الحزم مقفلة</string>
+    <string name="routes_arm64_required">لينكس المتكامل يتطلب ARM64</string>
+    <string name="routes_vm_package_choice">اختر الحزم من داخل الآلة الافتراضية.</string>
+    <string name="routes_open_alpine_vm">افتح آلة Alpine الافتراضية</string>
+    <string name="routes_sessions_label">جلسات</string>
+    <plurals name="routes_settings_save_lock">
+        <item quantity="zero">لا توجد جلسات تمنع الحفظ</item>
+        <item quantity="one">أغلق الجلسة لحفظ الإعدادات. يشمل ذلك الجلسات المؤرشفة.</item>
+        <item quantity="two">أغلق الجلستين لحفظ الإعدادات. يشمل ذلك الجلسات المؤرشفة.</item>
+        <item quantity="few">أغلق %1$d جلسات لحفظ الإعدادات. يشمل ذلك الجلسات المؤرشفة.</item>
+        <item quantity="many">أغلق %1$d جلسة لحفظ الإعدادات. يشمل ذلك الجلسات المؤرشفة.</item>
+        <item quantity="other">أغلق %1$d جلسة لحفظ الإعدادات. يشمل ذلك الجلسات المؤرشفة.</item>
+    </plurals>
+    <string name="routes_all_integrated">جميع البيئات المتكاملة</string>
+    <string name="routes_blocker_with_archived">%1$s · %2$s</string>
+    <string name="routes_guest_draft_note">يمكنك التعديل الآن. تبقى المسودة هنا حتى تحفظها أو تتخلى عنها.</string>
+    <string name="routes_discard_guest_draft">تجاهل المسودة</string>
+    <string name="routes_discard_guest_draft_prompt">هل تريد تجاهل هذه التعديلات؟ لن تتغيّر الإعدادات المحفوظة.</string>
+    <plurals name="routes_blocking_sessions">
+        <item quantity="zero">لا توجد جلسات تمنع التعديلات</item>
+        <item quantity="one">جلسة واحدة تمنع التعديلات</item>
+        <item quantity="two">جلستان تمنعان التعديلات</item>
+        <item quantity="few">%1$d جلسات تمنع التعديلات</item>
+        <item quantity="many">%1$d جلسة تمنع التعديلات</item>
+        <item quantity="other">%1$d جلسة تمنع التعديلات</item>
+    </plurals>
+    <plurals name="routes_archived_sessions">
+        <item quantity="zero">لا توجد جلسات مؤرشفة</item>
+        <item quantity="one">واحدة مؤرشفة</item>
+        <item quantity="two">اثنتان مؤرشفتان</item>
+        <item quantity="few">%1$d مؤرشفة</item>
+        <item quantity="many">%1$d مؤرشفة</item>
+        <item quantity="other">%1$d مؤرشفة</item>
+    </plurals>
+    <string name="routes_guest_conflict_title">تغيّرت الإعدادات المحفوظة</string>
+    <string name="routes_guest_conflict_body">يستبدل تطبيق المسودة القيم التي عدّلتها. تبقى الإعدادات الأخرى كما هي.</string>
+    <string name="routes_guest_replace_values">استبدل القيم المعدّلة</string>
+    <string name="routes_keep_guest_draft">احتفظ بالمسودة</string>
+    <string name="routes_guest_changed_again">تغيّرت الإعدادات المحفوظة مجدداً. راجعها قبل الحفظ.</string>
 </resources>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="session_tabs_count">+%1$d</string>
+    <plurals name="session_tabs_hidden">
+        <item quantity="one">Show %1$d more session</item>
+        <item quantity="other">Show %1$d more sessions</item>
+    </plurals>
+</resources>

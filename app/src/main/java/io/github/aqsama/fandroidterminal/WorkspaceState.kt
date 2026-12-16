@@ -1,36 +1,103 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.aqsama.fandroidterminal
 
-import androidx.compose.runtime.*
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 
-/** Drafts survive screen changes and Activity recreation, without putting large text in Bundles. */
+/** Private drafts and SAF state survive rotation in memory; they are not Android saved state. */
 class WorkspaceState : ViewModel() {
     private var storedPreferences: Preferences? = null
-    fun preferences(context: android.content.Context): Preferences = storedPreferences ?: Preferences(context.applicationContext).also { storedPreferences = it }
+    fun preferences(context: Context): Preferences =
+        storedPreferences ?: Preferences(context.applicationContext).also { storedPreferences = it }
+
     internal var pendingBackup by mutableStateOf<BackupRequest?>(null)
-    // Unlock prompts and completion notices follow asynchronous service callbacks across
-    // recreation. Password text remains local to the dialog, never in a Bundle.
     internal var unlockUri by mutableStateOf<String?>(null)
     internal var unlockError by mutableStateOf<String?>(null)
     internal var backupResult by mutableStateOf<String?>(null)
-    /** Service generation whose startup preference was already applied (survives recreation). */
+    private var notificationPrompted = false
+
+    internal fun markNotificationPrompted(): Boolean {
+        if (notificationPrompted) return false
+        notificationPrompted = true
+        return true
+    }
+
+    private var serviceGeneration: String? = null
     var startupHandled: String? = null
-    /** Visible session; kept here so rotation and theme changes do not jump to another tab. */
-    var selectedSessionId: String? = null
+    var selectedSessionId by mutableStateOf<String?>(null)
     private val commands = mutableMapOf<String, CommandDraft>()
-    fun command(id: String) = commands.getOrPut(id) { CommandDraft() }
-    fun retainSessions(ids: Set<String>) { commands.keys.retainAll(ids) }
     private val drafts = mutableMapOf<String, EditorDraft>()
-    fun draft(id: String) = drafts.getOrPut(id) { EditorDraft() }
+    internal val guestSettingsDrafts = GuestSettingsDrafts()
+    internal var returnPoint by mutableStateOf<ToolReturn?>(null)
+
+    /** Call only when an authoritative service is connected, never with a transient empty UI. */
+    internal fun bindServiceGeneration(generation: String, liveIds: Set<String>) {
+        if (serviceGeneration != generation) {
+            selectedSessionId = null
+            startupHandled = null
+            dropCommands()
+            serviceGeneration = generation
+        }
+        retainSessions(liveIds)
+    }
+
+    fun command(id: String): CommandDraft = commands.getOrPut(id, ::CommandDraft)
+
+    fun retainSessions(ids: Set<String>) {
+        val iterator = commands.entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            if (entry.key !in ids) {
+                entry.value.text = ""
+                iterator.remove()
+            }
+        }
+        if (selectedSessionId?.let { it !in ids } == true) selectedSessionId = null
+    }
+
+    fun draft(id: String): EditorDraft = drafts.getOrPut(id, ::EditorDraft)
+
+    private fun dropCommands() {
+        commands.values.forEach { it.text = "" }
+        commands.clear()
+    }
+
+    override fun onCleared() {
+        dropCommands()
+        drafts.values.forEach(EditorDraft::clear)
+        drafts.clear()
+        pendingBackup = null
+        unlockUri = null
+        unlockError = null
+        backupResult = null
+        super.onCleared()
+    }
 }
+
 class CommandDraft { var text by mutableStateOf("") }
+
 class EditorDraft {
     var directory by mutableStateOf("/root")
     var path by mutableStateOf<String?>(null)
     var text by mutableStateOf("")
     var baseline by mutableStateOf("")
     val dirty get() = path != null && text != baseline
+
+    internal fun clear() {
+        path = null
+        text = ""
+        baseline = ""
+        directory = "/root"
+    }
 }
 
-internal data class BackupRequest(val groups: List<String>, val environments: List<String>, val password: String?, val restoreEnvironments: Boolean)
+/** The SAF callback needs the password across rotation, not across process death or logging. */
+internal class BackupRequest(
+    val groups: List<String>,
+    val environments: List<String>,
+    val password: String?,
+    val restoreEnvironments: Boolean,
+)

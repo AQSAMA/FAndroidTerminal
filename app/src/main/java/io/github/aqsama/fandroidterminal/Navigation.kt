@@ -37,44 +37,83 @@ sealed interface Screen {
     }
 
     companion object {
-        fun decode(value: String): Screen {
-            val parts = value.split('\u0000')
-            return when (parts[0]) {
-                "Device" -> Device
-                "Unkernel" -> Unkernel
-                "Environment" -> Environment(parts[1])
-                "Files" -> Files(parts[1])
-                "Packages" -> Packages(parts[1].ifEmpty { null }, parts.getOrElse(2) { "" })
-                "Environments" -> Environments; "Launchers" -> Launchers; "Backup" -> Backup; "Settings" -> Settings
-                "Appearance" -> Appearance; "Keyboard" -> Keyboard; "TerminalBehavior" -> TerminalBehavior
-                "Access" -> Access; "GuestDefaults" -> GuestDefaults; "About" -> About
-                else -> Terminal
+        fun decode(value: String): Screen = decodeOrNull(value) ?: Terminal
+
+        /** Unknown/partial legacy records are dropped, never reinterpreted as another route. */
+        internal fun decodeOrNull(value: String): Screen? {
+            if (value.length > 1024) return null
+            val parts = value.split('\u0000', limit = 3)
+            val name = parts.first()
+            val id = parts.getOrNull(1)
+            fun validId(entry: String?) = entry != null && entry.length in 1..96 && entry.none(Char::isISOControl)
+            return when (name) {
+                "Terminal" -> Terminal.takeIf { parts.size == 1 }
+                "Device" -> Device.takeIf { parts.size == 1 }
+                "Unkernel" -> Unkernel.takeIf { parts.size == 1 }
+                "Environment" -> if (parts.size == 2 && validId(id)) Environment(requireNotNull(id)) else null
+                "Files" -> if (parts.size == 2 && validId(id)) Files(requireNotNull(id)) else null
+                "Packages" -> {
+                    val query = parts.getOrNull(2).orEmpty()
+                    if (id == null || (id.isNotEmpty() && !validId(id)) || query.any(Char::isISOControl)) null
+                    else Packages(id.ifEmpty { null }, query)
+                }
+                "Environments" -> Environments.takeIf { parts.size == 1 }
+                "Launchers" -> Launchers.takeIf { parts.size == 1 }
+                "Backup" -> Backup.takeIf { parts.size == 1 }
+                "Settings" -> Settings.takeIf { parts.size == 1 }
+                "Appearance" -> Appearance.takeIf { parts.size == 1 }
+                "Keyboard" -> Keyboard.takeIf { parts.size == 1 }
+                "TerminalBehavior" -> TerminalBehavior.takeIf { parts.size == 1 }
+                "Access" -> Access.takeIf { parts.size == 1 }
+                "GuestDefaults" -> GuestDefaults.takeIf { parts.size == 1 }
+                "About" -> About.takeIf { parts.size == 1 }
+                else -> null
             }
         }
     }
 }
 
-/** Back pops one destination; it never leaves the app from a pushed screen. */
+private const val MAX_ROUTES = 16
+private val terminalRoot = listOf(Screen.Terminal)
+
+private fun advance(previous: List<Screen>, screen: Screen): List<Screen> {
+    if (screen == Screen.Terminal) return terminalRoot
+    val existing = previous.indexOf(screen)
+    if (existing >= 0) return if (existing == previous.lastIndex) previous else previous.take(existing + 1)
+    return terminalRoot + (previous.drop(1) + screen).takeLast(MAX_ROUTES - 1)
+}
+
+/** Every transition, including restoration and replacement, preserves one terminal root. */
 @Stable
 class Navigator(initial: List<Screen>) {
-    var stack by mutableStateOf(initial.ifEmpty { listOf(Screen.Terminal) }); private set
+    var stack by mutableStateOf(initial.fold(terminalRoot, ::advance)); private set
     val current: Screen get() = stack.last()
     val canGoBack get() = stack.size > 1
 
-    fun push(screen: Screen) {
-        if (screen == Screen.Terminal) { stack = listOf(Screen.Terminal); return }
+    fun push(screen: Screen) { stack = advance(stack, screen) }
+
+    /** Switches a detail surface without leaving a duplicate destination behind. */
+    fun replace(screen: Screen) {
         if (current == screen) return
-        // Re-opening a destination already in the stack returns to it instead of growing a loop.
-        val existing = stack.indexOf(screen)
-        stack = if (existing > 0) stack.take(existing + 1) else listOf(Screen.Terminal) + (stack.drop(1) + screen).takeLast(15)
+        stack = advance(if (canGoBack) stack.dropLast(1) else stack, screen)
     }
-    /** Replaces the top destination, e.g. switching settings sections from the rail on tablets. */
-    fun replace(screen: Screen) { stack = if (stack.size > 1) stack.dropLast(1) + screen else stack + screen }
-    fun pop(): Boolean { if (!canGoBack) return false; stack = stack.dropLast(1); return true }
-    fun home() { stack = listOf(Screen.Terminal) }
+
+    fun pop(): Boolean {
+        if (!canGoBack) return false
+        stack = stack.dropLast(1)
+        return true
+    }
+
+    fun home() { stack = terminalRoot }
+
+    internal fun savedRoutes(): List<String> =
+        stack.map(Screen::encode).filter { Screen.decodeOrNull(it) != null }
 
     companion object {
-        val saver = Saver<Navigator, List<String>>(save = { nav -> nav.stack.map { it.encode() } }, restore = { saved -> Navigator(saved.map(Screen::decode)) })
+        internal fun restoreRoutes(saved: List<String>): Navigator =
+            Navigator(saved.takeLast(MAX_ROUTES).mapNotNull(Screen::decodeOrNull))
+
+        val saver = Saver<Navigator, List<String>>(save = { it.savedRoutes() }, restore = ::restoreRoutes)
     }
 }
 

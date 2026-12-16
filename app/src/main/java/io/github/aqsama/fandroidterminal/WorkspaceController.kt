@@ -13,9 +13,7 @@ import io.github.aqsama.fandroidterminal.sessions.TerminalService
 import io.github.aqsama.fandroidterminal.sessions.TerminalSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** Modal surfaces above the workspace. Only one is shown at a time. */
 sealed interface Overlay {
@@ -48,10 +46,9 @@ class WorkspaceController(
     private val state: WorkspaceState,
 ) {
     var service by mutableStateOf<TerminalService?>(null)
-    private var selection by mutableStateOf(state.selectedSessionId)
     var selectedId: String?
-        get() = selection
-        set(value) { selection = value; state.selectedSessionId = value }
+        get() = state.selectedSessionId
+        set(value) { state.selectedSessionId = value }
     var overlay by mutableStateOf<Overlay?>(null)
     var error by mutableStateOf<String?>(null)
     /** Incremented to ask the phone drawer to open (the drawer state lives in the shell). */
@@ -93,7 +90,8 @@ class WorkspaceController(
 
     // Main-thread ownership must still be current after a provider prompt or filesystem
     // suspension. Keep the last admission check contiguous with registration, not with I/O.
-    private fun checkLaunch(owner: TerminalService, id: String?, mode: ExecutionMode) {
+    private fun checkLaunch(owner: TerminalService, generation: Long, id: String?, mode: ExecutionMode) {
+        if (owner.launchGeneration != generation) throw CancellationException("Launch was closed")
         check(service === owner) { resources.getString(R.string.status_starting) }
         check(sessionList.size < SESSION_LIMIT) { resources.getString(R.string.session_limit_reached, SESSION_LIMIT) }
         check((id != null) == mode.linux) { resources.getString(R.string.environment_busy) }
@@ -112,30 +110,31 @@ class WorkspaceController(
         val current = selected(sessionList)
         val chosen = mode ?: current?.takeIf { it.environmentId == environmentId }?.mode
             ?: if (environmentId == null) ExecutionMode.Android else ExecutionMode.PRoot
+        val generation = owner.launchGeneration
         scope.launch {
             try {
-                checkLaunch(owner, environmentId, chosen)
+                checkLaunch(owner, generation, environmentId, chosen)
                 val access = ExecutionAccess(context)
                 val sharing = SharedWorkspace(context)
                 val session = when {
                     chosen == ExecutionMode.Shizuku -> {
                         access.authorizeShizuku()
-                        val shared = withContext(Dispatchers.IO) { sharing.folderFor(null) }
-                        checkLaunch(owner, environmentId, chosen)
+                        val shared = sharing.mountFor(null)
+                        checkLaunch(owner, generation, environmentId, chosen)
                         TerminalService.ensureStarted(context)
                         owner.sessions.create(mode = chosen, transport = {
-                            access.shizukuTransport(if (shared != null && sharing.grant(null).start) shared.path else null).first
+                            access.shizukuTransport(shared?.takeIf { it.start }?.folder?.path).first
                         }).also { it.executionIdentity = "Android · Shizuku · UID ${rikka.shizuku.Shizuku.getUid()}" }
                     }
                     environmentId != null -> {
                         val spec = owner.environments.specification(environmentId, directory, chosen == ExecutionMode.Chroot)
-                        checkLaunch(owner, environmentId, chosen)
+                        checkLaunch(owner, generation, environmentId, chosen)
                         TerminalService.ensureStarted(context)
                         owner.sessions.create(environmentId, "Terminal", spec, chosen)
                     }
                     else -> {
                         val spec = access.androidSpec(chosen, sharing)
-                        checkLaunch(owner, environmentId, chosen)
+                        checkLaunch(owner, generation, environmentId, chosen)
                         TerminalService.ensureStarted(context)
                         owner.sessions.create(null, "Shell", spec, chosen)
                     }
@@ -154,11 +153,12 @@ class WorkspaceController(
 
     fun launch(launcher: CliLauncher) {
         val owner = service ?: return
+        val generation = owner.launchGeneration
         scope.launch {
             try {
-                checkLaunch(owner, launcher.environmentId, ExecutionMode.PRoot)
+                checkLaunch(owner, generation, launcher.environmentId, ExecutionMode.PRoot)
                 val spec = owner.environments.launcherSpecification(launcher)
-                checkLaunch(owner, launcher.environmentId, ExecutionMode.PRoot)
+                checkLaunch(owner, generation, launcher.environmentId, ExecutionMode.PRoot)
                 TerminalService.ensureStarted(context)
                 val session = owner.sessions.create(launcher.environmentId, launcher.name, spec)
                 selectedId = session.id; overlay = null; error = null
@@ -170,9 +170,6 @@ class WorkspaceController(
 
     fun archive(session: TerminalSession, archived: Boolean) { service?.sessions?.archive(session.id, archived) }
     fun close(session: TerminalSession) { service?.sessions?.remove(session.id) }
-    fun closeAll(environmentId: String?) {
-        sessionList.filter { it.environmentId == environmentId }.forEach { service?.sessions?.remove(it.id) }
-    }
 
     /** Clipboard paste. Multi-line text asks first unless the user turned that off. */
     fun paste(selection: org.connectbot.terminal.SelectionController? = null) {

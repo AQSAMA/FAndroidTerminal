@@ -13,7 +13,11 @@ if (ar) {
   document.documentElement.lang = 'ar';
   for (const [id, text] of Object.entries({
     packages: 'الحزم', title: 'حزم ألباين', label: 'اسم الحزمة',
-    install: 'تثبيت', update: 'تحديث الفهرس', upgrade: 'ترقية الكل',
+    install: 'تثبيت', update: 'تحديث الفهرس', upgrade: 'مراجعة الترقية',
+    'maintenance-title': 'الحزم المثبّتة', 'maintenance-copy': 'حدّث الأدوات المثبّتة على هذا الجهاز الافتراضي.',
+    'upgrade-title': 'هل تريد ترقية جميع الحزم؟',
+    'upgrade-copy': 'قد تتغيّر حزم ألباين في هذا الجهاز الافتراضي. لا تتغيّر تطبيقات أندرويد أو البيئات الأخرى. إذا توقفت العملية، فقد تبقى التغييرات التي طُبّقت.',
+    'upgrade-cancel': 'إلغاء', 'upgrade-confirm': 'ترقية الكل',
     'details-label': 'مخرجات الأمر'
   })) byId(id).textContent = text;
   for (const [id, text] of Object.entries({left: 'يسار', right: 'يمين', up: 'فوق', down: 'أسفل', enter: 'إدخال', close: 'إغلاق'})) {
@@ -27,6 +31,7 @@ byId('network').textContent = mirror
 const failure = text => { byId('message').hidden = false; byId('message').textContent = text; };
 const phase = name => { document.title = name; document.body.dataset.phase = name; };
 const manager = byId('manager');
+const upgradeDialog = byId('upgrade-dialog');
 const panel = byId('package-result');
 const details = byId('details');
 const report = (summary, {log = '', savePending = false, tone = ''} = {}) => {
@@ -43,8 +48,8 @@ const report = (summary, {log = '', savePending = false, tone = ''} = {}) => {
 };
 const keys = {esc: '\x1b', tab: '\t', left: '\x1b[D', up: '\x1b[A', down: '\x1b[B', right: '\x1b[C', enter: '\r'};
 const term = new Terminal({
-  theme: {background: '#101617', foreground: '#ecf5f3', cursor: '#82dec7', green: '#82dec7',
-          blue: '#92c7f7', brightBlue: '#a9cff9', selectionBackground: '#39645c'},
+  theme: {background: '#101518', foreground: '#eef3f7', cursor: '#99c9ff', green: '#82dabb',
+          blue: '#99c9ff', brightBlue: '#b1d5ff', selectionBackground: '#34506a'},
   fontSize: 14, lineHeight: 1.15, fontFamily: 'monospace', scrollback: 3000, cursorBlink: true,
   allowProposedApi: false, allowTransparency: false, windowOptions: {}, screenReaderMode: params.get('reader') === 'on'
 });
@@ -127,28 +132,29 @@ window.requestSyncAndStop = async () => {
 };
 window.syncDisk = sync;
 const runningLabel = t('Alpine VM', 'ألباين الافتراضي');
-const packButtons = ['install', 'update', 'upgrade'];
+const packButtons = ['install', 'update', 'upgrade', 'upgrade-confirm'];
 byId('about').textContent = mirror
   ? t('Install and update Linux tools from the Alpine repository. Your Android apps won’t change.',
       'ثبّت أدوات لينكس وحدّثها من مستودع ألباين. لن تتغيّر تطبيقات أندرويد.')
   : t('This session is offline. Stop it and enable Alpine package downloads to install tools.',
       'هذه الجلسة بلا شبكة. أوقفها وفعّل تنزيل حزم ألباين لتثبيت الأدوات.');
 if (!mirror) {
-  byId('add').hidden = true;
-  byId('upgrade').parentNode.style.display = 'none';
+  for (const id of ['add', 'index-actions', 'maintenance']) byId(id).hidden = true;
 }
 byId('packages').onclick = () => manager.showModal();
 byId('close').onclick = () => manager.close();
 window.closeManager = () => {
+  if (upgradeDialog.open) { upgradeDialog.close(); return true; }
   if (!manager.open) return false;
   manager.close();
   return true;
 };
-manager.onclose = () => term.focus();
-let confirmUpgrade = false;
-const upgradeLabel = byId('upgrade').textContent;
-const disarm = () => { confirmUpgrade = false; byId('upgrade').textContent = upgradeLabel; };
-manager.addEventListener('close', disarm);
+manager.onclose = () => {
+  if (upgradeDialog.open) upgradeDialog.close();
+  term.focus();
+};
+upgradeDialog.onclose = () => { if (manager.open) byId('upgrade').focus(); };
+byId('upgrade-cancel').onclick = () => upgradeDialog.close();
 // apk release variants can change their output. Never guess a version/count;
 // the command's exit status is the source of truth for success or failure.
 function summaryFor([operation, name], transcript) {
@@ -168,8 +174,7 @@ function summaryFor([operation, name], transcript) {
 }
 
 async function apk(args) {
-  if (!vm || !mirror || busy || stopping) return;
-  disarm();
+  if (!active || !vm || !mirror || busy || stopping) return;
   busy = true;
   packButtons.forEach(id => { byId(id).disabled = true; });
   const action = ({
@@ -209,8 +214,12 @@ byId('add').onsubmit = e => {
 };
 byId('update').onclick = () => void apk(['update']);
 byId('upgrade').onclick = () => {
-  if (confirmUpgrade) void apk(['upgrade', '--update-cache']);
-  else { confirmUpgrade = true; byId('upgrade').textContent = t('Confirm upgrade', 'تأكيد الترقية'); }
+  if (active && mirror && !busy && !stopping) upgradeDialog.showModal();
+};
+byId('upgrade-confirm').onclick = () => {
+  if (!upgradeDialog.open) return;
+  upgradeDialog.close();
+  void apk(['upgrade', '--update-cache']);
 };
 
 // Only a read-only, exact release image is mounted; all mutable state is on

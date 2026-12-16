@@ -63,7 +63,8 @@ internal fun Switchboard(sessions: List<SessionListEntry>, selectedId: String?, 
         .filter { (screen, label) -> matchesTool(query, label + " " + screen.encode().substringBefore('\u0000') + if (screen == Screen.Unkernel) " Alpine Linux VM" else "") }
     val guests = environments.associateBy { it.id }
     val currentName = guests[environmentId]?.name
-    val matches = sessions.filter { matchesTool(query, it.title + " " + it.mode.identity + " " + guests[it.environmentId]?.name.orEmpty()) }
+    val occupied = environmentId != null && sessions.any { it.environmentId == environmentId }
+    val matches = sessions.filter { !it.archived && matchesTool(query, it.title + " " + it.mode.identity + " " + guests[it.environmentId]?.name.orEmpty()) }
     val commandLabel = stringResource(R.string.settings_saved_commands)
     val showCommands = matchesTool(query, commandLabel)
     SearchBox(stringResource(R.string.jump_hint), query, { query = it })
@@ -82,14 +83,16 @@ internal fun Switchboard(sessions: List<SessionListEntry>, selectedId: String?, 
         if (tools.isNotEmpty() || showCommands) item { StudioHeading(stringResource(R.string.tools_label)) }
         items(tools, key = { it.first.encode() }) { (screen, label) ->
             val scope = when (screen) {
-                is Screen.Files, is Screen.Packages -> currentName
+                is Screen.Files -> if (occupied) stringResource(R.string.studio_restricted_files, currentName.orEmpty()) else currentName
+                is Screen.Packages -> if (occupied) stringResource(R.string.studio_restricted_packages, currentName.orEmpty()) else currentName
+                Screen.Launchers -> stringResource(R.string.studio_open_launchers)
                 Screen.Unkernel -> stringResource(R.string.studio_vm_summary)
                 Screen.Device -> stringResource(R.string.device_tools_summary)
                 else -> null
             }
             StudioAction(screen.iconRes, label, detail = scope) { navigate(screen) }
         }
-        if (showCommands) item { StudioAction(R.drawable.ic_commands, commandLabel, click = commands) }
+        if (showCommands) item { StudioAction(R.drawable.ic_commands, commandLabel, detail = stringResource(R.string.studio_open_commands), click = commands) }
         if (tools.isEmpty() && matches.isEmpty() && !showCommands) item {
             Text(stringResource(R.string.no_matching_actions), Modifier.padding(vertical = 16.dp))
         }

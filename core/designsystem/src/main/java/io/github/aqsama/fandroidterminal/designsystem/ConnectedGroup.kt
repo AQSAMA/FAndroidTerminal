@@ -6,25 +6,20 @@ package io.github.aqsama.fandroidterminal.designsystem
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
+/** Keep a list's focus order local without merging its independent switches and buttons. */
 @Composable
 fun ConnectedGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.clip(MaterialTheme.shapes.large), verticalArrangement = Arrangement.spacedBy(1.dp), content = content)
-}
-
-@Composable
-fun FloatingControls(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
-    Surface(modifier, shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(1.dp), content = content)
-    }
+    Column(
+        modifier = modifier.clip(MaterialTheme.shapes.large).semantics { isTraversalGroup = true },
+        verticalArrangement = Arrangement.spacedBy(1.dp),
+        content = content,
+    )
 }

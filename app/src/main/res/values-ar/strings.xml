@@ -83,7 +83,7 @@
     <string name="licenses_label">تراخيص المصادر المفتوحة</string>
     <string name="snippets_running_required">افتح جلسة تعمل لاستخدام الأوامر المحفوظة.</string>
     <string name="snippets_confirm_context">يُشغّل في %1$s بعد التأكيد.</string>
-    <string name="snippets_add_hint">أضف الأوامر من الإعدادات ← الأوامر المحفوظة.</string>
+    <string name="snippets_add_hint">أضِف الأوامر من الإعدادات ← الطرفية والأدوات.</string>
     <string name="hide_keyboard">إخفاء لوحة المفاتيح</string>
     <string name="open_folder">فتح المجلد</string>
     <string name="edit_text">تحرير النص</string>
@@ -449,7 +449,7 @@
     <string name="launcher_ready">جاهز للتشغيل</string>
     <string name="launcher_needs_setup">يحتاج إعداداً</string>
     <string name="backup_choose_content">اختر ما تريد حفظه</string>
-    <string name="backup_content_summary">%1$d مجموعات إعدادات · %2$d بيئات</string>
+    <string name="backup_content_summary">مجموعات الإعدادات: %1$d · البيئات: %2$d</string>
     <string name="package_layout">شكل عرض الحزم</string>
     <string name="package_compact">مختصر</string>
     <string name="package_comfortable">مفصّل</string>
@@ -488,7 +488,7 @@
     <string name="package_catalog_help">حدّث المستودعات لتصفح جميع الحزم المتاحة. القراءة تستخدم الفهارس المخزنة محلياً.</string>
     <string name="quick_rows_help">اضغط على صف لتعديله، ثم أضف الأزرار من الأسفل.</string>
     <string name="keys_always">المفاتيح الأساسية</string>
-    <string name="keys_expanded">تظهر عند فتح السهم</string>
+    <string name="keys_expanded">الصف الإضافي</string>
     <string name="keys_add_here">إضافة مفاتيح لهذا الصف</string>
     <string name="keys_move_here">نقل المفتاح المحدد هنا</string>
     <string name="keys_available_for">المفاتيح المتاحة — %1$s</string>
@@ -496,7 +496,7 @@
     <string name="key_next">نقل للأمام</string>
     <string name="quick_rows_summary">صف دائم وصف قابل للتوسيع</string>
     <string name="terminal_tools">الطرفية والأدوات</string>
-    <string name="terminal_tools_summary">بدء التشغيل والأوامر وإعدادات لينكس الافتراضية</string>
+    <string name="terminal_tools_summary">البدء والإدخال والأوامر المحفوظة</string>
     <string name="startup_open">عند بدء التطبيق</string>
     <string name="home_directories">المجلد الرئيسي ومسار البداية</string>
     <string name="home_and_start">HOME ومسار البداية</string>

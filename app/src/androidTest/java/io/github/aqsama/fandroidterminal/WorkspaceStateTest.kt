@@ -51,6 +51,35 @@ class WorkspaceStateTest {
         assertTrue(draft.dirty)
     }
 
+    @Test fun rebindingSameServiceKeepsSelectionButNewGenerationDiscardsIt() {
+        val state = WorkspaceState()
+        state.bindServiceGeneration("generation-a", setOf("same-id"))
+        state.startupHandled = "generation-a"
+        state.selectedSessionId = "same-id"
+        val command = state.command("same-id").apply { text = "unsent" }
+        val editor = state.draft("disk").apply { path = "/notes"; text = "unsaved" }
+
+        state.bindServiceGeneration("generation-a", setOf("same-id"))
+        assertEquals("same-id", state.selectedSessionId)
+        assertSame(command, state.command("same-id"))
+        assertEquals("generation-a", state.startupHandled)
+
+        state.bindServiceGeneration("generation-b", setOf("same-id"))
+        assertNull(state.selectedSessionId)
+        assertNull(state.startupHandled)
+        assertEquals("", command.text)
+        assertNotSame(command, state.command("same-id"))
+        assertTrue(editor.dirty)
+        assertSame(editor, state.draft("disk"))
+    }
+
+    @Test fun notificationPromptIsOnePerWorkspace() {
+        val first = WorkspaceState()
+        assertTrue(first.markNotificationPrompted())
+        assertFalse(first.markNotificationPrompted())
+        assertTrue(WorkspaceState().markNotificationPrompted())
+    }
+
     @Test fun serviceAndBackupStateDoNotLeakToANewWorkspace() {
         val first = WorkspaceState().apply {
             selectedSessionId = "selected"

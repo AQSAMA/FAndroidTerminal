@@ -11,6 +11,7 @@ import rikka.shizuku.Shizuku
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class ExecutionAccess(private val context: Context) {
     fun rootBinary(): String? = listOf("/system/bin/su", "/system/xbin/su", "/sbin/su", "/su/bin/su").firstOrNull { File(it).canExecute() }
@@ -51,31 +52,63 @@ class ExecutionAccess(private val context: Context) {
         authorizeShizuku()
         val args = Shizuku.UserServiceArgs(ComponentName(context.packageName, RemoteTerminal::class.java.name))
             .tag(UUID.randomUUID().toString()).daemon(false).processNameSuffix("terminal").version(1)
-        var connection: ServiceConnection? = null
+        val binding = UserServiceBinding(args)
+        var acquired: RemoteTransport? = null
         try {
-            val remote = withTimeoutOrNull(20_000) { suspendCancellableCoroutine<IRemoteTerminal> { cont ->
-                val conn = object : ServiceConnection {
-                    override fun onServiceConnected(name: ComponentName, binder: IBinder) { if (cont.isActive) cont.resumeWith(Result.success(IRemoteTerminal.Stub.asInterface(binder))) }
-                    override fun onServiceDisconnected(name: ComponentName) { if (cont.isActive) cont.resumeWith(Result.failure(IllegalStateException("Shizuku disconnected"))) }
-                }
-                connection = conn
-                Shizuku.bindUserService(args, conn)
-            } } ?: error("Shizuku service timed out")
+            val remote = binding.connect()
             return withContext(Dispatchers.IO) {
                 val owner = Binder()
-                val fd = remote.open(owner, "${context.applicationInfo.nativeLibraryDir}/libtermux.so", directory ?: "/data/local/tmp")
-                RemoteTransport(remote, fd, owner) { connection?.let { runCatching { Shizuku.unbindUserService(args, it, true) } } } to remote.uid()
+                val uid = remote.uid()
+                val library = File(context.applicationInfo.nativeLibraryDir, "libtermux.so")
+                val descriptor = remote.open(owner, library.absolutePath, directory ?: "/data/local/tmp")
+                val transport = RemoteTransport.attach(remote, descriptor, owner, binding::release)
+                acquired = transport
+                transport to uid
             }
-        } catch (e: Throwable) { connection?.let { runCatching { Shizuku.unbindUserService(args, it, true) } }; throw e }
+        } catch (failure: Throwable) {
+            // Also covers cancellation at the IO-to-main handoff, after a PTY was returned.
+            withContext(NonCancellable + Dispatchers.IO) {
+                acquired?.close() ?: binding.release()
+            }
+            throw failure
+        }
     }
+
+    private class UserServiceBinding(private val args: Shizuku.UserServiceArgs) {
+        private val ready = CompletableDeferred<IRemoteTerminal>()
+        private val released = AtomicBoolean()
+        private val listener = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+                if (released.get() || !binder.isBinderAlive) unavailable()
+                else ready.complete(IRemoteTerminal.Stub.asInterface(binder))
+            }
+            override fun onServiceDisconnected(name: ComponentName) = unavailable()
+            override fun onNullBinding(name: ComponentName) = unavailable()
+            override fun onBindingDied(name: ComponentName) = unavailable()
+        }
+        private fun unavailable() {
+            ready.completeExceptionally(IllegalStateException("Shizuku service disconnected"))
+        }
+        suspend fun connect(): IRemoteTerminal {
+            Shizuku.bindUserService(args, listener)
+            return withTimeoutOrNull(20_000) { ready.await() }
+                ?: error("Shizuku service timed out")
+        }
+        fun release() {
+            if (!released.compareAndSet(false, true)) return
+            ready.cancel()
+            runCatching { Shizuku.unbindUserService(args, listener, true) }
+        }
+    }
+
     suspend fun androidSpec(mode: ExecutionMode, workspace: SharedWorkspace): ShellSpec {
         mode.requireAndroidShell()
-        val shared = withContext(Dispatchers.IO) { workspace.folderFor(null) }
+        val sharedDirectory = workspace.mountFor(null)?.takeIf { it.start }?.folder?.path
         val base = AndroidShell.specification(context.filesDir, context.cacheDir)
-        val cwd = if (shared != null && workspace.grant(null).start) shared.path else base.cwd
+        val cwd = sharedDirectory ?: base.cwd
         if (mode == ExecutionMode.Android) return base.copy(cwd = cwd)
         val su = authorizeRoot()
-        return base.copy(executable = su, arguments = listOf(su, "-c", "cd ${quote(if (shared != null && workspace.grant(null).start) shared.path else "/")} && exec /system/bin/env -i PATH=/system/bin:/system/xbin:/vendor/bin HOME=/ TERM=xterm-256color ANDROID_ROOT=/system ANDROID_DATA=/data /system/bin/sh -i"))
+        return base.copy(executable = su, arguments = listOf(su, "-c", "cd ${quote(sharedDirectory ?: "/")} && exec /system/bin/env -i PATH=/system/bin:/system/xbin:/vendor/bin HOME=/ TERM=xterm-256color ANDROID_ROOT=/system ANDROID_DATA=/data /system/bin/sh -i"))
     }
     suspend fun chrootSpec(root: File, environment: LinuxEnvironment, shared: File?): ShellSpec {
         val su = authorizeRoot()

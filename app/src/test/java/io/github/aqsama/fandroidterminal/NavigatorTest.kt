@@ -26,6 +26,34 @@ class NavigatorTest {
         assertEquals(listOf(Screen.Terminal, Screen.Settings), nav.stack)
     }
 
+    @Test fun persistedMalformedRoutesDoNotEraseIntactBackHistory() {
+        val restored = Navigator.restoreRoutes(listOf("Settings", "Environment", "Files\u0000", "FutureScreen",
+            "Environment\u0000id\u0000garbage", "Packages\u0000e1", "About"))
+        assertEquals(listOf(Screen.Terminal, Screen.Settings, Screen.Packages("e1"), Screen.About), restored.stack)
+        assertEquals(Screen.Terminal, Screen.decode("Environment"))
+        assertTrue(restored.pop())
+        assertEquals(Screen.Packages("e1"), restored.current)
+    }
+
+    @Test fun replaceAndConstructKeepOneTerminalAndNoDuplicateDetail() {
+        val nav = Navigator(listOf(Screen.Settings, Screen.Keyboard))
+        nav.replace(Screen.Settings)
+        assertEquals(listOf(Screen.Terminal, Screen.Settings), nav.stack)
+        nav.replace(Screen.Terminal)
+        assertFalse(nav.canGoBack)
+        nav.replace(Screen.Terminal)
+        assertEquals(listOf(Screen.Terminal), nav.stack)
+        nav.replace(Screen.Keyboard)
+        assertTrue(nav.pop())
+        assertEquals(Screen.Terminal, nav.current)
+    }
+
+    @Test fun savedRoutesAreBoundedAndDoNotPersistControlCharacters() {
+        val nav = Navigator(listOf(Screen.Terminal, Screen.Packages("guest", "x".repeat(2000)),
+            Screen.Packages("guest", "has\u0000separator"), Screen.Files("valid")))
+        assertEquals(listOf("Terminal", "Files\u0000valid"), nav.savedRoutes())
+    }
+
     @Test fun switcherBindsGuestFilesAndPackagesAndNeverPointsAtAnAndroidDirectory() {
         assertTrue(Screen.Files("work") in studioTools("work"))
         assertTrue(Screen.Packages("work") in studioTools("work"))

@@ -51,6 +51,7 @@ internal fun BackupScreen(service: TerminalService, preferences: Preferences, wo
     val interrupted = stringResource(R.string.studio_backup_interrupted)
     val partial = stringResource(R.string.studio_backup_partial)
     val completed = stringResource(R.string.backup_completed)
+    val omitted = stringResource(R.string.studio_settings_omitted)
     val restoreComplete = stringResource(R.string.backup_restore_complete)
     val ready = environments.filter { it.ready }
     val chosen = if (includeEnvironments) selected.filter { id -> ready.any { it.id == id } } else emptyList()
@@ -81,8 +82,15 @@ internal fun BackupScreen(service: TerminalService, preferences: Preferences, wo
             check(target.size == plan.environments.size && target.all { it.ready })
             check(service.sessions.sessions.value.none { it.environmentId in plan.environments }) { resources.getString(R.string.backup_close_sessions) }
             result = null
-            service.environments.operation("workspace-backup", "Exporting workspace backup…", { failure -> result = if (failure == null) completed else failure.message ?: failed }, targets = plan.environments.toSet()) { files, cancel, report ->
-                val settings = portable.export(plan.groups.toSet())
+            var omittedSettings = false
+            service.environments.operation("workspace-backup", "Exporting workspace backup…", { failure ->
+                result = when {
+                    failure != null -> failure.message ?: failed
+                    omittedSettings -> omitted
+                    else -> completed
+                }
+            }, targets = plan.environments.toSet()) { files, cancel, report ->
+                val settings = portable.export(plan.groups.toSet()) { omittedSettings = it.isNotEmpty() }
                 val secret = plan.password?.toCharArray()
                 try { requireNotNull(context.contentResolver.openOutputStream(uri, "wt")) { resources.getString(R.string.backup_open_output_failed) }.use { out ->
                     WorkspaceBackup(files, context.cacheDir, cancel, report).export(settings, target, out, secret)

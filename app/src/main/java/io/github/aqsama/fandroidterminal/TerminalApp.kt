@@ -102,6 +102,24 @@ fun TerminalApp(service: TerminalService?, workspace: WorkspaceState, preference
                     (controller.error ?: operationError)?.let { message ->
                         ErrorBanner(operationLabel(message)) { if (controller.error != null) controller.error = null else service?.environments?.dismissError() }
                     }
+                    if (screen == Screen.Terminal && service != null) {
+                        workspace.returnPoint?.let { target ->
+                            val guest = environments.firstOrNull { it.id == target.id }
+                            if (guest == null && service.environments.isLoaded) {
+                                LaunchedEffect(target) { workspace.returnPoint = null }
+                            } else if (guest != null) {
+                                val progress by service.environments.progress.collectAsStateWithLifecycle()
+                                val batch by service.environments.packageBatchRunning.collectAsStateWithLifecycle()
+                                ToolReturnBanner(guest.name, target,
+                                    blockers = sessions.count { it.environmentId == target.id },
+                                    operation = batch || target.id in progress || "workspace-backup" in progress,
+                                    open = {
+                                        workspace.returnPoint = null
+                                        navigator.push(target.screen)
+                                    }, dismiss = { workspace.returnPoint = null })
+                            }
+                        }
+                    }
                     AnimatedContent(screen, Modifier.weight(1f), label = "destination", contentKey = { it.encode() },
                         transitionSpec = {
                             (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { it / 12 }) togetherWith fadeOut(tween(90))
@@ -182,7 +200,9 @@ private fun Destination(screen: Screen, controller: WorkspaceController, service
                     vm = { navigator.push(Screen.Unkernel) }, device = { navigator.push(Screen.Device) },
                     packages = { navigator.push(Screen.Packages(it)) })
                 is Screen.Environment -> if (guest != null) GuestSettingsPage(service, guest.id, packages = { navigator.push(Screen.Packages(guest.id)) },
-                    files = { navigator.push(Screen.Files(guest.id)) }) { controller.overlay = Overlay.Owners(guest.id) }
+                    files = { navigator.push(Screen.Files(guest.id)) }, drafts = workspace.guestSettingsDrafts) {
+                    controller.overlay = Overlay.Owners(guest.id)
+                }
                 is Screen.Files -> if (guest != null) FilesPage(service, guest.id, guest.name, preferences, workspace.draft(guest.id),
                     { controller.overlay = Overlay.Owners(guest.id) }, { navigator.home() }) { id, dir -> controller.open(id, dir) }
                 is Screen.Packages -> PackageScreen(service, screen.environmentId, screen.query, environmentsPage = { navigator.push(Screen.Environments) },
@@ -243,14 +263,39 @@ private fun Overlays(controller: WorkspaceController, workspace: WorkspaceState,
         is Overlay.Owners -> ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             val owned = sessions.filter { it.environmentId == overlay.environmentId }
             val name = environments.firstOrNull { it.id == overlay.environmentId }?.name ?: stringResource(R.string.android_shell)
-            Column(Modifier.fillMaxWidth().heightIn(max = 640.dp)) {
-                SessionRecoveryList(name, owned.map { key(it.id) { it.listEntry() } }, selected?.id, dismiss,
-                    { id -> sessions.firstOrNull { it.id == id }?.let(controller::select) },
-                    { id, command -> sessions.firstOrNull { it.id == id }?.let { if (command == "Close") controller.close(it) else sessionCommand(controller, it, command) } },
-                    Modifier.weight(1f, fill = false))
-                if (owned.size > 1) Button(onClick = { controller.closeAll(overlay.environmentId); dismiss() }, Modifier.fillMaxWidth().padding(16.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)) {
-                    Icon(painterResource(R.drawable.ic_close), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.close_all_sessions, owned.size))
+            val returnTo = ToolReturn.from(controller.navigator.current, overlay.environmentId)
+                ?: workspace.returnPoint?.takeIf { it.id == overlay.environmentId }
+            val entries = owned.map { key(it.id) { it.listEntry() } }
+            // Confirm a snapshot, not the environment: a later session cannot accidentally be closed.
+            var closeIds by remember(overlay) { mutableStateOf<Set<String>>(emptySet()) }
+            OwnerSheetContent(name, entries, selected?.id, returnTo, dismiss,
+                select = { id ->
+                    sessions.firstOrNull { it.id == id }?.let { session ->
+                        if (returnTo != null) workspace.returnPoint = returnTo
+                        controller.select(session)
+                    }
+                },
+                action = { id, command ->
+                    owned.firstOrNull { it.id == id }?.let {
+                        if (command == "Close") closeIds = setOf(id) else sessionCommand(controller, it, command)
+                    }
+                },
+                postpone = {
+                    workspace.returnPoint = returnTo
+                    dismiss()
+                    controller.navigator.home()
+                },
+                requestClose = { closeIds = entries.map { it.id }.toSet() })
+            val closing = owned.filter { it.id in closeIds }
+            if (closing.isNotEmpty()) {
+                val snapshot = closing.toList()
+                Prompt(stringResource(R.string.studio_close_selected, name), label = "",
+                    message = stringResource(R.string.studio_close_consequence,
+                        snapshot.joinToString(" · ") { it.title }),
+                    confirm = stringResource(R.string.close_label), destructive = true,
+                    dismiss = { closeIds = emptySet() }) {
+                    snapshot.forEach(controller::close)
+                    closeIds = emptySet()
                 }
             }
         }
@@ -266,7 +311,7 @@ private fun Overlays(controller: WorkspaceController, workspace: WorkspaceState,
         } ?: LaunchedEffect(overlay) { dismiss() }
         Overlay.Switchboard -> CommandSurface(stringResource(R.string.jump_title),
             selected?.let(controller::identity) ?: stringResource(R.string.no_selected_session), dismiss) {
-            Switchboard(sessions.filterNot { it.archived }.map { key(it.id) { it.listEntry() } }, selected?.id,
+            Switchboard(sessions.map { key(it.id) { it.listEntry() } }, selected?.id,
                 selected?.environmentId, { id -> sessions.firstOrNull { it.id == id }?.let { dismiss(); controller.select(it) } },
                 { screen -> dismiss(); controller.navigator.push(screen) }, { controller.overlay = Overlay.Commands }, environments)
         }

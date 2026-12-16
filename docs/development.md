@@ -1,102 +1,77 @@
-# Development
+# Development and verification
 
-## Reproducible tools
+## Reproducible local setup
 
-- JDK 17 (JAVA_HOME must point to a JDK, not only a JRE)
-- Gradle 9.8.1 via checked-in wrapper and distribution SHA-256
-- AGP 9.4.1 with built-in Kotlin, explicitly upgraded KGP/Compose compiler 2.4.20
-- Android platform `platforms;android-37.0`, build-tools 37.0.0
-- NDK 28.2.13676358, CMake 3.22.1
-- Material 3 1.5.0-beta01 explicitly enables public Expressive APIs (stable 1.4.0 hides them)
-- compile SDK 37, target SDK 36, min SDK 29
-
-AGP built-in Kotlin is used; do not apply kotlin-android alongside it. Native link alignment
-is 16 KiB. Packaged transitive native libraries must also be verified for page-size support.
-
-With Android SDK command-line tools installed:
+Use Linux or macOS for the shell/native build, with Git, Bash, Python 3.9 or newer,
+GNU make/standard native build tools, and a **JDK 17**. The repository uses
+Gradle 9.8.1 with a checked-in distribution digest, AGP 9.4.1, Kotlin/Compose
+compiler 2.4.20 and Material 3 1.5.0-beta01. AGP handles Kotlin; do not add a
+second Kotlin Android plugin. The app uses compile SDK 37, target SDK 36 and
+min SDK 29.
 
 ```sh
 sdkmanager 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1' 'platform-tools'
 export ANDROID_HOME=/path/to/android-sdk
 export JAVA_HOME=/path/to/jdk-17
 scripts/bootstrap.sh
-./gradlew :core:runtime:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assemblePreview
+./gradlew :app:assembleDebug
 ```
 
-Use local.properties for a machine-specific sdk.dir if preferred. Do not commit it. Ordinary
-builds use `scripts/bootstrap.sh` to fetch the exact termlib commit recorded in
-`dependencies.lock.json` into the ignored `third_party/termlib/` directory. The script
-uses a shallow fetch and leaves a matching clean checkout alone. Study sources under
-`references/` are local-only source snapshots of their upstream default branches without Git history.
-They are not required for compilation, downloaded by CI, or catalogued in tracked files.
-Fetch and inspect an upstream source before adapting it; record actual reuse in
-`docs/reuse-map.md` and `dependencies.lock.json`.
+Use `local.properties` for a machine-specific SDK path only when needed. Keep it
+untracked. Bootstrap stages exact termlib, PRoot and libandroid-shmem commits into
+ignored directories and doesn't overwrite local changes. The app compiles its own
+termlib adapter. The PRoot build uses pinned archives rather than dirty worktrees.
+Builds also generate WebView assets by fetching and checking the exact unkernel
+SDK and xterm JavaScript archives; there is no npm installation or lifecycle
+script. The VM kernel and Alpine data are verified downloads at first use, not
+bundled in the APK. User study snapshots under `references/` are optional,
+ignored and never required by CI.
 
-## Checks
+## Verification layers
+
+| Run or inspect | Confirms | Does not confirm |
+| --- | --- | --- |
+| Repository checker and Python suites | Lock/notice hygiene, offline artifact and shell fixtures, mocked release failure ordering | Real signing keys, external GitHub settings, or a published release |
+| Native Linux host check | Real JNI PTY creation, byte transport, resize, signal/exit and native ownership helpers | Android policy, IME, OEM background limits or Android root-chroot |
+| Debug/Preview assembly, lint, JVM tests | Android resource/compile checks, tested host logic and package build | Tap/drag behavior, hardware permissions, runtime on a phone |
+| Robolectric/Roborazzi | Rendered Compose layouts with sample terminal cells and fixture data | Real PTY or WebView integration, focus, animation and accessibility |
+| Chromium VM integration | Real guest boot, package operations, disk sync/retry and offline reopen in Chromium | Android WebView/IME, the native download interceptor or OEM storage/process behavior |
+| Authorized instrumentation and phone acceptance | Flows actually exercised on the stated target and APK | Other devices, builds or untested paths |
 
 ```sh
 python3 scripts/check_repository.py
+python3 -m unittest discover -s tests -v
 scripts/test-native-host.sh
+./gradlew :core:runtime:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assemblePreview
+./gradlew :app:testDebugUnitTest --tests '*Screenshots*' -Proborazzi.record
 ```
 
-The native host check compiles the same JNI implementation and checks actual terminal
-creation, dimensions, resizing, Ctrl-C/job control, and exit status. It requires Linux,
-cc and a JDK. It does not test Android SELinux, lifecycle policy or IME.
+The host PTY check needs Linux, a C compiler and `JAVA_HOME` for a full JDK.
+Captures land in `build/screenshots/`. Native output and sample data must be
+identified when reporting screenshots. Verify transitive native libraries before
+claiming 16 KiB page-size support for a full APK.
 
-On a connected Android device or emulator:
+For the VM, use [the browser integration test](../tests/unkernel-browser.cjs)
+with Playwright, a JSPI-capable Chromium and the exact Release assets specified
+in `UnkernelImage.kt`. Generate its SDK files with
+`python3 scripts/prepare_unkernel.py app/build/generated/unkernelAssets`.
+The browser test verifies those pinned images and uses the official Alpine
+mirror for real package operations. It is not an offline test or a phone run.
 
-```sh
-./gradlew :core:runtime:connectedDebugAndroidTest :app:connectedDebugAndroidTest
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
+## Device checks and delivery
 
-Manual acceptance: new/close/switch sessions, keyboard show/hide, Ctrl-C, Ctrl-D, Tab,
-hardware keys, paste (including bracketed paste), scrolling, selection, Arabic/Latin mixed
-text, rotation, Activity recreation, foreground/background, process exit and notification
-Stop. Device tests do not establish physical-device latency, thermal or battery behavior.
+Use [the physical checklist](phone-acceptance.md) on an authorized phone with
+a dedicated Debug or signed Preview build. Record its version/commit, Android
+version, ABI, IME and WebView build. Do not uninstall an existing installation or
+reset app data just to work around mismatched signing. On an authorized test
+device the connected suites are
+`./gradlew :core:runtime:connectedDebugAndroidTest :app:connectedDebugAndroidTest`.
+No emulator is needed for local work. Device CI runs only when explicitly
+requested by a maintainer; see [releases](releases.md).
 
-## JVM screenshots
-
-`./gradlew :app:testDebugUnitTest --tests '*Screenshots*' -Proborazzi.record` renders the app
-chrome with Robolectric/Roborazzi into `build/screenshots/` (no emulator or device). The native
-terminal cannot run on the JVM, so its viewport shows a static sample in the selected scheme.
-
-## Versions
-
-For local builds versionCode is 1. CI uses 1000 + Android CI's run number; rerunning a run
-keeps that code (Android permits a same-code signed replacement). Keep the workflow's
-identity or preserve its counter when replacing it. VERSION_CODE allows an explicit positive
-code (max 2,100,000,000); production publishing checks against existing release assets.
-BUILD_COMMIT is the built revision; BUILD_PR identifies the pull request. Distinguish tested
-merge SHA from PR head SHA in build.json. No dependency ranges or unpinned GitHub Actions.
-
-### Execution/workspace phone acceptance
-
-The host native tests cover real PTY behavior plus mount-target symlink refusal and
-shared/exclusive ownership leases. They do not execute an Android root chroot.
-Use the Preview APK on a phone; no local emulator is required or launched.
-
-1. Confirm output can reach the bottom of the terminal after closing the IME,
-   including after opening it twice. Confirm Esc/Ctrl/Alt/four arrows remain visible
-   with the IME open/closed; edit
-   both rows in Settings, rotate and reconnect to the existing service sessions.
-2. Tap New Session in Android and Linux: confirm mode/environment inheritance.
-   Long-press to explicitly choose App UID, Shizuku, Root, PRoot or root-chroot.
-   Deny authorization first, then grant it; verify `id` and the header agree.
-3. With Shizuku started under ADB, verify UID 2000, Ctrl-C, resize, close, service
-   disconnect and Activity recreation. Shizuku started as root must report UID 0.
-4. On a rooted phone, keep SELinux enforcing. Open two root-chroot sessions in one
-   environment; verify `id -u`, `/proc`, `/dev/pts`, package install and `/root`
-   persistence. Close one and keep the other working. Close the last, then open
-   PRoot and Files. Force-stop once; if cleanup was interrupted, recover ownership
-   in Working mode. Check no guest mount remains in Android's mount namespace.
-5. In Working mode grant shared-storage access and create the named shared folder.
-   Enable only Android and one environment; verify each sees its expected path.
-   Leave Start off: HOME/pwd must keep their normal values. Turn Start on: new
-   sessions start in the shared folder; existing sessions keep running. Disable
-   and reopen: the prior start directory returns and shared files remain intact.
-6. Revoke storage access in Android settings. A new opted-in session must give a
-   recoverable error. Restore access or disable the integration; verify recovery.
-7. From Linux use the explicit Android command shown in Working mode. Check `id`
-   reports App UID from PRoot and real UID 0 from root-chroot. Guest libraries and
-   PATH must not leak into Android commands.
+`BUILD_COMMIT` identifies the built source and must agree with Git when packing
+CI artifacts. `BUILD_PR` identifies the PR. Local version code defaults to 1;
+CI uses 1000 plus the Android CI workflow run number. `VERSION_CODE` and
+`VERSION_NAME` are explicit for Production. Keep credentials, APKs, caches and
+local SDK paths out of Git. Record any adapted source and revision in
+[reuse-map.md](reuse-map.md), `dependencies.lock.json` and the notices.

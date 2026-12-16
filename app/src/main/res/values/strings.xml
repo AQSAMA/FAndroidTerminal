@@ -84,7 +84,7 @@
     <string name="licenses_label">Open source licenses</string>
     <string name="snippets_running_required">Open a running session to use saved commands.</string>
     <string name="snippets_confirm_context">Runs in %1$s after confirmation.</string>
-    <string name="snippets_add_hint">Add commands in Settings → Saved commands.</string>
+    <string name="snippets_add_hint">Add commands in Settings → Terminal &amp; tools.</string>
     <string name="hide_keyboard">Hide keyboard</string>
     <string name="open_folder">Open folder</string>
     <string name="edit_text">Edit text</string>
@@ -450,7 +450,7 @@ Plan: %2$s</string>
     <string name="launcher_ready">Ready to run</string>
     <string name="launcher_needs_setup">Needs setup</string>
     <string name="backup_choose_content">Choose what travels with you</string>
-    <string name="backup_content_summary">%1$d settings groups · %2$d environments</string>
+    <string name="backup_content_summary">Settings groups: %1$d · Environments: %2$d</string>
     <string name="package_layout">Package layout</string>
     <string name="package_compact">Compact</string>
     <string name="package_comfortable">Detailed</string>
@@ -489,7 +489,7 @@ Plan: %2$s</string>
     <string name="package_catalog_help">Refresh repositories to browse all available packages. Read uses the cached indexes.</string>
     <string name="quick_rows_help">Tap a row to edit it, then add keys below.</string>
     <string name="keys_always">Primary keys</string>
-    <string name="keys_expanded">Shown with the arrow</string>
+    <string name="keys_expanded">Expanded row</string>
     <string name="keys_add_here">Add keys to this row</string>
     <string name="keys_move_here">Move selected key here</string>
     <string name="keys_available_for">Available keys → %1$s</string>
@@ -497,7 +497,7 @@ Plan: %2$s</string>
     <string name="key_next">Move later</string>
     <string name="quick_rows_summary">Always visible and expandable rows</string>
     <string name="terminal_tools">Terminal &amp; tools</string>
-    <string name="terminal_tools_summary">Startup, commands and Linux defaults</string>
+    <string name="terminal_tools_summary">Startup, input and saved commands</string>
     <string name="startup_open">Open on startup</string>
     <string name="home_directories">Home &amp; directories</string>
     <string name="home_and_start">HOME and starting directory</string>

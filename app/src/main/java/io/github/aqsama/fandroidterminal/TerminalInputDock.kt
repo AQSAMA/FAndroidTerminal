@@ -75,16 +75,6 @@ internal class TerminalModifiers : ModifierManager {
     fun mask() = (if (isCtrlActive()) 4 else 0) or (if (isAltActive()) 2 else 0)
 }
 
-@Composable
-internal fun SessionStatusMark(status: SessionStatus, modifier: Modifier = Modifier) {
-    val color = when (status) {
-        SessionStatus.Running -> MaterialTheme.colorScheme.primary
-        is SessionStatus.Failed -> MaterialTheme.colorScheme.error
-        else -> MaterialTheme.colorScheme.outline
-    }
-    Box(modifier.size(8.dp).background(color, CircleShape))
-}
-
 /** Actions the live dock offers next to the keys. The settings preview uses the same action slots but has no terminal attached. */
 internal class DockActions(
     val paste: () -> Unit,
@@ -192,7 +182,7 @@ internal fun TerminalKeyControls(
                     Row(Modifier.fillMaxWidth().height(line), verticalAlignment = Alignment.CenterVertically) {
                         AnimatedContent(selecting, Modifier.weight(1f), label = "dock row",
                             transitionSpec = { fadeIn() togetherWith fadeOut() }) { selectionBar ->
-                            if (selectionBar && selection != null) SelectionBar(selection, actions)
+                            if (selectionBar && selection != null) SelectionBar(selection, actions, enabled)
                             else KeyRow(first + additional, widths, primaryTitle, enabled, modifiers, press)
                         }
                         DockDivider()
@@ -326,13 +316,18 @@ private fun QuickKey(label: String, enabled: Boolean, modifiers: TerminalModifie
 }
 
 @Composable
-private fun SelectionBar(selection: SelectionController, actions: DockActions?) {
+private fun SelectionBar(selection: SelectionController, actions: DockActions?, enabled: Boolean) {
     Row(Modifier.fillMaxHeight().padding(start = 8.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         FilledTonalButton({ selection.copySelection(); selection.clearSelection() }, contentPadding = PaddingValues(horizontal = 14.dp)) {
             Icon(painterResource(R.drawable.ic_copy), null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.copy_label))
         }
         TextButton({ selection.selectAllVisible() }) { Text(stringResource(R.string.select_visible_short)) }
-        if (actions != null) TextButton({ selection.clearSelection(); actions.paste() }) { Text(stringResource(R.string.paste_label)) }
+        if (actions != null) TextButton(enabled = enabled, onClick = {
+            if (enabled) {
+                selection.clearSelection()
+                actions.paste()
+            }
+        }) { Text(stringResource(R.string.paste_label)) }
         IconButton({ selection.clearSelection() }) { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close_selection)) }
     }
 }

@@ -1,4 +1,18 @@
+# Shell scripts, patches, source and serialized fixtures keep LF across hosts.
 * text=auto eol=lf
+*.sh text eol=lf
+*.patch text eol=lf
+*.kt text eol=lf
+*.aidl text eol=lf
+*.xml text eol=lf
+*.py text eol=lf
+*.mjs text eol=lf
+
+# Binary provenance must not change with platform or checkout settings.
 *.jar binary
+*.ttf binary
 *.png binary
 *.apk binary
+*.aab binary
+*.wasm binary
+*.erofs binary

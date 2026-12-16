@@ -28,6 +28,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -289,18 +290,17 @@ private fun SidebarHeader(
                     modifier = Modifier.size(18.dp),
                     tint = tint,
                 )
-                Text(
-                    text = selectedSession.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (!selectedEnvName.isNullOrBlank()) {
+                Column(Modifier.weight(1f)) {
                     Text(
-                        text = "· $selectedEnvName",
+                        text = selectedSession.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!selectedEnvName.isNullOrBlank()) Text(
+                        text = selectedEnvName,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -326,16 +326,15 @@ private fun SidebarHeader(
         Surface(
             shape = RoundedCornerShape(10.dp),
             color = if (atLimit) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-            modifier = Modifier.semantics { contentDescription = capacityA11y },
+            modifier = Modifier.clearAndSetSemantics { contentDescription = capacityA11y },
         ) {
-            Text(
-                text = "$totalSessions/$SESSION_LIMIT",
-                style = MaterialTheme.typography.labelSmall,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Medium,
-                color = if (atLimit) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-            )
+            val capacityInk = if (atLimit) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant
+            Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(ltr("$totalSessions/$SESSION_LIMIT"), style = MaterialTheme.typography.labelMedium,
+                    fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium, color = capacityInk, maxLines = 1)
+                Text(stringResource(R.string.routes_sessions_label), style = MaterialTheme.typography.labelSmall,
+                    color = capacityInk, maxLines = 1)
+            }
         }
     }
 }
@@ -728,7 +727,7 @@ private fun LauncherChip(
                 .clip(shape)
                 .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick)
                 .semantics { contentDescription = label }
-                .heightIn(min = 38.dp)
+                .heightIn(min = 48.dp)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -740,7 +739,7 @@ private fun LauncherChip(
                 tint = accent.copy(alpha = alpha),
             )
             Text(
-                text = launcher.name,
+                text = stringResource(R.string.studio_run_tool, launcher.name),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
                 maxLines = 1,

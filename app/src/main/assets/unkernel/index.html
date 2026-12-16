@@ -31,7 +31,7 @@
 <div class="row"><input id="name" dir="ltr" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="80" placeholder="python3" required pattern="[a-z0-9][a-z0-9._+\-]{0,79}">
 <button class="primary" id="install">Install</button></div>
 </form>
-<div class="row"><button id="update">Refresh index</button><button id="upgrade">Upgrade all</button></div>
+<div class="row" id="index-actions"><button id="update">Refresh index</button></div>
 <section id="package-result" hidden>
 <div role="status"><strong id="response"></strong><p id="save-status" hidden></p></div>
 <details id="details" hidden>
@@ -39,6 +39,18 @@
 <pre id="command-output" dir="ltr"></pre>
 </details>
 </section>
+<section id="maintenance" aria-labelledby="maintenance-title">
+<div><h3 id="maintenance-title">Installed packages</h3><p id="maintenance-copy">Upgrade tools already on this VM.</p></div>
+<button type="button" id="upgrade">Review upgrade</button>
+</section>
+</dialog>
+<dialog id="upgrade-dialog" aria-labelledby="upgrade-title" aria-describedby="upgrade-copy">
+<h2 id="upgrade-title">Upgrade all packages?</h2>
+<p id="upgrade-copy">This may replace packages across this Alpine VM. Android apps and other environments stay unchanged. If interrupted, changes already applied may remain.</p>
+<div class="row" id="upgrade-actions">
+<button type="button" id="upgrade-cancel" autofocus>Cancel</button>
+<button type="button" id="upgrade-confirm" class="primary">Upgrade all</button>
+</div>
 </dialog>
 </body>
 </html>

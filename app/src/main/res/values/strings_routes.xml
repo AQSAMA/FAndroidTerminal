@@ -14,11 +14,41 @@
     <string name="routes_package_empty_hint">Choose Debian, Ubuntu, or Alpine. These packages are installed inside Linux, not as Android apps.</string>
     <string name="routes_package_empty_pending">No Linux environment is ready yet</string>
     <string name="routes_package_pending_hint">Check an unfinished installation in Environments, or install a new one.</string>
-    <string name="routes_package_unsupported_hint">Integrated Linux is unavailable on this device. Packages inside the Alpine VM are separate.</string>
+    <string name="routes_package_unsupported_hint">Linux software can be installed separately on the Alpine VM’s private disk.</string>
     <string name="routes_browse_packages">Browse packages</string>
     <string name="routes_footer_actions">Actions</string>
     <plurals name="routes_review_sessions">
         <item quantity="one">Review %1$d session</item>
         <item quantity="other">Review %1$d sessions</item>
     </plurals>
+    <string name="routes_browse_only">Browse only</string>
+    <string name="routes_packages_browse_only">Packages · browse only</string>
+    <string name="routes_files_locked">Files locked</string>
+    <string name="routes_catalog_locked">Catalog locked</string>
+    <string name="routes_arm64_required">Integrated Linux requires ARM64</string>
+    <string name="routes_vm_package_choice">Choose Packages inside the VM.</string>
+    <string name="routes_open_alpine_vm">Open Alpine Linux VM</string>
+    <string name="routes_sessions_label">sessions</string>
+    <plurals name="routes_settings_save_lock">
+        <item quantity="one">Close %1$d session to save settings. Archived sessions count too.</item>
+        <item quantity="other">Close %1$d sessions to save settings. Archived sessions count too.</item>
+    </plurals>
+    <string name="routes_all_integrated">All integrated environments</string>
+    <string name="routes_blocker_with_archived">%1$s · %2$s</string>
+    <string name="routes_guest_draft_note">You can edit now. Your draft stays here until you save or discard it.</string>
+    <string name="routes_discard_guest_draft">Discard draft</string>
+    <string name="routes_discard_guest_draft_prompt">Discard these edits? The saved settings won’t change.</string>
+    <plurals name="routes_blocking_sessions">
+        <item quantity="one">%1$d session blocks changes</item>
+        <item quantity="other">%1$d sessions block changes</item>
+    </plurals>
+    <plurals name="routes_archived_sessions">
+        <item quantity="one">%1$d archived</item>
+        <item quantity="other">%1$d archived</item>
+    </plurals>
+    <string name="routes_guest_conflict_title">Saved settings changed</string>
+    <string name="routes_guest_conflict_body">Applying this draft replaces the values you edited. Other settings stay as they are.</string>
+    <string name="routes_guest_replace_values">Replace edited values</string>
+    <string name="routes_keep_guest_draft">Keep draft</string>
+    <string name="routes_guest_changed_again">Saved settings changed again. Review them before saving.</string>
 </resources>

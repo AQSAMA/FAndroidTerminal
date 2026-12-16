@@ -71,12 +71,12 @@ class Screenshots {
     private val noActions = WorkspaceActions({}, { _, _ -> }, {}, { _, _ -> }, {}, {})
 
     @Composable
-    private fun Workspace(prefs: Preferences, expanded: Boolean = false, selected: String = "s2") {
+    private fun Workspace(prefs: Preferences, expanded: Boolean = false, selected: String = "s2", typing: Boolean = false) {
         val names = mapOf(null to "Android", "d1" to "Debian Work", "u1" to "Ubuntu Lab")
         val dist = mapOf(null to null, "d1" to "debian", "u1" to "ubuntu")
         val tabs = sessions.filterNot { it.archived }.map { WorkspaceTab(it, names[it.environmentId]!!, dist[it.environmentId], if (it.environmentId == null) "Android · App UID" else "${names[it.environmentId]} · PRoot") }
         WorkspaceChrome(tabs.first { it.entry.id == selected }, tabs, wide = false, canOpen = true, readyEnvironments = listOf(debian, ubuntu),
-            showLinuxHint = false, progress = null, actions = noActions) {
+            showLinuxHint = false, progress = null, actions = noActions, typing = typing) {
             Column(Modifier.fillMaxSize()) {
                 val scheme = TerminalSchemes.get(prefs.palette)
                 val entry = tabs.first { it.entry.id == selected }.entry
@@ -85,7 +85,7 @@ class Screenshots {
                 ) else sampleSession(scheme)
                 TerminalPreview(scheme, prefs.terminalFont, prefs.font, Modifier.weight(1f).fillMaxWidth(), shellSample, edgeToEdge = true)
                 TerminalKeyControls(QuickKeyLayout.parse(prefs.keys), true, remember { TerminalModifiers() }, null,
-                    DockActions({}, {}, {}, {}, {}, toggleKeyboard = {}, imeVisible = false), initiallyExpanded = expanded)
+                    DockActions({}, {}, {}, {}, {}, toggleKeyboard = {}, imeVisible = typing), initiallyExpanded = expanded)
             }
         }
     }
@@ -158,12 +158,12 @@ class Screenshots {
     @Test fun appearance() = shot("07-appearance", scheme = "Catppuccin") { prefs -> Column { ScreenBar("Appearance", R.drawable.ic_palette, {}); AppearanceSettings(prefs) } }
     @Test fun appearanceLight() = shot("08-appearance-light", dark = false, scheme = "Paper") { prefs -> Column { ScreenBar("Appearance", R.drawable.ic_palette, {}); AppearanceSettings(prefs) } }
     @Test fun keyboard() = shot("09-keyboard") { prefs -> Column { ScreenBar("Quick keys", R.drawable.ic_keyboard, {}); KeyboardSettings(prefs) } }
-    @Test fun terminalBehavior() = shot("10-terminal-settings") { prefs -> Column { ScreenBar("Terminal", R.drawable.ic_terminal, {}); TerminalBehaviorSettings(prefs, listOf(debian)) } }
+    @Test fun terminalBehavior() = shot("10-terminal-settings") { prefs -> Column { ScreenBar(stringResource(R.string.terminal_tools), R.drawable.ic_terminal, {}); TerminalBehaviorSettings(prefs, listOf(debian), "/data/user/0/io.github.aqsama.fandroidterminal/files") } }
     @Test fun environments() = shot("11-environments") {
         Column {
             ScreenBar("Environments", R.drawable.ic_environments, {})
             EnvironmentList(listOf(debian, ubuntu, alpine), mapOf(null to 1, "d1" to 2, "u1" to 1), 1, mapOf("a1" to "Downloading Alpine: 45%"), true,
-                dismissError = {}, install = {}, restore = {}, restoreDetails = {}, open = {}, files = {}, settings = {}, manageSessions = {}, action = { _, _ -> }, cancel = {})
+                dismissError = {}, install = {}, restore = {}, restoreDetails = {}, open = {}, files = {}, settings = {}, manageSessions = {}, action = { _, _ -> }, cancel = {}, archivedCounts = mapOf("d1" to 1))
         }
     }
     @Config(sdk = [35], qualifiers = "ar-ldrtl-w411dp-h891dp-xxhdpi")
@@ -183,7 +183,7 @@ class Screenshots {
     @Test fun switcher() = shot("13-switcher") {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             StudioHeading(stringResource(R.string.jump_title))
-            Switchboard(sessions.filterNot { it.archived }, "s2", "d1", {}, {}, {}, listOf(debian, ubuntu))
+            Switchboard(sessions, "s2", "d1", {}, {}, {}, listOf(debian, ubuntu))
         }
     }
 
@@ -214,7 +214,7 @@ class Screenshots {
     @Test fun guest() = shot("23-guest") {
         Column {
             ScreenBar(debian.name, Screen.Environments.iconRes, {})
-            GuestSettingsContent(debian, 1, emptyMap(), {}) { _, _ -> }
+            GuestSettingsContent(debian, 2, emptyMap(), {}, archivedCount = 1) { _, _ -> }
         }
     }
     @Test fun newLinux() = destination("24-new-linux", Screen.Environments, dark = false) {
@@ -236,9 +236,58 @@ class Screenshots {
         BackupScreen(service, prefs, remember { WorkspaceState() })
     }
     @Test fun emptyPackages() = serviceScreen("26-packages-empty", Screen.Packages()) { service, _ ->
-        PackageScreen(service, environmentsPage = {}, manageSessions = {})
+        PackageScreen(service, environmentsPage = {}, manageSessions = {}, supported = false)
     }
     @Test fun guestDefaults() = serviceScreen("27-defaults", Screen.GuestDefaults) { service, _ ->
         GuestDefaultsScreen(service.environments.defaults)
     }
+    @Test fun packagesArm() = serviceScreen("28-packages-arm", Screen.Packages()) { service, _ ->
+        PackageScreen(service, environmentsPage = {}, manageSessions = {}, supported = true)
+    }
+
+    @Config(sdk = [35], qualifiers = "w320dp-h640dp-xhdpi")
+    @Test fun compactDrawer() = shot("29-compact-drawer") {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            WorkspaceSidebarContent(Screen.Terminal, emptySet(), sessions, listOf(debian, ubuntu),
+                "s2", {}, {}, { _, _ -> }, {})
+        }
+    }
+
+    @Test fun repairVm() = destination("30-vm-recovery", Screen.Unkernel) {
+        UnkernelLaunch(remember { UnkernelOwner().apply {
+            state = UnkernelImage.State.Repair
+            error = R.string.unkernel_install_failed
+        } }, {})
+    }
+
+    @Test fun library() = destination("31-package-cards", Screen.Packages()) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            StudioHeading(debian.name)
+            val rows = listOf(
+                io.github.aqsama.fandroidterminal.runtime.linux.GuestPackage("git", "2.47.1", "2.47.2", "arm64", "main", true, "Fast, scalable, distributed revision control system", 44370176L, 9184900L, 44408576L),
+                io.github.aqsama.fandroidterminal.runtime.linux.GuestPackage("git-lfs", null, "3.6", "arm64", "main", description = "Git Large File Storage"),
+                io.github.aqsama.fandroidterminal.runtime.linux.GuestPackage("git-man", "2.47.2", "2.47.2", "all", "main", description = "Manual pages for Git"))
+            rows.forEachIndexed { index, row ->
+                PackageCard(row, index == 0, false, index == 0, true, {}, {})
+            }
+        }
+    }
+
+    @Config(sdk = [35], qualifiers = "w320dp-h364dp-xhdpi")
+    @Test fun compactTypingSpace() = shot("32-condensed-typing") {
+        Workspace(it, typing = true)
+    }
+
+    @Test fun ownerOptions() = shot("33-review-sessions") {
+        OwnerSheetContent(debian.name, sessions.filter { it.environmentId == "d1" }, "s2",
+            ToolReturn.from(Screen.Files("d1"), "d1"), {}, {}, { _, _ -> }, {}, {})
+    }
+
+    @Test fun returnAfterSession() = shot("34-return-ready") { prefs ->
+        Column(Modifier.fillMaxSize()) {
+            ToolReturnBanner(alpine.name, ToolReturn.from(Screen.Files("a1"), "a1")!!, 0, false, {}, {})
+            Box(Modifier.weight(1f)) { Workspace(prefs) }
+        }
+    }
+
 }

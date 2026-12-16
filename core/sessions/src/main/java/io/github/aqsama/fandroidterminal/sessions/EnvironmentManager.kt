@@ -170,16 +170,36 @@ class EnvironmentManager(private val context: Context, private val scope: Corout
         mutableProgress.value = mapOf(id to label)
         job = scope.launch {
             var failure: Exception? = null
+            var applied = false
             try {
                 withContext(Dispatchers.IO) {
                     val worker = currentCoroutineContext()
                     work(files, { worker.ensureActive() }, { mutableProgress.value = mapOf(id to it) })
+                    // The I/O call returned normally: a later prompt cancellation must not
+                    // turn a committed restore into an invitation to import a second copy.
+                    applied = true
                 }
-                mutableEnvironments.value = withContext(Dispatchers.IO) { files.load() }
-            } catch (e: Exception) {
-                failure = e
-                mutableError.value = if (e is CancellationException) "Operation cancelled. Completed deletions cannot be undone; partial exports can be discarded." else "${e.message}. Check storage and retry."
-            } finally { withContext(NonCancellable) { operationResults.value = operationResults.value + (id to (if (failure == null) "Complete" else failure.message ?: "Failed")); mutableProgress.value = emptyMap(); completed(failure) } }
+            } catch (error: Exception) {
+                if (!applied || error !is CancellationException) failure = error
+            } finally {
+                withContext(NonCancellable) {
+                    // Both completed operations and partially changed guests need fresh state.
+                    try {
+                        mutableEnvironments.value = withContext(Dispatchers.IO) { files.load() }
+                    } catch (reload: Exception) {
+                        mutableError.value = "Could not refresh environments. Reopen before retrying."
+                    }
+                    if (failure != null) {
+                        mutableError.value = if (failure is CancellationException)
+                            "Operation cancelled. Completed deletions cannot be undone; partial exports can be discarded."
+                        else "${failure.message}. Check storage and retry."
+                    }
+                    val outcome = if (failure == null) "Complete" else failure.message ?: "Failed"
+                    operationResults.value = operationResults.value + (id to outcome)
+                    mutableProgress.value = emptyMap()
+                    completed(failure)
+                }
+            }
         }
     }
     fun fileOperation(id: String, sessions: SessionManager, label: String, completed: (Exception?) -> Unit = {}, work: (GuestFiles) -> Unit) {
@@ -408,7 +428,7 @@ class EnvironmentManager(private val context: Context, private val scope: Corout
             check(java.nio.file.Files.isDirectory(guest.resolve(launcher.directory))) { "Launcher directory unavailable. Edit the shortcut." }
             check(EnvironmentStartup.acceptsExecutable(guest, launcher.arguments.first())) { "Tool unavailable. Install a compatible package in Packages, or repair its executable path." }
             LinuxLaunch.specification(File(context.applicationInfo.nativeLibraryDir), files.root(environment.id),
-                File(files.instance(environment.id), "runtime-tmp"), environment.copy(startDirectory = launcher.directory), launcher.arguments, shared = io.github.aqsama.fandroidterminal.runtime.SharedWorkspace(context).folderFor(environment.id))
+                File(files.instance(environment.id), "runtime-tmp"), environment.copy(startDirectory = launcher.directory), launcher.arguments, shared = io.github.aqsama.fandroidterminal.runtime.SharedWorkspace(context).mountFor(environment.id)?.folder)
         }
     }
     fun readStartingDirectory(id: String, sessions: SessionManager, completed: (Result<String>) -> Unit) {
@@ -433,8 +453,9 @@ class EnvironmentManager(private val context: Context, private val scope: Corout
             val preferredShell = preferences.shell.takeIf { environment.inheritShell }
             val preferredDirectory = preferences.directory.takeIf { environment.inheritDirectory }
             val workspace = io.github.aqsama.fandroidterminal.runtime.SharedWorkspace(context)
-            val shared = workspace.folderFor(id)
-            val start = if (shared != null && workspace.grant(id).start && directory == null) "/shared" else directory
+            val mount = workspace.mountFor(id)
+            val shared = mount?.folder
+            val start = if (mount?.start == true && directory == null) "/shared" else directory
             val resolved = EnvironmentStartup.resolve(environment, guest, preferredShell, preferredDirectory, if (start == "/shared") null else start).let { if (start == "/shared") it.copy(startDirectory = "/shared") else it }
             if (chroot) return@withContext ExecutionAccess(context).chrootSpec(files.root(id), resolved, shared)
             LinuxLaunch.specification(File(context.applicationInfo.nativeLibraryDir), files.root(id),

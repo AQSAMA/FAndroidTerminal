@@ -35,7 +35,7 @@ import io.github.aqsama.fandroidterminal.runtime.linux.PackageMetadata
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun PackageScreen(service: TerminalService, initialTarget: String? = null, initialQuery: String = "", environmentsPage: () -> Unit, manageSessions: (String) -> Unit, vm: () -> Unit = {}) {
+internal fun PackageScreen(service: TerminalService, initialTarget: String? = null, initialQuery: String = "", environmentsPage: () -> Unit, manageSessions: (String) -> Unit, vm: () -> Unit = {}, supported: Boolean = service.environments.supported) {
     val sessions by service.sessions.sessions.collectAsStateWithLifecycle()
     val environments by service.environments.environments.collectAsStateWithLifecycle()
     val snapshots by service.environments.packages.collectAsStateWithLifecycle()
@@ -68,7 +68,7 @@ internal fun PackageScreen(service: TerminalService, initialTarget: String? = nu
     val targets = ready.filter { target == null || it.id == target }
     val targetsById = targets.associateBy { it.id }
     val blocked = sessions.mapNotNull { it.environmentId }.toSet()
-    val targetLabels: List<Pair<String?, String>> = listOf(null to stringResource(R.string.all_environments)) + ready.map { it.id to it.name }
+    val targetLabels: List<Pair<String?, String>> = listOf(null to stringResource(R.string.routes_all_integrated)) + ready.map { it.id to it.name }
     fun chooseTarget(id: String?) {
         if (id == target) return
         // A selection from the previous scope must never appear in a new install plan.
@@ -122,12 +122,12 @@ internal fun PackageScreen(service: TerminalService, initialTarget: String? = nu
                 if (ready.isNotEmpty()) item(key = "package_controls") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SettingsGroup {
-                            ChoiceRow(stringResource(R.string.package_guest_scope), R.drawable.ic_environments, targetLabels,
+                            ChoiceRow(stringResource(R.string.routes_integrated_linux), R.drawable.ic_environments, targetLabels,
                                 target) { chooseTarget(it) }
                         }
                         if (target != null && targets.isEmpty()) {
                             Text(stringResource(R.string.package_target_unavailable), color = MaterialTheme.colorScheme.error)
-                            TextButton(onClick = { chooseTarget(null) }) { Text(stringResource(R.string.all_environments)) }
+                            TextButton(onClick = { chooseTarget(null) }) { Text(stringResource(R.string.routes_all_integrated)) }
                         }
                         if (targets.isNotEmpty()) {
                             OutlinedTextField(query, { query = it; sort = "Relevance"; limit = 100 }, modifier = Modifier.fillMaxWidth(), singleLine = true,
@@ -170,31 +170,40 @@ internal fun PackageScreen(service: TerminalService, initialTarget: String? = nu
                 }
                 error?.let { item(key = "package_error") { Text(operationLabel(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) } }
                 if (ready.isEmpty()) item {
-                    val supported = service.environments.supported
-                    val canInstall = supported && environments.size < 20
-                    val title = if (environments.isEmpty() && supported) R.string.routes_package_empty else R.string.routes_package_empty_pending
-                    val hint = when {
-                        !supported -> R.string.routes_package_unsupported_hint
-                        environments.isNotEmpty() -> R.string.routes_package_pending_hint
-                        else -> R.string.routes_package_empty_hint
+                    if (!supported) {
+                        FeatureEmptyState(R.drawable.ic_alpine, stringResource(R.string.routes_arm64_required),
+                            stringResource(R.string.routes_package_unsupported_hint))
+                        Button(vm, Modifier.fillMaxWidth()) {
+                            Icon(painterResource(R.drawable.ic_alpine), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.routes_open_alpine_vm))
+                        }
+                        Text(stringResource(R.string.routes_vm_package_choice),
+                            Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)
+                        TextButton(environmentsPage, Modifier.fillMaxWidth()) { Text(stringResource(R.string.manage_environments)) }
+                    } else {
+                        val canInstall = environments.size < 20
+                        FeatureEmptyState(R.drawable.ic_list,
+                            stringResource(if (environments.isEmpty()) R.string.routes_package_empty else R.string.routes_package_empty_pending),
+                            stringResource(if (environments.isEmpty()) R.string.routes_package_empty_hint else R.string.routes_package_pending_hint))
+                        if (canInstall) Button({ installing = true }, Modifier.fillMaxWidth(), enabled = !busy) {
+                            Icon(painterResource(R.drawable.ic_add), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.install_linux))
+                        }
+                        if (!canInstall || environments.isNotEmpty()) TextButton(environmentsPage, Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.manage_environments))
+                        }
+                        if (busy) Text(stringResource(R.string.operations_busy_hint), Modifier.padding(vertical = 8.dp),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(16.dp))
+                        SettingsGroup { NavigationRow(R.drawable.ic_alpine, stringResource(R.string.routes_optional_vm),
+                            stringResource(R.string.routes_vm_intro), vm) }
                     }
-                    FeatureEmptyState(R.drawable.ic_list, stringResource(title), stringResource(hint))
-                    if (canInstall) Button({ installing = true }, Modifier.fillMaxWidth(), enabled = !busy) {
-                        Icon(painterResource(R.drawable.ic_add), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.install_linux))
-                    }
-                    if (!canInstall || environments.isNotEmpty()) TextButton(environmentsPage, Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.manage_environments))
-                    }
-                    if (busy) Text(stringResource(R.string.operations_busy_hint), Modifier.padding(vertical = 8.dp),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(16.dp))
-                    SettingsGroup { NavigationRow(R.drawable.ic_alpine, stringResource(R.string.routes_optional_vm),
-                        stringResource(R.string.routes_vm_intro), vm) }
                 }
                 targets.forEach { environment ->
                     val canManage = !busy && environment.id !in blocked
                     val snapshot = snapshots[environment.id]
+                    val ownedSessions = sessions.filter { it.environmentId == environment.id }
+                    val sessionCount = ownedSessions.size
                     val matching = catalogs[environment.id].orEmpty()
                     item(key = environment.id) {
                         Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -203,7 +212,12 @@ internal fun PackageScreen(service: TerminalService, initialTarget: String? = nu
                                     ContextBadge(environment.distribution)
                                     Column(Modifier.weight(1f)) {
                                         Text(environment.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        Text(if (snapshot == null) stringResource(R.string.package_cache_needed) else stringResource(R.string.package_catalog_count, matching.size), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        val status = when {
+                                            sessionCount > 0 -> stringResource(if (snapshot == null) R.string.routes_catalog_locked else R.string.routes_browse_only)
+                                            snapshot == null -> stringResource(R.string.package_cache_needed)
+                                            else -> stringResource(R.string.package_catalog_count, matching.size)
+                                        }
+                                        Text(status, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     FilledTonalIconButton(enabled = canManage, onClick = { action(environment.id, if (snapshot == null) "Read" else "Refresh") }) {
                                         Icon(painterResource(if (snapshot == null) R.drawable.ic_download else R.drawable.ic_refresh), stringResource(if (snapshot == null) R.string.package_load else R.string.package_refresh))
@@ -222,9 +236,8 @@ internal fun PackageScreen(service: TerminalService, initialTarget: String? = nu
                                         }
                                     }
                                 }
-                                val sessionCount = sessions.count { it.environmentId == environment.id }
                                 if (sessionCount > 0) {
-                                    Text(stringResource(R.string.routes_packages_lock), style = MaterialTheme.typography.bodySmall,
+                                    Text(blockedSessionsLabel(sessionCount, ownedSessions.count { it.archived }), style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     TextButton({ manageSessions(environment.id) }) {
                                         Icon(painterResource(R.drawable.ic_terminal), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
@@ -395,11 +408,11 @@ internal fun PackageCard(row: GuestPackage, selected: Boolean, compact: Boolean,
                 Checkbox(selected, select, modifier = Modifier.semantics { contentDescription = row.name })
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(row.name, style = MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (!compact) Text(row.description.ifBlank { row.candidate ?: row.installed ?: "—" }.substringBefore('\n'), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (!compact && !expanded) Text(row.description.ifBlank { row.candidate ?: row.installed ?: "—" }.substringBefore('\n'), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(painterResource(if (row.updateAvailable) R.drawable.ic_refresh else if (row.installed != null) R.drawable.ic_check else R.drawable.ic_download), null, Modifier.size(14.dp), tint = tint)
                         Text(stringResource(status), color = tint, style = MaterialTheme.typography.labelSmall)
-                        if (!compact) Text(row.architecture, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (!compact && !expanded) Text(row.architecture, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 Icon(painterResource(if (expanded) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down), null, Modifier.padding(start = 6.dp).size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -410,7 +423,8 @@ internal fun PackageCard(row: GuestPackage, selected: Boolean, compact: Boolean,
                     loadDetails?.let { load -> TextButton(enabled = canLoad, onClick = load) { Icon(painterResource(R.drawable.ic_download), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.package_load_details)) } }
                     SelectionContainer { Text(row.description.ifBlank { stringResource(R.string.package_description_missing) }, style = MaterialTheme.typography.bodyMedium) }
                     Text(stringResource(R.string.package_versions, row.installed ?: "—", row.candidate ?: "—"), style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr))
-                    Text("${row.architecture} · ${row.repository}", style = MaterialTheme.typography.bodySmall)
+                    Text(ltr(listOf(row.architecture, row.repository).filter(String::isNotBlank).joinToString(" · ")),
+                        style = MaterialTheme.typography.bodySmall)
                     Text(stringResource(R.string.package_install_size) + ": " + (row.installedBytes?.let { android.text.format.Formatter.formatShortFileSize(LocalContext.current, it) } ?: stringResource(R.string.package_size_unknown)), style = MaterialTheme.typography.labelMedium)
                     row.candidateInstalledBytes?.let { Text(stringResource(R.string.package_candidate_size) + ": " + android.text.format.Formatter.formatShortFileSize(LocalContext.current, it), style = MaterialTheme.typography.labelMedium) }
                     row.downloadBytes?.let { Text(stringResource(R.string.package_download_size) + ": " + android.text.format.Formatter.formatShortFileSize(LocalContext.current, it), style = MaterialTheme.typography.labelMedium) }

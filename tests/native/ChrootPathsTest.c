@@ -13,6 +13,34 @@ int main(void) {
     assert(!cleanupLease(b)); // last exit owns cleanup
     assert(takeLease(recovery, 0)); // no new launch during ownership repair
     close(a); close(b); assert(!takeLease(recovery, 1)); close(recovery); assert(!unlink(leasepath));
+    owner = getuid();
+    char root[4096], marker[4096], lock[4096];
+    snprintf(root, sizeof(root), "%s/rootfs", temp);
+    snprintf(marker, sizeof(marker), "%s/root-access.pending", temp);
+    snprintf(lock, sizeof(lock), "%s/root-access.lock", temp);
+    struct Recovery state;
+    assert(!mkdir(root, 0700));
+    assert(reserve(&state, root, 1) == 0); // clean: no ownership walk needed
+    assert(!symlink("/tmp", marker));
+    assert(reserve(&state, root, 1) == -1 && state.lock == -1);
+    assert(!unlink(marker));
+    assert(!mkfifo(marker, 0600));
+    assert(reserve(&state, root, 0) == -1); // metadata must never block on a pipe
+    assert(!unlink(marker));
+    assert(!link(lock, marker));
+    assert(reserve(&state, root, 0) == -1); // aliased metadata is not owned here
+    assert(!unlink(marker));
+    assert(reserve(&state, root, 0) == 1);
+    struct Recovery second;
+    assert(reserve(&second, root, 1) == -1);
+    assert(!cleanupLease(state.lock));
+    assert(!recoverOwnership(&state, root));
+    assert(access(marker, F_OK) && errno == ENOENT);
+    assert(!unlink(lock));
+    assert(!rmdir(root));
+    assert(!symlink("/tmp", root));
+    assert(reserve(&state, root, 0) == -1);
+    assert(!unlink(root));
     char path[4096]; target(temp, "dev", path);
     struct stat st; assert(!lstat(path, &st) && S_ISDIR(st.st_mode));
     assert(!rmdir(path)); assert(!symlink("/tmp", path));

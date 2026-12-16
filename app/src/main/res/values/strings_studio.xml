@@ -40,4 +40,24 @@
     <string name="studio_simulated">PRoot · simulated root</string>
     <string name="studio_focus">Focus terminal, hide tabs</string>
     <string name="studio_show_tabs">Restore session tabs</string>
+    <string name="studio_simulated_short">Simulated root</string>
+    <string name="studio_restricted_files">%1$s · Review sessions to unlock</string>
+    <string name="studio_restricted_packages">%1$s · Browse only while in use</string>
+    <string name="studio_saved_hint">Use these in a running session from Jump to → Saved commands. You can edit before sending.</string>
+    <string name="studio_open_commands">Review text in the current terminal</string>
+    <string name="studio_open_launchers">Start a Linux tool in its own session</string>
+    <string name="studio_settings_omitted">Backup saved. Some invalid settings could not be included. Your current settings were not changed.</string>
+    <string name="studio_all_schemes">All color schemes</string>
+    <string name="studio_fewer_schemes">Show fewer</string>
+    <string name="studio_open_shell">Open shell</string>
+    <string name="studio_run_tool">Run %1$s</string>
+    <string name="studio_close_selected">Close sessions in %1$s?</string>
+    <string name="studio_close_consequence">Stop these sessions and their running jobs? Terminal history will be lost. Environment files stay on disk.\n\n%1$s</string>
+    <string name="studio_keep_help">Keep a shortcut to %1$s in your terminal. You decide when to return. No changes run automatically.</string>
+    <string name="studio_keep_running">Keep working and return later</string>
+    <string name="studio_blocking_count">%1$s · Sessions to close: %2$d</string>
+    <string name="studio_pending_work">%1$s · Operation in progress</string>
+    <string name="studio_ready">%1$s · Ready to continue</string>
+    <string name="studio_return">Return to %1$s</string>
+    <string name="studio_clear_return">Dismiss return shortcut</string>
 </resources>

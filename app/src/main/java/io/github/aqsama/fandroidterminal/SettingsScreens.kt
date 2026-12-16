@@ -110,10 +110,28 @@ internal fun AppearanceSettings(preferences: Preferences) {
         TerminalPreview(scheme, preferences.terminalFont, kotlin.math.round(size).toInt(), Modifier.fillMaxWidth().heightIn(min = 156.dp))
         SettingsGroup(stringResource(R.string.terminal_color_scheme)) {
             Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                val schemes = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (TerminalSchemes.all.indexOf(scheme) - 1).coerceAtLeast(0))
-                LaunchedEffect(scheme.id) { schemes.animateScrollToItem((TerminalSchemes.all.indexOf(scheme) - 1).coerceAtLeast(0)) }
-                LazyRow(state = schemes, contentPadding = PaddingValues(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(TerminalSchemes.all, key = { it.id }) { option -> SchemeCard(option, option.id == scheme.id, TerminalFonts.get(preferences.terminalFont).composeFamily()) { preferences.setTerminalScheme(option.id) } }
+                var all by rememberSaveable { mutableStateOf(false) }
+                val catalog = TerminalSchemes.all
+                val currentPage = (catalog.indexOf(scheme) - 1).coerceIn(0, (catalog.size - 3).coerceAtLeast(0))
+                val cards = if (all) catalog else catalog.drop(currentPage).take(3)
+                Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+                    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                        val columns = if (maxWidth < 308.dp) 2 else if (maxWidth >= 524.dp && all) 4 else 3
+                        val width = (maxWidth - 8.dp * (columns - 1)) / columns
+                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            cards.forEach { option ->
+                                SchemeCard(option, option.id == scheme.id,
+                                    TerminalFonts.get(preferences.terminalFont).composeFamily(), width) {
+                                    preferences.setTerminalScheme(option.id)
+                                }
+                            }
+                        }
+                    }
+                    TextButton({ all = !all }, Modifier.fillMaxWidth()) {
+                        Text(stringResource(if (all) R.string.studio_fewer_schemes else R.string.studio_all_schemes))
+                        Icon(painterResource(if (all) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down), null)
+                    }
                 }
             }
         }
@@ -183,9 +201,9 @@ internal fun io.github.aqsama.fandroidterminal.terminal.TerminalFont.composeFami
 }
 
 @Composable
-private fun SchemeCard(scheme: TerminalScheme, selected: Boolean, font: FontFamily, select: () -> Unit) {
+private fun SchemeCard(scheme: TerminalScheme, selected: Boolean, font: FontFamily, width: androidx.compose.ui.unit.Dp, select: () -> Unit) {
     val border = if (selected) BorderStroke(3.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    Column(Modifier.width(112.dp).semantics { contentDescription = scheme.name; this.selected = selected }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.width(width).semantics { contentDescription = scheme.name; this.selected = selected }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Surface(onClick = select, shape = RoundedCornerShape(16.dp), color = Color(scheme.background), border = border, modifier = Modifier.fillMaxWidth().height(76.dp)) {
             Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("$ ls", color = Color(scheme.foreground), fontFamily = font, fontSize = 12.sp, maxLines = 1)
@@ -250,7 +268,8 @@ internal fun KeyboardSettings(preferences: Preferences) {
 
 /** Startup, input safety, bell and saved commands. */
 @Composable
-internal fun TerminalBehaviorSettings(preferences: Preferences, environments: List<LinuxEnvironment>) {
+internal fun TerminalBehaviorSettings(preferences: Preferences, environments: List<LinuxEnvironment>,
+    androidHome: String = LocalContext.current.filesDir.absolutePath) {
     val context = LocalContext.current
     SettingsColumn {
         SettingsGroup(stringResource(R.string.startup_title)) {
@@ -269,8 +288,8 @@ internal fun TerminalBehaviorSettings(preferences: Preferences, environments: Li
             ListItem(colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 leadingContent = { RowIcon(R.drawable.ic_android) },
                 headlineContent = { Text(stringResource(R.string.android_shell)) },
-                supportingContent = { Text(ltr(context.filesDir.absolutePath), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr), maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                trailingContent = { IconButton({ context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("HOME", context.filesDir.absolutePath)) }) { Icon(painterResource(R.drawable.ic_copy), stringResource(R.string.copy_label)) } })
+                supportingContent = { Text(ltr(androidHome), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                trailingContent = { IconButton({ context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("HOME", androidHome)) }) { Icon(painterResource(R.drawable.ic_copy), stringResource(R.string.copy_label)) } })
             ListItem(colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 leadingContent = { RowIcon(R.drawable.ic_debian) },
                 headlineContent = { Text(stringResource(R.string.linux_home_title)) },
@@ -297,6 +316,8 @@ private fun SavedCommandsEditor(preferences: Preferences) {
             dismissButton = { TextButton(onClick = { removing = null }) { Text(stringResource(R.string.cancel_label)) } })
     }
     SettingsGroup(stringResource(R.string.settings_saved_commands)) {
+        Text(stringResource(R.string.studio_saved_hint), Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         commands.forEachIndexed { index, command ->
             ListItem(colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow), modifier = Modifier.clickable { editing = index; draft = command },
                 leadingContent = { Icon(painterResource(R.drawable.ic_prompt), null, tint = MaterialTheme.colorScheme.primary) },
@@ -324,7 +345,7 @@ internal fun AboutSettings(licenses: () -> Unit) {
     SettingsColumn {
         Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.primaryContainer) {
             Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Icon(painterResource(R.drawable.ic_terminal), null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                Icon(painterResource(R.drawable.ic_launcher), null, Modifier.size(48.dp), tint = Color.Unspecified)
                 Column {
                     Text("FAndroidTerminal", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     Text(ltr("${BuildConfig.VERSION_NAME} · build ${BuildConfig.VERSION_CODE} · ${BuildConfig.BUILD_COMMIT.take(12)}"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)

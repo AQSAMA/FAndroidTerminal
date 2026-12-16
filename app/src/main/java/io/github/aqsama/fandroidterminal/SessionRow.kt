@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -81,7 +82,7 @@ internal fun SessionRow(
     val renameActionLabel = stringResource(R.string.rename_label)
     val archiveActionLabel = stringResource(if (session.archived) R.string.restore_session else R.string.archive_session)
     val closeActionLabel = stringResource(R.string.close_session)
-    var menu by remember { mutableStateOf(false) }
+    var menu by remember(session.id) { mutableStateOf(false) }
     val shape = RoundedCornerShape(8.dp)
 
     val rowContent: @Composable () -> Unit = {
@@ -135,22 +136,27 @@ internal fun SessionRow(
                         )
                         Spacer(Modifier.width(7.dp))
                     }
-                    SessionStatusDot(session.status, archived = session.archived)
+                    SessionStatusMark(session.status, archived = session.archived)
                     Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = session.title,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = when {
-                            isSelected -> MaterialTheme.colorScheme.onSecondaryContainer
-                            session.archived -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f)
-                            session.status is SessionStatus.Exited -> MaterialTheme.colorScheme.onSurfaceVariant
-                            else -> MaterialTheme.colorScheme.onSurface
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = session.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = when {
+                                isSelected -> MaterialTheme.colorScheme.onSecondaryContainer
+                                session.archived -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f)
+                                session.status is SessionStatus.Exited -> MaterialTheme.colorScheme.onSurfaceVariant
+                                else -> MaterialTheme.colorScheme.onSurface
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (directClose != null && session.archived) {
+                            Text(stringResource(R.string.sidebar_archived_header), style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                     if (showEnvironmentTag) {
                         Spacer(Modifier.width(6.dp))
                         Text(
@@ -276,36 +282,22 @@ internal fun SessionRow(
     )
 }
 
-private val ExecutionMode.isNonDefault: Boolean
-    get() = this == ExecutionMode.Root || this == ExecutionMode.Shizuku || this == ExecutionMode.Chroot
+private val ExecutionMode.isNonDefault: Boolean get() = needsProvider
 
 @Composable
-private fun SessionStatusDot(status: SessionStatus, archived: Boolean) {
-    val isDark = MaterialTheme.colorScheme.surface.let { 0.2126f * it.red + 0.7152f * it.green + 0.0722f * it.blue } < 0.5f
-    val runningColor = if (isDark) Color(0xFF5AD28A) else Color(0xFF1A8245)
-    val alpha = if (archived) 0.65f else 1f
-    when (status) {
-        SessionStatus.Running -> Box(
-            Modifier
-                .size(8.dp)
-                .background(runningColor.copy(alpha = alpha), CircleShape)
-        )
-        SessionStatus.Starting -> Box(
-            Modifier
-                .size(8.dp)
-                .background(MaterialTheme.colorScheme.tertiary.copy(alpha = alpha), CircleShape)
-        )
-        is SessionStatus.Exited -> Box(
-            Modifier
-                .size(8.dp)
-                .border(1.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = alpha), CircleShape)
-        )
-        is SessionStatus.Failed -> Box(
-            Modifier
-                .size(8.dp)
-                .background(MaterialTheme.colorScheme.error.copy(alpha = alpha), CircleShape)
-        )
-    }
+internal fun SessionStatusMark(status: SessionStatus, modifier: Modifier = Modifier, archived: Boolean = false) {
+    val scheme = MaterialTheme.colorScheme
+    val alpha = if (archived) .7f else 1f
+    val tone = when (status) {
+        SessionStatus.Running -> if (scheme.surface.luminance() < .5f) Color(0xFF5AD28A) else Color(0xFF167643)
+        SessionStatus.Starting -> scheme.tertiary
+        is SessionStatus.Exited -> scheme.outline
+        is SessionStatus.Failed -> scheme.error
+    }.copy(alpha = alpha)
+    val label = statusLabel(status)
+    val base = modifier.size(8.dp).semantics { contentDescription = label }
+    Box(if (status is SessionStatus.Exited) base.border(1.5.dp, tone, CircleShape)
+        else base.background(tone, CircleShape))
 }
 
 @Composable

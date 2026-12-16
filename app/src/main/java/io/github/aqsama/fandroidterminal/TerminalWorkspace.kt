@@ -6,15 +6,12 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.draw.drawBehind
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -31,6 +28,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalDensity
@@ -106,57 +106,76 @@ internal fun TerminalWorkspace(
 internal fun WorkspaceChrome(
     current: WorkspaceTab?, tabs: List<WorkspaceTab>, wide: Boolean, canOpen: Boolean,
     readyEnvironments: List<LinuxEnvironment>, showLinuxHint: Boolean, progress: String?,
-    actions: WorkspaceActions, content: @Composable () -> Unit,
+    actions: WorkspaceActions, typing: Boolean = WindowInsets.isImeVisible,
+    content: @Composable () -> Unit,
 ) {
     var focusMode by rememberSaveable { mutableStateOf(false) }
-    val typing = WindowInsets.isImeVisible
-    val focused = focusMode && current != null
-    Column(Modifier.fillMaxSize()) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val compact = maxWidth < 376.dp || LocalDensity.current.fontScale > 1.2f
-            val short = maxHeight < 456.dp || typing || focused
-            val showTabs = tabs.size > 1 && !wide && !short
-            Column {
-                WorkspaceTopBar(current, wide, canOpen, readyEnvironments, actions, showTabs,
-                    compact, short, focused) { focusMode = !focusMode }
-                if (showTabs) SessionTabs(tabs, current?.entry?.id, actions)
+    // Track switches even while the strip is hidden by the keyboard or Focus mode.
+    val selectedId = current?.entry?.id
+    val tabIds = tabs.map { it.entry.id }
+    var recent by remember { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(tabIds, selectedId) {
+        recent = listOfNotNull(selectedId) + recent.filter { it != selectedId && it in tabIds }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val compact = maxWidth < 376.dp || LocalDensity.current.fontScale > 1.2f
+        val short = maxHeight < 456.dp || typing
+        val stripFits = tabs.size > 1 && !wide && !short && maxWidth >= 220.dp
+        val focused = stripFits && focusMode && current != null
+        val showTabs = stripFits && !focused
+        val showSearch = maxWidth >= 280.dp && !(compact && focused)
+        Column(Modifier.fillMaxSize()) {
+            WorkspaceTopBar(current, wide, canOpen, readyEnvironments, actions, showTabs,
+                compact, short || focused, focused, showSearch) {
+                focusMode = !focusMode
             }
-        }
-        AnimatedVisibility(showLinuxHint && current != null && !typing && !focused) { LinuxHint(actions) }
-        if (progress != null) Surface(color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
-            Row(Modifier.fillMaxWidth().clickable { actions.navigate(Screen.Environments) }.padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                Text(progress, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
-                Icon(painterResource(R.drawable.ic_chevron), stringResource(R.string.view_operation), Modifier.size(18.dp))
+            if (showTabs) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { SessionTabs(tabs, selectedId, recent, actions) }
+                    IconButton(onClick = { focusMode = true }, Modifier.size(48.dp)) {
+                        Icon(painterResource(R.drawable.ic_chevron_up), stringResource(R.string.studio_focus))
+                    }
+                }
             }
+            AnimatedVisibility(showLinuxHint && current != null && !typing && !focused) { LinuxHint(actions) }
+            if (progress != null) Surface(color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
+                Row(Modifier.fillMaxWidth().clickable { actions.navigate(Screen.Environments) }.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Text(progress, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+                    Icon(painterResource(R.drawable.ic_chevron), stringResource(R.string.view_operation), Modifier.size(18.dp))
+                }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) { content() }
         }
-        Box(Modifier.weight(1f).fillMaxWidth()) { content() }
     }
 }
 
 @Composable
 private fun WorkspaceTopBar(current: WorkspaceTab?, wide: Boolean, canOpen: Boolean, ready: List<LinuxEnvironment>, actions: WorkspaceActions,
-    showTabs: Boolean, compact: Boolean, short: Boolean, focused: Boolean, toggleFocus: () -> Unit) {
+    showTabs: Boolean, compact: Boolean, short: Boolean, focused: Boolean, showSearch: Boolean, toggleFocus: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = if (short) 48.dp else 60.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (!wide) IconButton(onClick = actions.openDrawer) { Icon(painterResource(R.drawable.ic_menu), stringResource(R.string.open_sidebar)) }
         val quickSwitch = stringResource(R.string.jump_title)
         Row(Modifier.weight(1f).clip(MaterialTheme.shapes.medium)
-            .clickable(onClickLabel = quickSwitch, onClick = actions.switchboard).heightIn(min = 48.dp)
+            .clickable(onClickLabel = quickSwitch, role = Role.Button, onClick = actions.switchboard).heightIn(min = 48.dp)
             .padding(horizontal = if (compact) 2.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (!compact) ContextBadge(current?.distribution, small = true)
             Column(Modifier.weight(1f).padding(start = if (compact) 2.dp else 10.dp)) {
                 if (current != null) {
                     val mode = current.entry.mode
-                    val authority = if (mode == ExecutionMode.PRoot && !compact && showTabs)
-                        stringResource(R.string.studio_simulated) else mode.authority
+                    val authority = when {
+                        mode != ExecutionMode.PRoot -> mode.authority
+                        compact || !showTabs -> stringResource(R.string.studio_simulated_short)
+                        else -> stringResource(R.string.studio_simulated)
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (showTabs) current.environmentName else current.entry.title, style = MaterialTheme.typography.titleMedium,
+                        Text(current.environmentName, style = MaterialTheme.typography.titleMedium,
                             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         Spacer(Modifier.width(7.dp))
                         SessionStatusMark(current.entry.status)
                     }
-                    Text(ltr(if (showTabs) authority else authority + " · " + current.environmentName),
+                    Text(ltr(if (showTabs) authority else authority + " · " + current.entry.title),
                         style = MaterialTheme.typography.labelMedium,
                         color = if (!mode.needsProvider) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.tertiary,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -164,13 +183,13 @@ private fun WorkspaceTopBar(current: WorkspaceTab?, wide: Boolean, canOpen: Bool
             }
         }
         val environmentId = current?.entry?.environmentId
-        if (showTabs || focused) {
-            IconButton(onClick = toggleFocus) {
-                Icon(painterResource(if (focused) R.drawable.ic_reveal_tabs else R.drawable.ic_focus),
-                    stringResource(if (focused) R.string.studio_show_tabs else R.string.studio_focus))
+        if (focused) {
+            IconButton(onClick = toggleFocus, Modifier.size(48.dp)) {
+                Icon(painterResource(R.drawable.ic_reveal_tabs), stringResource(R.string.studio_show_tabs))
             }
-        } else if (!compact) {
-            IconButton(onClick = actions.switchboard) { Icon(painterResource(R.drawable.ic_search), quickSwitch) }
+        }
+        if (showSearch) IconButton(onClick = actions.switchboard, Modifier.size(48.dp)) {
+            Icon(painterResource(R.drawable.ic_search), quickSwitch)
         }
         var chooser by remember { mutableStateOf(false) }
         NewSessionButton(environmentId, canOpen, actions) { chooser = true }
@@ -179,6 +198,10 @@ private fun WorkspaceTopBar(current: WorkspaceTab?, wide: Boolean, canOpen: Bool
             var menu by remember { mutableStateOf(false) }
             IconButton(onClick = { menu = true }, Modifier.size(48.dp)) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.session_actions)) }
             DropdownMenu(menu, { menu = false }) {
+                if (showTabs) ActionMenuItem(stringResource(R.string.studio_focus), R.drawable.ic_focus) {
+                    menu = false
+                    toggleFocus()
+                }
                 ActionMenuItem(quickSwitch, R.drawable.ic_search) { menu = false; actions.switchboard() }
                 ActionMenuItem(stringResource(R.string.execution_choose), R.drawable.ic_add, enabled = canOpen) { menu = false; chooser = true }
                 if (current != null) {
@@ -258,45 +281,109 @@ private fun SessionChooser(ready: List<LinuxEnvironment>, actions: WorkspaceActi
     }
 }
 
-/** All open sessions, across Android and every environment. The active tab can be closed directly. */
+/** Fit the active tab first, then recently selected ones, without changing traversal order. */
+internal fun fitTabStrip(
+    minimum: IntArray, ideal: IntArray, priority: List<Int>, width: Int, overflow: Int, gap: Int,
+): IntArray {
+    if (minimum.isEmpty()) return IntArray(0)
+    val gaps = (minimum.size - 1) * gap
+    if (ideal.sum() + gaps <= width) return ideal
+    // Squeezing a pair is useful, but a row of severely truncated labels is not.
+    // An overflow width saved in labels is the break-even point for showing +N.
+    val allVisible = minimum.sum() + gaps <= width &&
+        (minimum.size <= 2 || ideal.sum() + gaps - width <= overflow)
+    val budget = if (allVisible) width + gap else (width - overflow).coerceAtLeast(0)
+    val widths = IntArray(minimum.size)
+    var remaining = budget
+    var visible = 0
+    priority.forEachIndexed { rank, index ->
+        if (!allVisible && visible == minimum.lastIndex) return@forEachIndexed
+        val required = minimum[index]
+        if (required + gap <= remaining || rank == 0 && remaining > gap) {
+            widths[index] = minOf(required, remaining - gap)
+            remaining -= widths[index] + gap
+            visible++
+        }
+    }
+    for (index in priority) {
+        if (widths[index] == 0) continue
+        val extra = minOf(remaining, ideal[index] - widths[index])
+        widths[index] += extra
+        remaining -= extra
+    }
+    return widths
+}
+
 @Composable
-private fun SessionTabs(tabs: List<WorkspaceTab>, selectedId: String?, actions: WorkspaceActions) {
-    val accent = MaterialTheme.colorScheme.primary
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        tabs.forEach { tab ->
-            key(tab.entry.id) {
-                val active = tab.entry.id == selectedId
-                val requester = remember { BringIntoViewRequester() }
-                LaunchedEffect(active) { if (active) requester.bringIntoView() }
-                var menu by remember { mutableStateOf(false) }
-                val label = stringResource(R.string.session_tab_a11y, tab.entry.title, tab.environmentName)
-                Box(Modifier.bringIntoViewRequester(requester)) {
-                    val color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                    val tabShape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
-                    Row(Modifier.heightIn(min = 48.dp).widthIn(max = 200.dp).clip(tabShape)
-                        .background(if (active) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)
-                        .drawBehind {
-                            if (active) drawRect(accent, topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - 2.dp.toPx()),
-                                size = androidx.compose.ui.geometry.Size(size.width, 2.dp.toPx()))
-                        }
-                        .combinedClickable(role = Role.Tab, onClick = { actions.select(tab.entry.id) },
-                            onLongClickLabel = stringResource(R.string.session_options), onLongClick = { menu = true })
-                        .semantics { contentDescription = label; this.selected = active }
-                        .padding(start = 10.dp, end = if (active) 0.dp else 10.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(painterResource(contextIcon(tab.distribution)), null, Modifier.size(16.dp), tint = contextColor(tab.distribution))
-                        Text(tab.entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = color,
-                            style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f, fill = false))
-                        modeBadge(tab.entry.mode)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary) }
-                        if (tab.entry.status != SessionStatus.Running) SessionStatusMark(tab.entry.status)
-                        if (active) IconButton({ actions.sessionCommand(tab.entry.id, "Close") }, Modifier.size(48.dp)) {
-                            Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close_named_session, tab.entry.title, tab.environmentName), Modifier.size(17.dp))
-                        }
-                    }
-                    SessionActionMenu(menu, { menu = false }, tab.entry.archived) { command -> menu = false; actions.sessionCommand(tab.entry.id, command) }
+private fun SessionTabs(tabs: List<WorkspaceTab>, selectedId: String?, recent: List<String>, actions: WorkspaceActions) {
+    val style = MaterialTheme.typography.labelLarge
+    val measure = rememberTextMeasurer(cacheSize = SESSION_LIMIT * 2)
+    val density = LocalDensity.current
+    val activeIndex = tabs.indexOfFirst { it.entry.id == selectedId }
+    val priority = (listOf(activeIndex) + recent.map { id -> tabs.indexOfFirst { it.entry.id == id } } +
+        tabs.indices.reversed()).filter { it >= 0 }.distinct()
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+        val widths = with(density) {
+            val minimum = IntArray(tabs.size) { if (it == activeIndex) 118.dp.roundToPx() else 72.dp.roundToPx() }
+            val ideal = IntArray(tabs.size) { i ->
+                val controls = if (i == activeIndex) 82.dp else 38.dp
+                val status = if (tabs[i].entry.status == SessionStatus.Running) 0.dp else 13.dp
+                val title = measure.measure(tabs[i].entry.title, style = style, maxLines = 1).size.width
+                (title + (controls + status).roundToPx()).coerceIn(minimum[i], 200.dp.roundToPx())
+            }
+            fitTabStrip(minimum, ideal, priority, maxWidth.roundToPx(), 52.dp.roundToPx(), 4.dp.roundToPx())
+        }
+        val hidden = widths.count { it == 0 }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            tabs.forEachIndexed { index, tab ->
+                if (widths[index] > 0) key(tab.entry.id) {
+                    SessionTab(tab, active = index == activeIndex, with(density) { widths[index].toDp() }, actions)
                 }
             }
+            if (hidden > 0) {
+                val description = pluralStringResource(R.plurals.session_tabs_hidden, hidden, hidden)
+                TextButton(onClick = actions.switchboard,
+                    modifier = Modifier.size(width = 52.dp, height = 48.dp).semantics { contentDescription = description },
+                    contentPadding = PaddingValues(0.dp)) {
+                    Text(ltr(stringResource(R.string.session_tabs_count, hidden)), maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SessionTab(tab: WorkspaceTab, active: Boolean, width: Dp, actions: WorkspaceActions) {
+    var menu by remember { mutableStateOf(false) }
+    val accent = MaterialTheme.colorScheme.primary
+    val label = stringResource(R.string.session_tab_a11y, tab.entry.title, tab.environmentName)
+    val tabShape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
+    Box {
+        Row(Modifier.width(width).heightIn(min = 48.dp).clip(tabShape)
+            .background(if (active) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)
+            .drawBehind {
+                if (active) drawRect(accent, topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - 2.dp.toPx()),
+                    size = androidx.compose.ui.geometry.Size(size.width, 2.dp.toPx()))
+            }
+            .combinedClickable(role = Role.Tab, onClick = { actions.select(tab.entry.id) },
+                onLongClickLabel = stringResource(R.string.session_options), onLongClick = { menu = true })
+            .semantics { contentDescription = label; selected = active }
+            .padding(start = 8.dp, end = if (active) 0.dp else 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Icon(painterResource(contextIcon(tab.distribution)), null, Modifier.size(16.dp), tint = contextColor(tab.distribution))
+            Text(tab.entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            if (tab.entry.status != SessionStatus.Running) SessionStatusMark(tab.entry.status)
+            if (active) IconButton({ actions.sessionCommand(tab.entry.id, "Close") }, Modifier.size(48.dp)) {
+                Icon(painterResource(R.drawable.ic_close),
+                    stringResource(R.string.close_named_session, tab.entry.title, tab.environmentName), Modifier.size(17.dp))
+            }
+        }
+        SessionActionMenu(menu, { menu = false }, tab.entry.archived) { command ->
+            menu = false
+            actions.sessionCommand(tab.entry.id, command)
         }
     }
 }
@@ -406,7 +493,7 @@ private fun SessionBody(session: TerminalSession, controller: WorkspaceControlle
         }
         val layout = remember(preferences.keys) { QuickKeyLayout.parse(preferences.keys) }
         TerminalKeyControls(layout, running && inputEnabled, modifiers, selection, DockActions(
-            paste = { focus.requestFocus(); controller.paste(selection) },
+            paste = { if (running && inputEnabled) controller.paste(selection) },
             commands = { controller.overlay = Overlay.Commands },
             compose = { controller.overlay = Overlay.ComposeCommand },
             customize = { controller.navigator.push(Screen.Keyboard) },
@@ -414,6 +501,7 @@ private fun SessionBody(session: TerminalSession, controller: WorkspaceControlle
             toggleKeyboard = if (inputEnabled) ({ showKeyboard = !imeVisible; keyboardRequest++ }) else null,
             imeVisible = imeVisible,
         ), preferences.hapticKeys) { label ->
+            if (!running || !inputEnabled) return@TerminalKeyControls
             when (label) {
                 "/", "-", "|", "~" -> label.forEach { session.emulator.dispatchCharacter(modifiers.mask(), it.code) }
                 else -> quickKeyCode(label)?.let { session.emulator.dispatchKey(modifiers.mask(), it) }

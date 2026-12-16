@@ -76,7 +76,8 @@ internal fun EnvironmentsPage(service: TerminalService, open: (String?, String?)
         service.environments.supported, list, error, blockedId, { error = null }, { install = true }, { prompt = "Restore info" to null },
         { restoreDetails = true }, { open(it, null) }, files, settings, manageSessions,
         { environment, command -> if (command == "Retry") runCatching { service.environments.install(environment.id) }.onFailure { error = it.message } else action(environment, command) },
-        { service.environments.cancel(it) }, resume, vm, device, packages)
+        { service.environments.cancel(it) }, resume, vm, device, packages,
+        archivedCounts = sessions.filter { it.archived }.groupingBy { it.environmentId }.eachCount())
     if (restoreDetails && progress.isNotEmpty()) AlertDialog(onDismissRequest = { restoreDetails = false },
         title = { Text(stringResource(R.string.operation_details)) },
         text = { Text(operationLabel(progress.values.first()), Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) },
@@ -103,7 +104,7 @@ internal fun EnvironmentList(environments: List<LinuxEnvironment>, sessionCounts
     error: String? = null, blockedId: String? = null, dismissError: () -> Unit, install: () -> Unit, restore: () -> Unit,
     restoreDetails: () -> Unit, open: (String?) -> Unit, files: (String) -> Unit, settings: (String) -> Unit,
     manageSessions: (String) -> Unit, action: (LinuxEnvironment, String) -> Unit, cancel: (String) -> Unit, resume: (String) -> Unit = { open(it) },
-    vm: () -> Unit = {}, device: () -> Unit = {}, packages: (String) -> Unit = {}) {
+    vm: () -> Unit = {}, device: () -> Unit = {}, packages: (String) -> Unit = {}, archivedCounts: Map<String?, Int>? = null) {
     val active = environments.firstOrNull { it.id in progress }
     Page(stringResource(R.string.environments_label), showTitle = false) {
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -158,17 +159,28 @@ internal fun EnvironmentList(environments: List<LinuxEnvironment>, sessionCounts
             item(key = "local-runtimes") {
                 SettingsGroup {
                     val canOpenShell = sessionCounts.values.sum() < SESSION_LIMIT
-                    ListItem(colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                        modifier = Modifier.clickable(enabled = canOpenShell) { open(null) },
-                        headlineContent = { Text(stringResource(R.string.android_shell), style = MaterialTheme.typography.titleMedium) },
-                        supportingContent = { Text(stringResource(R.string.routes_android_shell)) },
-                        leadingContent = { ContextBadge(null) },
-                        trailingContent = { Row {
-                            IconButton(onClick = device) { Icon(painterResource(R.drawable.ic_tools), stringResource(R.string.device_tools_title)) }
-                            IconButton(onClick = { open(null) }, enabled = canOpenShell) {
-                                Icon(painterResource(R.drawable.ic_add), stringResource(R.string.new_android_shell))
+                    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                ContextBadge(null)
+                                Column(Modifier.weight(1f)) {
+                                    Text(stringResource(R.string.android_shell), style = MaterialTheme.typography.titleMedium)
+                                    Text(stringResource(R.string.routes_android_shell), style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
-                        } })
+                            Spacer(Modifier.height(6.dp))
+                            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilledTonalButton(onClick = { open(null) }, enabled = canOpenShell) {
+                                    Icon(painterResource(R.drawable.ic_shell), null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(stringResource(R.string.studio_open_shell))
+                                }
+                                TextButton(onClick = device) { Text(stringResource(R.string.device_tools_title)) }
+                            }
+                        }
+                    }
                     NavigationRow(R.drawable.ic_alpine, stringResource(R.string.routes_optional_vm),
                         stringResource(R.string.routes_vm_intro), vm)
                 }
@@ -176,7 +188,7 @@ internal fun EnvironmentList(environments: List<LinuxEnvironment>, sessionCounts
             if (!firstUse) item {
                 Column(Modifier.fillMaxWidth()) {
                     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(stringResource(R.string.linux_environments), Modifier.heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically), style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(R.string.routes_integrated_linux), Modifier.heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically), style = MaterialTheme.typography.titleSmall)
                         FlowRow {
                             TextButton(enabled = supported && progress.isEmpty(), onClick = install) { Icon(painterResource(R.drawable.ic_add), null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.install_linux)) }
                             TextButton(enabled = progress.isEmpty(), onClick = restore) { Icon(painterResource(R.drawable.ic_restore), null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.env_restore)) }
@@ -190,7 +202,8 @@ internal fun EnvironmentList(environments: List<LinuxEnvironment>, sessionCounts
             items(environments.filter { it.id != active?.id }, key = { it.id }) { environment ->
                 EnvironmentCard(environment, sessionCounts[environment.id] ?: 0, null, progress.isNotEmpty(),
                     { resume(environment.id) }, { files(environment.id) }, { settings(environment.id) },
-                    { command -> action(environment, command) }, {}, atSessionLimit = sessionCounts.values.sum() >= SESSION_LIMIT, reviewSessions = { manageSessions(environment.id) }, newSession = { open(environment.id) }, packages = { packages(environment.id) })
+                    { command -> action(environment, command) }, {}, atSessionLimit = sessionCounts.values.sum() >= SESSION_LIMIT, reviewSessions = { manageSessions(environment.id) }, newSession = { open(environment.id) }, packages = { packages(environment.id) },
+                    archivedCount = archivedCounts?.getOrDefault(environment.id, 0))
             }
         }
     }
@@ -199,7 +212,7 @@ internal fun EnvironmentList(environments: List<LinuxEnvironment>, sessionCounts
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun EnvironmentCard(environment: LinuxEnvironment, count: Int, stage: String?, managementBusy: Boolean,
-    open: () -> Unit, files: () -> Unit, settings: () -> Unit, action: (String) -> Unit, cancel: () -> Unit, atSessionLimit: Boolean = false, reviewSessions: () -> Unit = files, newSession: () -> Unit = open, packages: (() -> Unit)? = null) {
+    open: () -> Unit, files: () -> Unit, settings: () -> Unit, action: (String) -> Unit, cancel: () -> Unit, atSessionLimit: Boolean = false, reviewSessions: () -> Unit = files, newSession: () -> Unit = open, packages: (() -> Unit)? = null, archivedCount: Int? = null) {
     var menu by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf(false) }
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -232,8 +245,11 @@ internal fun EnvironmentCard(environment: LinuxEnvironment, count: Int, stage: S
                     FilledTonalIconButton(onClick = newSession, enabled = !atSessionLimit) { Icon(painterResource(R.drawable.ic_add), stringResource(R.string.new_session_in, environment.name)) }
                     FilledTonalIconButton(onClick = settings) { Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.guest_settings_title)) }
                     }
-                    if (count > 0) Text(stringResource(R.string.routes_environment_lock), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
+                    if (count > 0) Column(Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(stringResource(R.string.routes_files_locked), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                        Text(blockedSessionsLabel(count, archivedCount), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         TextButton(onClick = if (count > 0) reviewSessions else files) {
                             Icon(painterResource(if (count > 0) R.drawable.ic_terminal else R.drawable.ic_files), null, Modifier.size(18.dp))
@@ -243,7 +259,7 @@ internal fun EnvironmentCard(environment: LinuxEnvironment, count: Int, stage: S
                         if (packages != null) TextButton(onClick = packages) {
                             Icon(painterResource(R.drawable.ic_list), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(stringResource(if (count > 0) R.string.routes_browse_packages else R.string.packages_title))
+                            Text(stringResource(if (count > 0) R.string.routes_packages_browse_only else R.string.packages_title))
                         }
                     }
                 }
@@ -339,3 +355,11 @@ internal fun InstallEnvironmentDialog(initialName: String, dismiss: () -> Unit, 
 @Composable
 internal fun reviewSessionLabel(count: Int): String =
     androidx.compose.ui.res.pluralStringResource(R.plurals.routes_review_sessions, count, count)
+
+@Composable
+internal fun blockedSessionsLabel(count: Int, archivedCount: Int? = null): String {
+    val blocking = androidx.compose.ui.res.pluralStringResource(R.plurals.routes_blocking_sessions, count, count)
+    if (archivedCount == null || archivedCount <= 0) return blocking
+    val archived = androidx.compose.ui.res.pluralStringResource(R.plurals.routes_archived_sessions, archivedCount, archivedCount)
+    return stringResource(R.string.routes_blocker_with_archived, blocking, archived)
+}

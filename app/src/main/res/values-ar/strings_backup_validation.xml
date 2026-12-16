@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_validation_commands_too_large">تتجاوز الأوامر المحفوظة حد النسخ الاحتياطي. اختصرها أو استبعد إعدادات الإدخال.</string>
+    <string name="backup_validation_launchers_too_large">تتجاوز اختصارات التشغيل المحفوظة حد النسخ الاحتياطي. اختصرها أو استبعد إعدادات بدء التشغيل.</string>
+    <string name="backup_validation_settings_too_large">تتجاوز هذه الإعدادات حد النسخ الاحتياطي. اختر مجموعات أقل وحاول مجددًا.</string>
+</resources>
