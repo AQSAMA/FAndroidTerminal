@@ -28,6 +28,9 @@ internal enum class PackageChange(val review: String, val apply: String) {
             } else {
                 if (simulate) addAll(listOf("apt-get", "--simulate"))
                 else addAll(nonInteractive + listOf("apt-get", "-y"))
+                // APT reads a trailing "-" as a removal even after "--". Apply the
+                // same prohibition to preview, package profiles and actual writes.
+                if (this@PackageChange != Remove) add("--no-remove")
                 add(operation)
                 if (names.isNotEmpty()) {
                     if (this@PackageChange == Upgrade) add("--only-upgrade")

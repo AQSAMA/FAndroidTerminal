@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.aqsama.fandroidterminal.runtime.linux.CliLauncher
 import io.github.aqsama.fandroidterminal.runtime.linux.ReadOnlyGuestFiles
+import io.github.aqsama.fandroidterminal.sessions.SessionStatus
 import io.github.aqsama.fandroidterminal.sessions.TerminalService
 import io.github.aqsama.fandroidterminal.sessions.TerminalSession
 import io.github.aqsama.fandroidterminal.sessions.canBrowseLive
@@ -77,7 +78,7 @@ internal fun ReadOnlyFilesPage(
     owners: Int,
     sessions: List<TerminalSession>,
     initialPath: String,
-    state: GuestFilesState,
+    draft: EditorDraft,
     active: Boolean,
     idle: Boolean,
     manageSessions: () -> Unit,
@@ -89,6 +90,7 @@ internal fun ReadOnlyFilesPage(
 ) {
     // Both layouts share the navigation hint only. Every new pane and owner roster
     // re-reads through the service; neither retaining a path nor expansion lends a lease.
+    val state = draft.files
     val location = state.liveLocation(id, service.sessions.generation, initialPath)
     val path = location.path
     val preview = location.preview
@@ -137,8 +139,40 @@ internal fun ReadOnlyFilesPage(
         if (canReview && state.takeLiveEditorRequest(location, proof)) showingReview = true
     }
     val onEdit = if (canReview) ({ showingReview = true }) else null
+    val draftBlock = when {
+        draft.path == path -> R.string.live_draft_same_file
+        draft.path != null -> R.string.live_draft_other_file
+        !draft.canStartLiveDraft -> R.string.live_draft_pending
+        else -> null
+    }
+    // The draft borrows exactly what was rendered, even if no editor is installed
+    // or the session roster is full. It does not start a second live read.
+    val canDraft = active && !showingReview && draftBlock == null && editorUnavailable != R.string.live_context_editor_stale
+    val source = remember(request, text, draft, canDraft) {
+        if (canDraft && text != null) LiveDraft(draft, location, text) else null
+    }
+    DisposableEffect(source) {
+        source?.present()
+        onDispose { source?.dismiss() }
+    }
+    fun refresh() {
+        source?.dismiss()
+        state.revokeLiveEditor(proof)
+        revision++
+    }
+    fun editDraft() {
+        if (showingReview || source == null) return
+        val current = service.sessions.sessions.value
+        if (current !== sessions || service.sessions.generation != location.generation ||
+            current.any { it.environmentId == id && it.status.value == SessionStatus.Closing }) {
+            refresh()
+            return
+        }
+        source.open()
+    }
     ReadOnlyFilesContent(environmentName, owners, path, request.snapshot, preview, request.loading,
-        ::open, { revision++ }, manageSessions, returnToTerminal, onEditInTerminal = onEdit, editBlockedReason = editorBlock,
+        ::open, ::refresh, manageSessions, returnToTerminal, onEditInTerminal = onEdit, editBlockedReason = editorBlock,
+        onEditDraft = if (source == null) null else ::editDraft, draftBlockedReason = draftBlock,
         onNewShell = if (active && folder != null && idle && !editorLaunchPending && sessions.size < SESSION_LIMIT)
             ({ newShell(path) }) else null)
     if (active && showingReview && text != null) {
@@ -167,6 +201,8 @@ internal fun ReadOnlyFilesContent(
     onNewShell: (() -> Unit)? = null,
     onEditInTerminal: (() -> Unit)? = null,
     editBlockedReason: Int? = null,
+    onEditDraft: (() -> Unit)? = null,
+    draftBlockedReason: Int? = null,
 ) {
     val directory = snapshot as? ReadOnlyGuestFiles.Directory
     val blocks = remember(snapshot) {
@@ -245,24 +281,23 @@ internal fun ReadOnlyFilesContent(
                                         menu = false; returnToTerminal()
                                     }
                                     HorizontalDivider()
-                                    ActionMenuItem(stringResource(R.string.live_context_review_app, reviewSessionLabel(owners)), R.drawable.ic_edit) {
+                                    ActionMenuItem(reviewSessionLabel(owners), R.drawable.ic_shell) {
                                         menu = false; manageSessions()
                                     }
                                 }
                             }
                         }
                     }
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (preview && snapshot is ReadOnlyGuestFiles.Text) {
+                        LivePreviewActions(copyFeedback ?: draftBlockedReason ?: R.string.live_draft_reason,
+                            onEditDraft, onEditInTerminal)
+                    } else Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(painterResource(R.drawable.ic_shield), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(6.dp))
                         Text(stringResource(copyFeedback ?: R.string.live_read_only), Modifier.weight(1f)
                             .semantics { liveRegion = LiveRegionMode.Polite },
                             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (onEditInTerminal != null) {
-                            TextButton(onClick = onEditInTerminal, modifier = Modifier.heightIn(min = 48.dp)) {
-                                Text(stringResource(R.string.live_context_edit_terminal))
-                            }
-                        } else if (onNewShell != null) {
+                        if (onNewShell != null) {
                             TextButton(onClick = onNewShell, modifier = Modifier.heightIn(min = 48.dp)) {
                                 Icon(painterResource(R.drawable.ic_add), null, Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
@@ -349,6 +384,28 @@ internal fun ReadOnlyFilesContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LivePreviewActions(reason: Int, editDraft: (() -> Unit)?, editTerminal: (() -> Unit)?) {
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Icon(painterResource(R.drawable.ic_shield), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+        Text(stringResource(reason), Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (editDraft != null) FilledTonalButton(onClick = editDraft, contentPadding = PaddingValues(horizontal = 12.dp)) {
+            Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(R.string.live_draft_edit))
+        }
+        if (editTerminal != null) TextButton(onClick = editTerminal) {
+            Icon(painterResource(R.drawable.ic_terminal), null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(R.string.live_context_edit_terminal))
+        }
+    }
+}
+
 /** Produce one POSIX shell argument, not a command. Only offer paths from a checked guest snapshot. */
 internal fun quoteLiveGuestPath(path: String): String {
     require(path.startsWith('/') && path.none(Char::isISOControl))
@@ -365,6 +422,11 @@ internal enum class LiveGuestEditor(val executable: String, private val switches
     UsrBusyBox("/usr/bin/busybox", listOf("vi"));
 
     val display: String get() = if (this == BusyBox || this == UsrBusyBox) "$executable vi" else executable
+    val program: String get() = when (this) {
+        Nano -> "Nano"
+        Vim, VimBasic, VimTiny -> "Vim"
+        BusyBox, UsrBusyBox -> "BusyBox vi"
+    }
 
     fun launcher(environmentId: String, name: String, path: String): CliLauncher {
         require(path.startsWith('/') && path.length < 4096 && path.none(Char::isISOControl) &&
@@ -448,7 +510,7 @@ private fun LiveEditorReview(
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
                 else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TerminalEditorReviewContent(environmentName, path, requireNotNull(candidate).display)
+                    TerminalEditorReviewContent(environmentName, path, requireNotNull(candidate))
                     if (checking) LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
             }
@@ -502,21 +564,25 @@ private fun LiveEditorReview(
 }
 
 @Composable
-internal fun TerminalEditorReviewContent(environmentName: String, path: String, editor: String) {
+internal fun TerminalEditorReviewContent(environmentName: String, path: String, editor: LiveGuestEditor) {
     Column(
-        Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
+        Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(stringResource(R.string.live_context_editor_guest, "\u2068$environmentName\u2069"), style = MaterialTheme.typography.titleSmall)
         Text(stringResource(R.string.live_context_editor_mode), style = MaterialTheme.typography.bodyMedium)
         Column {
-            Text(stringResource(R.string.live_context_editor_program), style = MaterialTheme.typography.labelMedium)
-            Text(editor, fontFamily = FontFamily.Monospace, style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr))
+            Text(stringResource(R.string.live_draft_program, "\u2066${editor.program}\u2069"), style = MaterialTheme.typography.labelMedium)
+            Text(editor.display, fontFamily = FontFamily.Monospace, style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr))
         }
         Column {
             Text(stringResource(R.string.full_path), style = MaterialTheme.typography.labelMedium)
             Text(path, fontFamily = FontFamily.Monospace, style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr))
         }
+        Text(stringResource(R.string.live_draft_terminal_warning), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(if (editor == LiveGuestEditor.Nano) R.string.live_draft_nano else R.string.live_draft_vi),
+            style = MaterialTheme.typography.bodyMedium)
     }
 }
 

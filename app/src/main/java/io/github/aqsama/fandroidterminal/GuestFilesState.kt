@@ -57,10 +57,11 @@ internal class GuestFilesState {
     var form by mutableStateOf<FileForm?>(null)
     var details by mutableStateOf<String?>(null)
     var usage by mutableStateOf<Pair<Long, Long>?>(null)
-    var picker: FilePicker? = null
+    var picker by mutableStateOf<FilePicker?>(null)
     var ticket = 0
 
     private var liveLocation by mutableStateOf<LiveFilesLocation?>(null)
+    var draftProof: Any? = null
     private var editorProof by mutableStateOf<Any?>(null)
     var liveEditorRequest by mutableStateOf<Any?>(null)
         private set
@@ -74,14 +75,17 @@ internal class GuestFilesState {
         require(location.path.startsWith('/') && location.path.length < 4096)
         if (liveLocation == location) return
         liveLocation = location
-        clearLiveEditor()
+        draftProof = null
+        revokeLiveReview()
     }
+
+    fun isLivePreview(location: LiveFilesLocation) = location.preview && liveLocation == location
 
     /** [proof] carries no contents. Each fresh service read and visible pane uses a new identity. */
     fun publishLiveEditor(location: LiveFilesLocation, proof: Any, available: Boolean) {
-        if (available && location.preview && liveLocation == location) {
+        if (available && isLivePreview(location)) {
             if (editorProof !== proof) {
-                clearLiveEditor()
+                revokeLiveReview()
                 editorProof = proof
             }
         } else revokeLiveEditor(proof)
@@ -96,14 +100,14 @@ internal class GuestFilesState {
     fun takeLiveEditorRequest(location: LiveFilesLocation, proof: Any): Boolean {
         if (liveEditorRequest !== proof) return false
         liveEditorRequest = null
-        return editorProof === proof && liveLocation == location && location.preview
+        return editorProof === proof && isLivePreview(location)
     }
 
     fun revokeLiveEditor(proof: Any) {
-        if (editorProof === proof) clearLiveEditor()
+        if (editorProof === proof) revokeLiveReview()
     }
 
-    private fun clearLiveEditor() {
+    fun revokeLiveReview() {
         editorProof = null
         liveEditorRequest = null
     }
@@ -126,7 +130,8 @@ internal class GuestFilesState {
         usage = null
         picker = null
         liveLocation = null
-        clearLiveEditor()
+        draftProof = null
+        revokeLiveReview()
         browsingLiveWithDraft = false
         clearFeedback()
     }
@@ -181,15 +186,6 @@ internal class GuestFileWork(
         state.revision++
     }
 
-    private fun startEditor(path: String, canonical: String, text: String) {
-        state.page = 0
-        state.offset = 0
-        state.canonical = canonical
-        draft.text = text
-        draft.baseline = text
-        draft.path = path
-    }
-
     fun closeEditor() {
         if (state.running != null) return
         draft.path = null
@@ -199,6 +195,20 @@ internal class GuestFileWork(
         state.form = null
         state.clearFeedback()
         state.revision++
+    }
+
+    /** Only after explicit confirmation. Don't clear a draft until the admitted
+     * read succeeds; a failed or cancelled reload keeps even the cursor intact. */
+    fun reloadDraft() {
+        val path = draft.path ?: return
+        val expected = state.canonical ?: return
+        val edits = draft.text
+        var contents = ""
+        submit(R.string.ff_opening, completed = {
+            if (draft.path == path && state.canonical == expected && draft.text == edits) {
+                draft.startEditor(path, expected, contents)
+            }
+        }) { guest -> contents = guest.readDraft(path, expected) }
     }
 
     fun save(copy: String? = null) {
@@ -223,7 +233,7 @@ internal class GuestFileWork(
         submit(R.string.ff_opening, completed = {
             if (draft.path == null) {
                 val text = contents
-                if (text == null) navigate(target) else startEditor(target, canonical, text)
+                if (text == null) navigate(target) else draft.startEditor(target, canonical, text)
             }
         }) { guest ->
             guest.requireRow(target, entry)
@@ -269,7 +279,7 @@ internal class GuestFileWork(
                 var canonical = ""
                 submit(command.title, reload = true, success = R.string.ff_done, completed = {
                     state.form = null
-                    if (command == FileCommand.New) startEditor(target, canonical, "")
+                    if (command == FileCommand.New && draft.path == null) draft.startEditor(target, canonical, "")
                 }) { guest ->
                     require(validGuestName(value))
                     when (command) {

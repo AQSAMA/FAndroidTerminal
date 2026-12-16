@@ -87,7 +87,7 @@ internal fun FilesPage(
                     Text(stringResource(R.string.live_return_draft))
                 }
                 ReadOnlyFilesPage(service, id, environmentName, owners, sessions, draft.previewDirectory ?: draft.directory,
-                    state, liveActive, progress.isEmpty(), manageSessions, returnToTerminal, editorLaunchPending, launchEditor,
+                    draft, liveActive, progress.isEmpty(), manageSessions, returnToTerminal, editorLaunchPending, launchEditor,
                     rememberDirectory = { draft.previewDirectory = it }, newShell = { terminal(id, it) })
             }
         } else {
@@ -109,11 +109,12 @@ internal fun FilesPage(
         if (draft.dirty) state.form = FileForm(FileCommand.Discard, requireNotNull(draft.path))
         else files.closeEditor()
     }
-    BackHandler(state.form == null && (editing || path != "/")) {
+    BackHandler(liveActive && state.form == null && (editing || path != "/")) {
         if (editing) closeEditor() else if (busy == null) files.navigate(guestParent(path))
     }
     if (editing) {
         GuestFilesEditor(draft, busy, state.problem?.let { operationLabel(it) }, state.notice, owners,
+            active = liveActive, reload = files::reloadDraft,
             browse = if (live) ({ state.browsingLiveWithDraft = true }) else null,
             manage = manageSessions, terminal = returnToTerminal, pathInfo = { state.details = draft.path },
             save = { files.save() }, copy = {
@@ -194,6 +195,7 @@ private class GuestListing {
 
 @Composable
 private fun FilePathDialog(path: String, dismiss: () -> Unit) {
+    val clipboardTitle = stringResource(R.string.full_path)
     val context = LocalContext.current
     var failed by remember { mutableStateOf(false) }
     AlertDialog(onDismissRequest = dismiss, title = { Text(stringResource(R.string.full_path)) },
@@ -208,7 +210,7 @@ private fun FilePathDialog(path: String, dismiss: () -> Unit) {
         confirmButton = {
             TextButton(onClick = {
                 try {
-                    val clip = ClipData.newPlainText(context.getString(R.string.full_path), path)
+                    val clip = ClipData.newPlainText(clipboardTitle, path)
                     clip.description.extras = android.os.PersistableBundle().apply {
                         putBoolean("android.content.extra.IS_SENSITIVE", true)
                     }

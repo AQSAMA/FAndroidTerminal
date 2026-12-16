@@ -25,6 +25,10 @@ import androidx.compose.ui.unit.dp
 
 /** A place, not a deferred command. Nothing is executed, installed, closed or written automatically. */
 internal data class ToolReturn private constructor(val id: String, val screen: Screen) {
+    /** The split pane is destroyed when its last terminal goes away. */
+    fun afterReview(fromSplit: Boolean, ownerCount: Int, current: Screen): Screen.Files? =
+        (screen as? Screen.Files)?.takeIf { fromSplit && ownerCount == 0 && current == Screen.Terminal }
+
     companion object {
         fun from(source: Screen, id: String?): ToolReturn? {
             if (id == null) return null

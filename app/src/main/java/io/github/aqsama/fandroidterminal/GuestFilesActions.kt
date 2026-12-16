@@ -32,11 +32,17 @@ internal fun GuestFiles.requireRow(path: String, expected: GuestFiles.Entry) {
             attrs.size(), attrs.lastModifiedTime().toMillis())) throw GuestFileChanged()
 }
 
-/** Both checks and atomic promotion run in ONE service fileOperation. A retargeted link is
- * a conflict even if both files have identical contents. Never recreate a missing original. */
-internal fun GuestFiles.saveDraft(path: String, canonical: String?, baseline: String, text: String) {
+/** A preview supplies no descriptor or inode. On the exclusive fileOperation,
+ * reject a missing or retargeted file before reading it, even for a reload. */
+internal fun GuestFiles.readDraft(path: String, canonical: String?): String {
     if (canonical == null || canonicalPath(path) != canonical ||
-        !Files.isRegularFile(resolve(path), NOFOLLOW_LINKS) || read(path) != baseline) throw GuestFileChanged()
+        !Files.isRegularFile(resolve(path), NOFOLLOW_LINKS)) throw GuestFileChanged()
+    return read(path)
+}
+
+/** Both checks and atomic promotion run in ONE service fileOperation. */
+internal fun GuestFiles.saveDraft(path: String, canonical: String?, baseline: String, text: String) {
+    if (readDraft(path, canonical) != baseline) throw GuestFileChanged()
     write(path, text.byteInputStream(), overwrite = true, limit = MAX_DRAFT_BYTES.toLong())
 }
 

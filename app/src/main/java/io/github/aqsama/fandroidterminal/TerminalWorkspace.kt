@@ -124,9 +124,10 @@ internal fun TerminalWorkspace(
         firstRun = environments.isEmpty() && !preferences.linuxHintDismissed,
         canvas = Color(scheme.background), ink = Color(scheme.foreground), preferFocus = preferences.preferFocus,
         showDirectory = directoryRequested, supportsIntegrated = service.environments.supported,
+        sessionCount = sessions.size,
         blockedShell = guest != null && regular.none { it.id == guest },
     )
-    FolioWorkspace(model, commandActions, directory = { close ->
+    FolioWorkspace(model, commandActions, directory = { tools, close ->
         WorkspaceSidebar(
             Screen.Terminal, progress.keys, sessions, environments, selected.id,
             navigate = { screen -> close?.invoke(); actions.navigate(screen) },
@@ -141,7 +142,7 @@ internal fun TerminalWorkspace(
             launchTool = { launcher -> close?.invoke(); controller.launch(launcher) },
             commands = { close?.invoke(); commandActions.commands() },
             recent = workspace.recentSessionIds, chooseEnvironment = { close?.invoke(); choose = true },
-            compact = true, canOpen = model.canOpen, close = close,
+            compact = true, canOpen = model.canOpen, close = close, toolsInitiallyOpen = tools,
         )
     }, files = { close ->
         if (guest != null && fileDraft != null) key(guest) {
@@ -334,7 +335,8 @@ private fun SessionBody(session: TerminalSession, controller: WorkspaceControlle
         val visibleKeys = showKeys || selection?.isSelectionActive == true
         // Hardware keys must never inherit a hidden sticky modifier.
         SideEffect { if (!visibleKeys || !inputEnabled) modifiers.disarm() }
-        if (visibleKeys) TerminalKeyControls(layout, running && inputEnabled, modifiers, selection, DockActions(
+        var menuOpen by remember(session.id) { mutableStateOf(false) }
+        val dock = DockActions(
             paste = { if (running && inputEnabled) pasteHere() },
             commands = { controller.overlay = Overlay.Commands(session.id) },
             compose = { controller.overlay = Overlay.ComposeCommand(session.id) },
@@ -342,7 +344,13 @@ private fun SessionBody(session: TerminalSession, controller: WorkspaceControlle
             textSize = { textSize = true },
             toggleKeyboard = if (inputEnabled) ({ keyboard.toggle(imeVisible) }) else null,
             imeVisible = imeVisible,
-        ), preferences.hapticKeys) { label ->
+            menu = { if (inputEnabled) menuOpen = true },
+        )
+        if (menuOpen) {
+            if (inputEnabled) SessionInputSheet(running, selection, dock) { menuOpen = false }
+            else LaunchedEffect(session.id) { menuOpen = false }
+        }
+        if (visibleKeys) TerminalKeyControls(layout, running && inputEnabled, modifiers, selection, dock, preferences.hapticKeys) { label ->
             if (!editorActive || !controller.acceptsInput(session)) return@TerminalKeyControls
             when (label) {
                 "/", "-", "|", "~" -> label.forEach { session.emulator.dispatchCharacter(modifiers.mask(), it.code) }

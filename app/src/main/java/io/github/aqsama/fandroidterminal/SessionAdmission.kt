@@ -77,11 +77,11 @@ internal class SessionAdmission(
             }
             mode == ExecutionMode.Shizuku -> {
                 val access = ExecutionAccess(context)
-                access.authorizeShizuku()
+                val uid = access.requestShizukuUid()
                 val shared = SharedWorkspace(context).mountFor(null)?.takeIf { it.start }?.folder?.path
-                val uid = rikka.shizuku.Shizuku.getUid()
                 fun(): TerminalSession = owner.sessions.create(mode = mode, transport = {
-                    access.shizukuTransport(shared).first
+                    // Never re-prompt from the service or accept a different provider after admission.
+                    access.shizukuTransport(shared, uid).first
                 }).also { it.executionIdentity = "Android · Shizuku · UID $uid" }
             }
             else -> {

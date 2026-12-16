@@ -14,7 +14,6 @@
     <string name="live_too_large">يتجاوز حد المعاينة ⁦64 KiB⁩</string>
     <string name="files_wait_for_close">انتظر انتهاء إغلاق الطرفية قبل فتح الملفات.</string>
     <string name="live_elevated">تتوقف المعاينة عند فتح أي جلسة بصلاحيات الجذر أو ⁦Shizuku⁩ أو ⁦root-chroot⁩، بما فيها الجلسات المؤرشفة. يمكنك التصفح من الطرفية.</string>
-    <string name="live_draft_locked">ستبقى مسودتك مفتوحة. لحفظ التغييرات، أغلق جلسات هذه البيئة بما فيها المؤرشفة.</string>
     <string name="live_browse">تصفّح دون إغلاق المسودة</string>
     <string name="live_return_draft">العودة إلى المسودة</string>
 </resources>

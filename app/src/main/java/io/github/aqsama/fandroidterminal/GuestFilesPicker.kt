@@ -32,7 +32,8 @@ internal fun guestPickers(files: GuestFileWork): GuestPickers {
     val resolver = context.applicationContext.contentResolver
     val authority = context.packageName + ".documents"
     val scope = rememberCoroutineScope()
-    fun failed() { state.problem = context.getString(R.string.external_browser_unavailable) }
+    val unavailable = androidx.compose.ui.res.stringResource(R.string.external_browser_unavailable)
+    fun failed() { state.problem = unavailable }
     fun request(path: String) = FilePicker(id, service.sessions.generation, service.launchGeneration, path)
     fun consume(external: Boolean = false, export: Boolean = false): FilePicker? {
         val pending = state.picker ?: return null

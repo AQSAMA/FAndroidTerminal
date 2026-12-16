@@ -1,435 +1,357 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.aqsama.fandroidterminal
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Intent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.clickable
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.style.TextDirection
-import androidx.compose.ui.text.style.TextOverflow
-import io.github.aqsama.fandroidterminal.runtime.linux.GuestPackage
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.aqsama.fandroidterminal.runtime.linux.GuestPackage
+import io.github.aqsama.fandroidterminal.runtime.linux.LinuxEnvironment
+import io.github.aqsama.fandroidterminal.runtime.linux.PackageSearch
+import io.github.aqsama.fandroidterminal.sessions.EnvironmentManager
 import io.github.aqsama.fandroidterminal.sessions.TerminalService
-import io.github.aqsama.fandroidterminal.runtime.linux.PackageMetadata
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalLayoutApi::class)
+/** Navigation restores browsing choices, never permission to run a package manager. */
 @Composable
-internal fun PackageScreen(service: TerminalService, initialTarget: String? = null, initialQuery: String = "", environmentsPage: () -> Unit, manageSessions: (String) -> Unit, vm: () -> Unit = {}, supported: Boolean = service.environments.supported) {
+internal fun PackageScreen(
+    service: TerminalService, initialTarget: String? = null, initialQuery: String = "",
+    environmentsPage: () -> Unit, manageSessions: (String) -> Unit, vm: () -> Unit = {},
+    supported: Boolean = service.environments.supported,
+    manageSessionsWithQuery: ((String, String) -> Unit)? = null,
+    changeScope: ((String?, String) -> Unit)? = null,
+) {
+    val manager = service.environments
+    val environments by manager.environments.collectAsStateWithLifecycle()
     val sessions by service.sessions.sessions.collectAsStateWithLifecycle()
-    val environments by service.environments.environments.collectAsStateWithLifecycle()
-    val snapshots by service.environments.packages.collectAsStateWithLifecycle()
-    val progress by service.environments.progress.collectAsStateWithLifecycle()
-    val outcomes by service.environments.packageResults.collectAsStateWithLifecycle()
-    val batchBusy by service.environments.packageBatchRunning.collectAsStateWithLifecycle()
-    val batchOutcomes by service.environments.packageBatchOutcomes.collectAsStateWithLifecycle()
-    var batchOperation by remember { mutableStateOf("Install") }
-    var batchReview by remember { mutableStateOf<Map<String, List<String>>?>(null) }
-    val reviewed by service.environments.packageReview.collectAsStateWithLifecycle()
-    val outputs by service.environments.packageOutput.collectAsStateWithLifecycle()
+    val snapshots by manager.packages.collectAsStateWithLifecycle()
+    val progress by manager.progress.collectAsStateWithLifecycle()
+    val batch by manager.packageBatchRunning.collectAsStateWithLifecycle()
+    val busy = progress.isNotEmpty() || batch
+    val ready = environments.filter { it.ready }
+    val owners = sessions.mapNotNull { it.environmentId }.groupingBy { it }.eachCount()
+
     var target by rememberSaveable { mutableStateOf(initialTarget) }
-    var query by rememberSaveable { mutableStateOf(initialQuery) }
-    var selected by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var query by rememberSaveable { mutableStateOf(initialQuery.packageQuery()) }
     var filter by rememberSaveable { mutableStateOf("All") }
     var sort by rememberSaveable { mutableStateOf("Relevance") }
     var compact by rememberSaveable { mutableStateOf(false) }
-    var details by rememberSaveable { mutableStateOf<String?>(null) }
-    var limit by rememberSaveable { mutableIntStateOf(100) }
+    var detail by rememberSaveable { mutableStateOf<String?>(null) }
+    var selection by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var basket by rememberSaveable { mutableStateOf(false) }
     var installing by rememberSaveable { mutableStateOf(false) }
-    var importing by rememberSaveable { mutableStateOf(false) }
-    var editingProfile by rememberSaveable { mutableStateOf<String?>(null) }
-    var imported by rememberSaveable { mutableStateOf("") }
-    var review by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
-    var repair by remember { mutableStateOf<String?>(null) }
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    var profile by rememberSaveable { mutableStateOf(false) }
+    var repair by remember { mutableStateOf<LinuxEnvironment?>(null) }
+    var preview by remember { mutableStateOf<PackagePlan?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    val context = LocalContext.current
-    val resources = androidx.compose.ui.platform.LocalResources.current
-    val ready = environments.filter { it.ready }
-    val targets = ready.filter { target == null || it.id == target }
-    val targetsById = targets.associateBy { it.id }
-    val blocked = sessions.mapNotNull { it.environmentId }.toSet()
-    val targetLabels: List<Pair<String?, String>> = listOf(null to stringResource(R.string.routes_all_integrated)) + ready.map { it.id to it.name }
-    fun chooseTarget(id: String?) {
+
+    val guests = ready.filter { target == null || it.id == target }.associateBy { it.id }
+    val failed = stringResource(R.string.boundary_failed)
+    val stale = stringResource(R.string.pkg_need_review)
+    val limitMessage = stringResource(R.string.pkg_limit)
+    val list = rememberLazyListState()
+    fun choose(id: String?) {
         if (id == target) return
-        // A selection from the previous scope must never appear in a new install plan.
-        selected = emptyList()
-        details = null
-        review = null
-        batchReview = null
-        error = null
+        // The route owns the scope. An old rail destination must not restore
+        // another guest's selection after returning from a different screen.
+        if (changeScope != null) {
+            changeScope(id, query)
+            return
+        }
         target = id
-        limit = 100
+        selection = emptyList()
+        detail = null
+        list.requestScrollToItem(0)
     }
-    fun action(id: String, operation: String, names: List<String> = emptyList()) {
-        try { service.environments.packageAction(id, service.sessions, operation, names); error = null }
-        catch (e: Exception) { error = e.message }
+    fun ownersFor(id: String) {
+        basket = false
+        if (manageSessionsWithQuery != null) manageSessionsWithQuery(id, query) else manageSessions(id)
     }
-    // Walk each catalog once per selection change, off the UI thread. Retain only selected
-    // rows, not a second complete index for every installed distribution.
-    val selectionIndex by produceState<Map<String, GuestPackage>>(emptyMap(), snapshots, selected) {
-        val requested = selected.toSet()
-        value = emptyMap()
-        if (requested.isNotEmpty()) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            selectedRows(requested) { snapshots[it]?.packages.orEmpty() }
-        }
-    }
-    fun selectionText(): String = selected.joinToString("\n") { key ->
-        val id = key.substringBefore('|'); val name = key.substringAfter('|')
-        val env = environments.firstOrNull { it.id == id }
-        val row = selectionIndex[key]
-        "$name\t${row?.installed ?: "—"} → ${row?.candidate ?: "—"}\t${row?.architecture.orEmpty()}\t${env?.name.orEmpty()} ${env?.distribution.orEmpty()} ${env?.release.orEmpty()}\t${row?.repository.orEmpty()}"
-    }
-    val catalogs by produceState<Map<String, List<GuestPackage>>>(emptyMap(), snapshots, query, filter, sort, target, environments) {
-        if (query.isNotBlank()) kotlinx.coroutines.delay(120)
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { targets.associate { environment ->
-            environment.id to io.github.aqsama.fandroidterminal.runtime.linux.PackageSearch.results(
-                snapshots[environment.id]?.packages.orEmpty(), query, filter, sort)
-        } }
-    }
-    val busy = progress.isNotEmpty() || batchBusy
-    if (installing) InstallEnvironmentDialog("Debian ${environments.size + 1}", { installing = false }) { name, distribution ->
-        service.environments.create(name, distribution)
-    }
-    val attempted = remember { mutableStateListOf<String>() }
-    LaunchedEffect(target, busy, snapshots.size, blocked, environments, review, batchReview, importing) {
-        if (!busy && review == null && batchReview == null && !importing) targets.firstOrNull { it.id !in snapshots && it.id !in attempted && sessions.none { session -> session.environmentId == it.id } }?.let {
-            attempted += it.id; action(it.id, "Read")
-        }
-    }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = 820.dp).fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp)) {
-                if (ready.isNotEmpty()) item(key = "package_controls") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SettingsGroup {
-                            ChoiceRow(stringResource(R.string.routes_integrated_linux), R.drawable.ic_environments, targetLabels,
-                                target) { chooseTarget(it) }
-                        }
-                        if (target != null && targets.isEmpty()) {
-                            Text(stringResource(R.string.package_target_unavailable), color = MaterialTheme.colorScheme.error)
-                            TextButton(onClick = { chooseTarget(null) }) { Text(stringResource(R.string.routes_all_integrated)) }
-                        }
-                        if (targets.isNotEmpty()) {
-                            OutlinedTextField(query, { query = it; sort = "Relevance"; limit = 100 }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-                                shape = MaterialTheme.shapes.large, label = { Text(stringResource(R.string.search_packages)) }, placeholder = { Text(stringResource(R.string.package_search_hint)) },
-                                leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) }, trailingIcon = if (query.isNotEmpty()) ({ IconButton({ query = ""; limit = 100 }) { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.clear_search)) } }) else null)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    listOf("All" to R.string.package_filter_all, "Installed" to R.string.package_filter_installed, "Updates" to R.string.package_filter_updates).forEach { (value, label) ->
-                                        FilterChip(filter == value, { filter = value; limit = 100 }, label = { Text(stringResource(label)) }, leadingIcon = if (filter == value) ({ Icon(painterResource(R.drawable.ic_check), null, Modifier.size(16.dp)) }) else null)
-                                    }
-                                }
-                                Box {
-                                    var menu by remember { mutableStateOf(false) }
-                                    IconButton({ menu = true }) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.package_actions)) }
-                                    DropdownMenu(menu, { menu = false }) {
-                                        listOf("Relevance" to R.string.package_sort_relevance, "AZ" to R.string.package_sort_az,
-                                            "ZA" to R.string.package_sort_za, "Size" to R.string.package_sort_size).forEach { (value, label) ->
-                                            DropdownMenuItem(text = { Text(stringResource(label)) },
-                                                trailingIcon = if (sort == value) ({ Icon(painterResource(R.drawable.ic_check), null) }) else null,
-                                                onClick = { sort = value; limit = 100; menu = false })
-                                        }
-                                        HorizontalDivider()
-                                        DropdownMenuItem(text = { Text(stringResource(if (compact) R.string.package_show_detailed else R.string.package_show_compact)) },
-                                            onClick = { compact = !compact; menu = false })
-                                        DropdownMenuItem(text = { Text(stringResource(R.string.import_package_names)) },
-                                            enabled = !busy && targets.size == 1 && targets.single().id !in blocked,
-                                            onClick = { chooseTarget(targets.single().id); editingProfile = null; importing = true; menu = false })
-                                        DropdownMenuItem(text = { Text(stringResource(R.string.package_batch_upgrade)) },
-                                            enabled = targets.isNotEmpty() && !busy && targets.none { it.id in blocked }, onClick = {
-                                                val plans = targets.associate { it.id to emptyList<String>() }
-                                                try { service.environments.batchPackages(plans, service.sessions, "Review upgrades"); batchOperation = "Upgrade"; batchReview = plans }
-                                                catch (e: Exception) { error = e.message }
-                                                menu = false
-                                            })
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                error?.let { item(key = "package_error") { Text(operationLabel(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) } }
-                if (ready.isEmpty()) item {
-                    if (!supported) {
-                        FeatureEmptyState(R.drawable.ic_guest_vm, stringResource(R.string.routes_arm64_required),
-                            stringResource(R.string.routes_package_unsupported_hint))
-                        Button(vm, Modifier.fillMaxWidth()) {
-                            Icon(painterResource(R.drawable.ic_guest_vm), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.routes_open_alpine_vm))
-                        }
-                        Text(stringResource(R.string.routes_vm_package_choice),
-                            Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)
-                        TextButton(environmentsPage, Modifier.fillMaxWidth()) { Text(stringResource(R.string.manage_environments)) }
-                    } else {
-                        val canInstall = environments.size < 20
-                        FeatureEmptyState(R.drawable.ic_list,
-                            stringResource(if (environments.isEmpty()) R.string.routes_package_empty else R.string.routes_package_empty_pending),
-                            stringResource(if (environments.isEmpty()) R.string.routes_package_empty_hint else R.string.routes_package_pending_hint))
-                        if (canInstall) Button({ installing = true }, Modifier.fillMaxWidth(), enabled = !busy) {
-                            Icon(painterResource(R.drawable.ic_add), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.install_linux))
-                        }
-                        if (!canInstall || environments.isNotEmpty()) TextButton(environmentsPage, Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.manage_environments))
-                        }
-                        if (busy) Text(stringResource(R.string.operations_busy_hint), Modifier.padding(vertical = 8.dp),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(16.dp))
-                        SettingsGroup { NavigationRow(R.drawable.ic_guest_vm, stringResource(R.string.routes_optional_vm),
-                            stringResource(R.string.routes_vm_intro), vm) }
-                    }
-                }
-                targets.forEach { environment ->
-                    val canManage = !busy && environment.id !in blocked
-                    val snapshot = snapshots[environment.id]
-                    val ownedSessions = sessions.filter { it.environmentId == environment.id }
-                    val sessionCount = ownedSessions.size
-                    val matching = catalogs[environment.id].orEmpty()
-                    item(key = environment.id) {
-                        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    ContextBadge(environment.distribution)
-                                    Column(Modifier.weight(1f)) {
-                                        Text(environment.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        val status = when {
-                                            sessionCount > 0 -> stringResource(if (snapshot == null) R.string.routes_catalog_locked else R.string.routes_browse_only)
-                                            snapshot == null -> stringResource(R.string.package_cache_needed)
-                                            else -> stringResource(R.string.package_catalog_count, matching.size)
-                                        }
-                                        Text(status, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                    FilledTonalIconButton(enabled = canManage, onClick = { action(environment.id, if (snapshot == null) "Read" else "Refresh") }) {
-                                        Icon(painterResource(if (snapshot == null) R.drawable.ic_download else R.drawable.ic_refresh), stringResource(if (snapshot == null) R.string.package_load else R.string.package_refresh))
-                                    }
-                                    Box {
-                                        var menu by remember { mutableStateOf(false) }
-                                        IconButton({ menu = true }) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.package_actions)) }
-                                        DropdownMenu(menu, { menu = false }) {
-                                            listOf("Read" to R.string.package_read, "Refresh" to R.string.package_refresh, "Repair" to R.string.package_repair).forEach { (operation, label) ->
-                                                DropdownMenuItem(text = { Text(stringResource(label)) }, enabled = canManage, onClick = {
-                                                    if (operation == "Repair") repair = environment.id else action(environment.id, operation)
-                                                    menu = false
-                                                })
-                                            }
-                                            DropdownMenuItem(text = { Text(stringResource(R.string.package_upgrade)) }, enabled = canManage && snapshot != null, onClick = { action(environment.id, "Review upgrades"); if (error == null) review = environment.id to emptyList(); menu = false })
-                                        }
-                                    }
-                                }
-                                if (sessionCount > 0) {
-                                    Text(blockedSessionsLabel(sessionCount, ownedSessions.count { it.archived }), style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    TextButton({ manageSessions(environment.id) }) {
-                                        Icon(painterResource(R.drawable.ic_terminal), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
-                                        Text(reviewSessionLabel(sessionCount))
-                                    }
-                                }
-                                if (snapshot == null && sessionCount == 0) Text(stringResource(R.string.package_catalog_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                if (filter == "Updates" && environment.distribution == "alpine") {
-                                    Text(stringResource(R.string.package_alpine_full_update), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                val lastRead = snapshot?.readAt
-                                if (lastRead != null) Text(stringResource(R.string.package_loaded_at, java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(lastRead))), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                val outcome = outcomes[environment.id]?.takeUnless { it == "Complete" }
-                                outcome?.let { Text(operationLabel(it), style = MaterialTheme.typography.bodySmall) }
-                                if (environment.provisioning.isNotBlank()) {
-                                    Text(stringResource(R.string.provisioning_status, operationLabel(environment.provisioning), environment.packagePlan), style = MaterialTheme.typography.bodySmall)
-                                    FlowRow {
-                                        TextButton(enabled = canManage, onClick = { chooseTarget(environment.id); imported = environment.packagePlan; editingProfile = environment.id; importing = true }) { Text(stringResource(R.string.edit_label)) }
-                                        TextButton(enabled = canManage, onClick = { try { service.environments.retryProvision(environment.id, service.sessions, environment.packagePlan) } catch (e: Exception) { error = e.message } }) { Text(stringResource(R.string.retry_label)) }
-                                        TextButton(enabled = canManage, onClick = { try { service.environments.retryProvision(environment.id, service.sessions, null) } catch (e: Exception) { error = e.message } }) { Text(stringResource(R.string.profile_skip)) }
-                                    }
-                                }
-                                if (environment.id in progress) {
-                                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(operationLabel(progress[environment.id].orEmpty()), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        TextButton({ service.environments.cancel(environment.id) }) { Text(stringResource(R.string.cancel_label)) }
-                                    }
-                                }
-                                if (!outputs[environment.id].isNullOrEmpty()) {
-                                    var showOutput by rememberSaveable(environment.id) { mutableStateOf(false) }
-                                    TextButton({ showOutput = !showOutput }) { Icon(painterResource(R.drawable.ic_terminal), null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.package_output)) }
-                                    AnimatedVisibility(showOutput) { SelectionContainer { Text(outputs[environment.id].orEmpty().takeLast(12000), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) } }
-                                }
-                            }
-                        }
-                        if (snapshot != null && environment.id in catalogs && matching.isEmpty()) {
-                            Text(stringResource(if (query.isBlank()) R.string.package_filter_empty else R.string.package_empty),
-                                Modifier.padding(horizontal = 12.dp, vertical = 14.dp), style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    items(matching.take(limit), key = { "${environment.id}|${it.name}|${it.architecture}" }) { row ->
-                        val packageName = row.name + if (environment.distribution != "alpine" && row.architecture != "all") ":${row.architecture}" else ""
-                        val key = "${environment.id}|$packageName"
-                        Box(Modifier.animateItem()) { PackageCard(row, key in selected, compact, details == key, canManage,
-                            select = { checked -> selected = if (!checked) selected - key else if (selected.size < 100) selected + key else selected },
-                            expand = { details = if (details == key) null else key },
-                            loadDetails = if (environment.distribution != "alpine" && row.candidateInstalledBytes == null && sessions.none { it.environmentId == environment.id }) ({ action(environment.id, "Details", listOf(packageName)) }) else null) }
-                    }
-                    if (matching.size > limit) item { FilledTonalButton({ limit += 100 }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.package_more, matching.size - limit)) } }
-                }
-            }
-            AnimatedVisibility(selected.isNotEmpty()) {
-                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer) {
-                    Column(Modifier.fillMaxWidth().heightIn(max = 188.dp).verticalScroll(rememberScrollState()).padding(8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton({ selected = emptyList() }) { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.clear_selection)) }
-                            Text(stringResource(R.string.package_selected_count, selected.size), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-                            IconButton({
-                                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Packages", selectionText()))
-                            }) { Icon(painterResource(R.drawable.ic_copy), stringResource(R.string.copy_label)) }
-                            IconButton({ context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, selectionText()), null)) }) { Icon(painterResource(R.drawable.ic_share), stringResource(R.string.share_label)) }
-                        }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("Upgrade" to R.string.package_review_selected_updates, "Remove" to R.string.package_remove_review).forEach { (operation, label) ->
-                                val eligible = selected.filter { key ->
-                                    val id = key.substringBefore('|')
-                                    if (id in blocked || id !in targetsById ||
-                                        operation == "Upgrade" && targetsById[id]?.distribution == "alpine") return@filter false
-                                    selectionIndex[key]?.let { row -> row.installed != null && (operation != "Upgrade" || row.updateAvailable) } == true
-                                }
-                                OutlinedButton(enabled = !busy && eligible.isNotEmpty(), onClick = {
-                                    val plans = eligible.groupBy({ it.substringBefore('|') }, { it.substringAfter('|') })
-                                    try {
-                                        service.environments.batchPackages(plans, service.sessions, if (operation == "Remove") "Review removal" else "Review upgrades")
-                                        batchOperation = operation; batchReview = plans
-                                    } catch (e: Exception) { error = e.message }
-                                }) { Text(stringResource(label)) }
-                            }
-                        }
-                        if (selected.any { key -> key.substringBefore('|') in blocked }) {
-                            Text(stringResource(R.string.package_close_sessions), style = MaterialTheme.typography.bodySmall)
-                        }
-                        Button(enabled = !busy && selected.isNotEmpty() && selected.all { key ->
-                            val id = key.substringBefore('|')
-                            id !in blocked && id in targetsById
-                        }, onClick = {
-                            val plans = selected.groupBy({ it.substringBefore('|') }, { it.substringAfter('|') })
-                            try { service.environments.batchPackages(plans, service.sessions, "Review"); batchOperation = "Install"; batchReview = plans } catch (e: Exception) { error = e.message }
-                        }, modifier = Modifier.fillMaxWidth()) { Icon(painterResource(R.drawable.ic_download), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.package_review_install, selected.size)) }
-                    }
-                }
-            }
-        }
-    }
-    repair?.let { id ->
-        Prompt(stringResource(R.string.package_repair), label = "",
-            message = stringResource(R.string.package_repair_warning, environments.firstOrNull { it.id == id }?.name ?: id),
-            confirm = stringResource(R.string.continue_label), dismiss = { repair = null }) {
-            require(!busy && id !in blocked && id in targetsById) { resources.getString(R.string.package_close_sessions) }
-            action(id, "Repair")
-        }
-    }
-    if (importing) AlertDialog(onDismissRequest = { importing = false }, title = { Text(stringResource(R.string.import_package_names)) },
-        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.package_import_help))
-            OutlinedTextField(imported, { if (it.length <= 16384) imported = it; error = null }, Modifier.fillMaxWidth(),
-                label = { Text(stringResource(R.string.import_package_names)) }, minLines = 2, maxLines = 6,
-                textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr))
-            error?.let { Text(operationLabel(it), color = MaterialTheme.colorScheme.error) }
-        } },
-        confirmButton = { TextButton(onClick = {
-            try {
-                val id = target ?: error(resources.getString(R.string.package_choose_target))
-                require(id in targetsById) { resources.getString(R.string.package_target_unavailable) }
-                require(!busy && id !in blocked) { resources.getString(R.string.package_close_sessions) }
-                val names = PackageMetadata.importNames(imported)
-                require(names.isNotEmpty() || editingProfile == id) { resources.getString(R.string.package_import_empty) }
-                if (editingProfile == id) service.environments.retryProvision(id, service.sessions, names.joinToString(" "))
-                else selected = names.map { "$id|$it" }
-                importing = false; error = null; editingProfile = null
-            } catch (e: Exception) { error = e.message }
-        }) { Text(stringResource(R.string.save_label)) } }, dismissButton = { TextButton({ importing = false }) { Text(stringResource(R.string.cancel_label)) } })
-    review?.let { (id, names) ->
-        AlertDialog(onDismissRequest = { review = null }, title = { Text(stringResource(R.string.package_review_title, environments.firstOrNull { it.id == id }?.name ?: id)) },
-            text = { LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                item { Text(stringResource(R.string.package_operation_warning)) }
-                if (id in progress) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-                else if (reviewed[id] != names) item { Text(operationLabel(outcomes[id].orEmpty()), color = MaterialTheme.colorScheme.error) }
-                item { SelectionContainer { Text(outputs[id].orEmpty(), fontFamily = FontFamily.Monospace) } }
-            } },
-            confirmButton = { TextButton(enabled = progress.isEmpty() && !batchBusy && id in targetsById && id !in blocked && reviewed[id] == names, onClick = {
-                action(id, if (names.isEmpty()) "Upgrade" else "Install", names); review = null
-            }) { Text(stringResource(if (names.isEmpty()) R.string.package_apply_updates else R.string.package_apply_install)) } }, dismissButton = { TextButton({ review = null }) { Text(stringResource(R.string.cancel_label)) } })
-    }
-    batchReview?.let { plans ->
-        AlertDialog(onDismissRequest = { batchReview = null }, title = { Text(stringResource(when (batchOperation) { "Remove" -> R.string.package_remove_review; "Upgrade" -> R.string.package_batch_upgrade; else -> R.string.package_batch_review })) },
-            text = { LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                item { Text(stringResource(R.string.package_operation_warning)) }
-                if (batchBusy) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-                plans.forEach { (id, names) -> item {
-                    Text(environments.firstOrNull { it.id == id }?.name ?: id, style = MaterialTheme.typography.titleMedium)
-                    if (names.isNotEmpty()) Text(names.joinToString(" "), style = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr))
-                    else Text(stringResource(R.string.package_all_updates))
-                    Text(operationLabel(batchOutcomes[id].orEmpty()))
-                    SelectionContainer { Text(outputs[id].orEmpty(), fontFamily = FontFamily.Monospace) }
-                } }
-            } },
-            confirmButton = { TextButton(enabled = !batchBusy && progress.isEmpty() && plans.all { (id, names) -> id in targetsById && id !in blocked && reviewed[id] == names }, onClick = {
-                try { service.environments.batchPackages(plans, service.sessions, batchOperation); batchReview = null }
-                catch (e: Exception) { error = e.message }
-            }) { Text(stringResource(when (batchOperation) { "Remove" -> R.string.package_apply_remove; "Upgrade" -> R.string.package_apply_updates; else -> R.string.package_apply_install })) } },
-            dismissButton = { TextButton({ batchReview = null }) { Text(stringResource(R.string.cancel_label)) } })
+    fun attempt(work: () -> Unit): Boolean = try {
+        work()
+        true
+    } catch (failure: Exception) {
+        error = failure.message ?: failed
+        false
     }
 
+    // Recheck the live service at the click boundary as well as deriving button states.
+    // The service independently validates admission, operation identity and each guest.
+    fun submit(plan: PackagePlan, apply: Boolean = false): Boolean = attempt {
+        val current = manager.environments.value.filter { it.id in guests }.associateBy { it.id }
+        val occupied = service.sessions.sessions.value.mapNotNull { it.environmentId }.toSet()
+        val working = manager.packageBatchRunning.value || manager.progress.value.isNotEmpty()
+        if (apply) {
+            check(preview === plan && plan.canApply(current, occupied, working,
+                manager.packageReview.value, manager.packageBatchOutcomes.value)) { stale }
+        } else check(plan.available(current, occupied, working)) { stale }
+        manager.batchPackages(plan.groups, service.sessions, if (apply) plan.intent.apply else plan.intent.preview)
+        if (!apply) {
+            editing = null
+            basket = false
+            preview = plan
+        }
+    }
+    fun action(guest: LinuxEnvironment, command: PackageCatalogAction) {
+        val id = guest.id
+        when (command) {
+            PackageCatalogAction.Read -> attempt { manager.packageAction(id, service.sessions, "Read") }
+            PackageCatalogAction.Refresh -> attempt { manager.packageAction(id, service.sessions, "Refresh") }
+            PackageCatalogAction.ReviewSessions -> ownersFor(id)
+            PackageCatalogAction.ReviewAll -> submit(PackagePlan.allUpdates(setOf(id)))
+            PackageCatalogAction.Repair -> repair = guest
+            PackageCatalogAction.Import, PackageCatalogAction.Profile -> {
+                profile = command == PackageCatalogAction.Profile
+                editing = id
+            }
+        }
+    }
+
+    // A changed search starts with no matches, never stale actionable rows. Only
+    // inspect in-memory snapshots; even a missing catalog needs an explicit tap.
+    val catalogs = remember(guests.keys, snapshots, query, filter, sort) {
+        mutableStateOf<Map<String, List<GuestPackage>>?>(null)
+    }
+    LaunchedEffect(catalogs) {
+        if (query.isNotBlank()) delay(120)
+        catalogs.value = withContext(Dispatchers.Default) {
+            buildMap {
+                for (id in guests.keys) {
+                    ensureActive()
+                    val snapshot = snapshots[id] ?: continue
+                    put(id, PackageSearch.results(snapshot.packages, query, filter, sort))
+                }
+            }
+        }
+    }
+    val pages = remember(target, query, filter, sort) { mutableStateMapOf<String, Int>() }
+    val hasCatalog = guests.keys.any { it in snapshots }
+    val activePackage = progress.entries.firstOrNull { (id, stage) ->
+        id in guests && (batch || stage.startsWith("Packages: ") || stage == "Reading package metadata…" ||
+            stage == "Provisioning packages…")
+    }
+    val controls: @Composable () -> Unit = {
+        if (ready.size > 1 || target != null && guests.isEmpty()) {
+            val choices = listOf(null to stringResource(R.string.routes_all_integrated)) + ready.map { it.id to it.name }
+            SettingsGroup { ChoiceRow(stringResource(R.string.routes_integrated_linux), R.drawable.ic_environments,
+                choices, target, ::choose) }
+        }
+        if (guests.isEmpty()) {
+            Text(stringResource(R.string.package_target_unavailable), color = MaterialTheme.colorScheme.error)
+            TextButton({ choose(null) }) { Text(stringResource(R.string.routes_all_integrated)) }
+        } else {
+            if (hasCatalog || query.isNotEmpty()) PackageSearchBar(query, filter, sort, compact,
+                search = { query = it.packageQuery(); list.requestScrollToItem(0) },
+                filterBy = { filter = it; list.requestScrollToItem(0) },
+                orderBy = { sort = it; list.requestScrollToItem(0) }, toggleDensity = { compact = !compact })
+            if (guests.size > 1) TextButton({ submit(PackagePlan.allUpdates(guests.keys)) },
+                enabled = !busy && guests.keys.none { it in owners }) { Text(stringResource(R.string.package_batch_upgrade)) }
+            if (busy && activePackage == null) SettingsHint(stringResource(R.string.operation_busy))
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
+        val wide = ready.isNotEmpty() && maxWidth >= 820.dp && LocalDensity.current.fontScale <= 1.3f &&
+            (ready.size > 1 || hasCatalog || query.isNotBlank())
+        val margin = if (maxWidth < 360.dp) 10.dp else 16.dp
+        val spacing = Arrangement.spacedBy(8.dp)
+        Row(Modifier.widthIn(max = if (wide) 1100.dp else 760.dp).fillMaxSize().padding(horizontal = margin),
+            horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (wide) Column(Modifier.width(310.dp).verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+                verticalArrangement = spacing) { controls() }
+            Column(Modifier.weight(1f)) {
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = spacing,
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp)) {
+                    if (ready.isEmpty()) item {
+                        PackageStart(supported, environments.size, busy, { installing = true }, environmentsPage, vm)
+                    } else if (!wide) item(key = "scope") {
+                        Column(verticalArrangement = spacing) { controls() }
+                    }
+                    for ((id, guest) in guests) {
+                        val snapshot = snapshots[id]
+                        val matching = catalogs.value?.get(id)
+                        val count = owners[id] ?: 0
+                        val canManage = count == 0 && !busy
+                        item(key = "guest|$id") {
+                            PackageCatalogHeader(guest, count, sessions.count { it.environmentId == id && it.archived },
+                                snapshot?.readAt, snapshot?.refreshedAt, matching?.size, busy, filter == "Updates") {
+                                action(guest, it)
+                            }
+                            PackageActivity(manager, id, id in progress)
+                        }
+                        when {
+                            snapshot == null -> continue
+                            matching == null -> item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                            matching.isEmpty() -> item {
+                                SettingsHint(stringResource(when {
+                                    query.isNotBlank() -> R.string.package_empty
+                                    filter == "Updates" -> R.string.pkg_no_updates
+                                    else -> R.string.package_filter_empty
+                                }))
+                                if (query.isNotBlank() || filter != "All") TextButton({
+                                    query = ""; filter = "All"; list.requestScrollToItem(0)
+                                }) { Text(stringResource(R.string.pkg_clear_filters)) }
+                            }
+                            else -> {
+                                val limit = pages[id] ?: if (guests.size == 1) 100 else 20
+                                items(count = minOf(matching.size, limit), key = { guest.packageKey(matching[it]) },
+                                    contentType = { "package" }) { index ->
+                                    val row = matching[index]
+                                    val key = guest.packageKey(row)
+                                    val apt = guest.distribution != "alpine"
+                                    val getDetails = count == 0 && apt && row.candidateInstalledBytes == null
+                                    val direct = count == 0 && (row.installed == null || apt && row.updateAvailable)
+                                    Box(Modifier.animateItem()) {
+                                        PackageCard(row, key in selection, compact, detail == key, canManage,
+                                            select = { checked ->
+                                                when {
+                                                    !checked -> selection = selection - key
+                                                    selection.size >= MAX_PACKAGE_SELECTION -> error = limitMessage
+                                                    key !in selection -> selection = selection + key
+                                                }
+                                            },
+                                            expand = { detail = if (detail == key) null else key },
+                                            loadDetails = if (!getDetails) null else ({
+                                                attempt { manager.packageAction(id, service.sessions, "Details", listOf(key.substringAfter('|'))) }
+                                            }),
+                                            review = if (!direct) null else ({
+                                                val plans = PackagePlan.options(listOf(key), mapOf(key to row), guests)
+                                                plans.firstOrNull { it.intent != PackageIntent.Remove }?.let { submit(it) }
+                                            }))
+                                    }
+                                }
+                                if (matching.size > limit) item(key = "more|$id") {
+                                    FilledTonalButton({ pages[id] = limit + 100 }, Modifier.fillMaxWidth()) {
+                                        Text(stringResource(R.string.package_more, matching.size - limit))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (activePackage != null) {
+                    val id = activePackage.key
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(guests[id]?.name.orEmpty() + " · " + operationLabel(activePackage.value),
+                            Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall)
+                        TextButton({ manager.cancel(id) }) { Text(stringResource(R.string.cancel_label)) }
+                    }
+                } else if (selection.isNotEmpty()) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
+                        IconButton({ selection = emptyList() }) {
+                            Icon(painterResource(R.drawable.ic_close), stringResource(R.string.clear_selection))
+                        }
+                        FilledTonalButton({ basket = true }, Modifier.weight(1f)) {
+                            Text(stringResource(R.string.pkg_selection, selection.size))
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (installing) InstallEnvironmentDialog("Debian ${environments.size + 1}", { installing = false }) { name, distribution ->
+        manager.create(name, distribution)
+    }
+    if (basket && selection.isNotEmpty()) {
+        PackageBasket(selection, guests, snapshots, owners, busy, dismiss = { basket = false },
+            remove = { selection = selection - it; if (selection.isEmpty()) basket = false },
+            manageSessions = ::ownersFor, review = { submit(it) }, failure = { error = it })
+    }
+    editing?.let { id ->
+        val guest = guests[id]
+        if (guest != null) PackageNamesDialog(guest, profile, !busy && id !in owners, dismiss = { editing = null },
+            review = { submit(it) }, provision = { names ->
+                if (attempt { manager.retryProvision(id, service.sessions, names) }) editing = null
+            })
+        else if (manager.isLoaded) LaunchedEffect(id) { editing = null }
+    }
+    repair?.let { guest ->
+        val unavailable = stringResource(R.string.package_target_unavailable)
+        Prompt(stringResource(R.string.package_repair), label = "",
+            message = stringResource(R.string.package_repair_warning, guest.name),
+            confirm = stringResource(R.string.continue_label), dismiss = { repair = null }) {
+            check(guests[guest.id] == guest) { unavailable }
+            manager.packageAction(guest.id, service.sessions, "Repair")
+        }
+    }
+    preview?.let { plan ->
+        PackageReviewDialog(manager, plan, guests, owners.keys, busy, dismiss = { preview = null }) {
+            submit(plan, apply = true)
+        }
+    }
+    error?.let { message ->
+        AlertDialog(onDismissRequest = { error = null }, text = { Text(operationLabel(message)) },
+            confirmButton = { TextButton({ error = null }) { Text(stringResource(R.string.close_label)) } })
+    }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+private fun String.packageQuery() = take(256).map { if (it.isISOControl()) ' ' else it }.joinToString("")
+
 @Composable
-internal fun PackageCard(row: GuestPackage, selected: Boolean, compact: Boolean, expanded: Boolean, canLoad: Boolean,
-    select: (Boolean) -> Unit, expand: () -> Unit, loadDetails: (() -> Unit)? = null) {
-    val status = when { row.updateAvailable -> R.string.package_update_available; row.installed != null -> R.string.package_filter_installed; else -> R.string.package_available }
-    val tint = when { row.updateAvailable -> MaterialTheme.colorScheme.tertiary; row.installed != null -> MaterialTheme.colorScheme.primary; else -> MaterialTheme.colorScheme.onSurfaceVariant }
-    Surface(shape = MaterialTheme.shapes.medium, color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(Modifier.animateContentSize()) {
-            Row(Modifier.fillMaxWidth().clickable(onClick = expand).padding(end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(selected, select, modifier = Modifier.semantics { contentDescription = row.name })
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(row.name, style = MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (!compact && !expanded) Text(row.description.ifBlank { row.candidate ?: row.installed ?: "—" }.substringBefore('\n'), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(painterResource(if (row.updateAvailable) R.drawable.ic_refresh else if (row.installed != null) R.drawable.ic_check else R.drawable.ic_download), null, Modifier.size(14.dp), tint = tint)
-                        Text(stringResource(status), color = tint, style = MaterialTheme.typography.labelSmall)
-                        if (!compact && !expanded) Text(row.architecture, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                Icon(painterResource(if (expanded) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down), null, Modifier.padding(start = 6.dp).size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun PackageActivity(manager: EnvironmentManager, id: String, working: Boolean) {
+    val outcomes by manager.packageResults.collectAsStateWithLifecycle()
+    val outputs by manager.packageOutput.collectAsStateWithLifecycle()
+    val output = outputs[id]
+    var expanded by rememberSaveable(id) { mutableStateOf(false) }
+    Column {
+        if (!working) outcomes[id]?.let { result ->
+            Text(operationLabel(result), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall,
+                color = if (result == "Complete") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+        }
+        if (!output.isNullOrBlank()) {
+            TextButton({ expanded = !expanded }) {
+                Icon(painterResource(if (expanded) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down), null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.package_output))
             }
-            AnimatedVisibility(expanded) {
-                Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HorizontalDivider()
-                    loadDetails?.let { load -> TextButton(enabled = canLoad, onClick = load) { Icon(painterResource(R.drawable.ic_download), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.package_load_details)) } }
-                    SelectionContainer { Text(row.description.ifBlank { stringResource(R.string.package_description_missing) }, style = MaterialTheme.typography.bodyMedium) }
-                    Text(stringResource(R.string.package_versions, row.installed ?: "—", row.candidate ?: "—"), style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr))
-                    Text(ltr(listOf(row.architecture, row.repository).filter(String::isNotBlank).joinToString(" · ")),
-                        style = MaterialTheme.typography.bodySmall)
-                    Text(stringResource(R.string.package_install_size) + ": " + (row.installedBytes?.let { android.text.format.Formatter.formatShortFileSize(LocalContext.current, it) } ?: stringResource(R.string.package_size_unknown)), style = MaterialTheme.typography.labelMedium)
-                    row.candidateInstalledBytes?.let { Text(stringResource(R.string.package_candidate_size) + ": " + android.text.format.Formatter.formatShortFileSize(LocalContext.current, it), style = MaterialTheme.typography.labelMedium) }
-                    row.downloadBytes?.let { Text(stringResource(R.string.package_download_size) + ": " + android.text.format.Formatter.formatShortFileSize(LocalContext.current, it), style = MaterialTheme.typography.labelMedium) }
-                }
+            if (expanded) PackageOutput(output)
+        }
+    }
+}
+
+@Composable
+private fun PackageStart(
+    supported: Boolean, instances: Int, busy: Boolean, install: () -> Unit, environments: () -> Unit, vm: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (!supported) {
+            DistroStart(false, vm)
+            SettingsHint(stringResource(R.string.routes_vm_package_choice))
+        } else {
+            FeatureEmptyState(R.drawable.ic_list,
+                stringResource(if (instances == 0) R.string.routes_package_empty else R.string.routes_package_empty_pending),
+                stringResource(if (instances == 0) R.string.routes_package_empty_hint else R.string.routes_package_pending_hint))
+            if (instances < 20) Button(install, Modifier.fillMaxWidth(), enabled = !busy) {
+                Icon(painterResource(R.drawable.ic_add), null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.install_linux))
             }
+            if (busy) SettingsHint(stringResource(R.string.operations_busy_hint))
+        }
+        if (instances > 0 || !supported) TextButton(environments, Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.manage_environments))
+        }
+        if (supported) SettingsGroup {
+            NavigationRow(R.drawable.ic_guest_vm, stringResource(R.string.routes_optional_vm),
+                stringResource(R.string.routes_vm_intro), vm)
         }
     }
 }

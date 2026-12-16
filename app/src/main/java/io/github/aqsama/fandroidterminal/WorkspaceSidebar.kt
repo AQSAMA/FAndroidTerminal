@@ -40,7 +40,7 @@ internal fun WorkspaceSidebar(
     navigate: (Screen) -> Unit, select: (TerminalSession) -> Unit, action: (TerminalSession, String) -> Unit, newSession: (String?) -> Unit,
     launchers: List<CliLauncher> = emptyList(), launchTool: (CliLauncher) -> Unit = {}, commands: () -> Unit,
     recent: List<String> = emptyList(), chooseEnvironment: (() -> Unit)? = null,
-    compact: Boolean = false, canOpen: Boolean = true, close: (() -> Unit)? = null,
+    compact: Boolean = false, canOpen: Boolean = true, close: (() -> Unit)? = null, toolsInitiallyOpen: Boolean = false,
 ) {
     val entries = sessions.map { session -> key(session.id) { session.listEntry() } }
     WorkspaceSidebarContent(
@@ -48,7 +48,7 @@ internal fun WorkspaceSidebar(
         select = { id -> sessions.firstOrNull { it.id == id }?.let(select) },
         action = { id, command -> sessions.firstOrNull { it.id == id }?.let { action(it, command) } },
         newSession = newSession, launchers = launchers, launchTool = launchTool, commands = commands,
-        recent = recent, chooseEnvironment = chooseEnvironment, compact = compact, canOpen = canOpen, close = close,
+        recent = recent, chooseEnvironment = chooseEnvironment, compact = compact, canOpen = canOpen, close = close, toolsInitiallyOpen = toolsInitiallyOpen,
     )
 }
 
@@ -62,7 +62,7 @@ internal fun WorkspaceSidebarContent(
     recent: List<String> = emptyList(), chooseEnvironment: (() -> Unit)? = null,
     compact: Boolean = false, canOpen: Boolean = true, close: (() -> Unit)? = null,
 ) {
-    var tools by rememberSaveable { mutableStateOf(toolsInitiallyOpen) }
+    var tools by rememberSaveable(toolsInitiallyOpen) { mutableStateOf(toolsInitiallyOpen) }
     var query by rememberSaveable { mutableStateOf("") }
     val allArchived = sessions.isNotEmpty() && sessions.all { it.archived }
     var archived by rememberSaveable(allArchived) { mutableStateOf(archivedInitiallyExpanded || allArchived) }

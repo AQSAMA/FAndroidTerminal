@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_draft_reason">المعاينة للقراءة فقط ما دامت الجلسات مفتوحة. عدّل مسودة الآن واحفظها بعد إغلاق الجلسات، أو عدّل الملف في الطرفية.</string>
+    <string name="live_draft_edit">تعديل مسودة</string>
+    <string name="live_draft_same_file">المعاينة للقراءة فقط ما دامت الجلسات مفتوحة. التعديل في الطرفية يغيّر الملف لا مسودتك.</string>
+    <string name="live_draft_other_file">المعاينة للقراءة فقط ما دامت الجلسات مفتوحة. أغلق المسودة الحالية قبل بدء أخرى.</string>
+    <string name="live_draft_pending">المعاينة للقراءة فقط. أكمل عملية الملفات المعلّقة قبل بدء مسودة.</string>
+    <string name="live_draft_memory">المسودة في الذاكرة فقط. يمكنك الحفظ بعد إغلاق كل جلسات هذه البيئة، حتى المؤرشفة. إذا أوقف ⁦Android⁩ التطبيق فستفقد تعديلاتك غير المحفوظة.</string>
+    <string name="live_draft_reload">إعادة تحميل الملف</string>
+    <string name="live_draft_reload_warning">هل تريد تجاهل تعديلاتك غير المحفوظة وتحميل الملف الحالي من هذه البيئة؟</string>
+    <string name="live_draft_program">محرّر البيئة: %1$s</string>
+    <string name="live_draft_terminal_warning">الحفظ يغيّر الملف الأصلي. يمكن للجلسات الأخرى تعديله أيضًا.</string>
+    <string name="live_draft_nano">للحفظ اضغط ⁦Ctrl+O⁩ ثم ⁦Enter⁩. للخروج اضغط ⁦Ctrl+X⁩.</string>
+    <string name="live_draft_vi">للتعديل اضغط ⁦i⁩. للحفظ والخروج اضغط ⁦Esc⁩ ثم اكتب ⁦:wq⁩ واضغط ⁦Enter⁩. لتجاهل التعديلات اكتب ⁦:q!⁩ بدلًا من ذلك.</string>
+</resources>

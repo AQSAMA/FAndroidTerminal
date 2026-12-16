@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="folio_session_count">الجلسات: %1$d</string>
+    <string name="folio_private_edit">تحرير مسودة خاصة</string>
+    <string name="folio_review">مراجعة الجلسات</string>
+    <string name="folio_browse_busy">تصفّح أثناء الاستخدام</string>
+    <string name="folio_recommended">ننصح به لاستخدام Git وPython</string>
+    <string name="folio_offline_vm">آلة لينكس بلا اتصال</string>
+    <string name="folio_vm_optional">تنزيل الحزم اختياري</string>
+    <string name="folio_more_browser">توسيع الجزء العلوي</string>
+    <string name="folio_more_terminal">توسيع مساحة الطرفية</string>
+</resources>

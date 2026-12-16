@@ -17,4 +17,14 @@ class ToolReturnTest {
         val target = ToolReturn.from(Screen.Packages(null, "git"), "two")
         assertEquals(Screen.Packages("two", "git"), target?.screen)
     }
+
+    @Test fun splitDraftSurvivesItsLastShellAndReturnsOnlyToItsOwnFiles() {
+        val files = Screen.Files("original")
+        val point = requireNotNull(ToolReturn.from(files, "original"))
+        org.junit.Assert.assertEquals(files, point.afterReview(true, 0, Screen.Terminal))
+        org.junit.Assert.assertNull(point.afterReview(true, 1, Screen.Terminal))
+        org.junit.Assert.assertNull(point.afterReview(true, 0, Screen.Files("other")))
+        org.junit.Assert.assertNull(point.afterReview(false, 0, Screen.Terminal))
+        org.junit.Assert.assertNull(ToolReturn.from(Screen.Packages("other"), "other")?.afterReview(true, 0, Screen.Terminal))
+    }
 }

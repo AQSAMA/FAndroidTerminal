@@ -89,6 +89,7 @@ internal class DockActions(
     val textSize: () -> Unit,
     val toggleKeyboard: (() -> Unit)? = null,
     val imeVisible: Boolean = false,
+    val menu: () -> Unit = {},
 )
 
 internal fun quickKeyCode(label: String): Int? = when (label) {
@@ -236,7 +237,7 @@ internal fun TerminalKeyControls(
                             if (actions != null) {
                                 DockDivider()
                                 if (rows.keyboardInExpanded) DockKeyboard(actions, enabled)
-                                DockMenu(enabled, selection, actions, compactActions)
+                                DockIcon(R.drawable.ic_more, stringResource(R.string.terminal_input_menu), true, actions.menu)
                             }
                         }
                     }
@@ -404,21 +405,24 @@ private fun DockIcon(icon: Int, label: String, enabled: Boolean, click: () -> Un
     IconButton(click, Modifier.size(control), enabled = enabled) { Icon(painterResource(icon), label, Modifier.size(20.dp)) }
 }
 
+/** The sheet lives with its session, not an IME-dependent row that can
+ * disappear as soon as Android moves focus to the popup window. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DockMenu(enabled: Boolean, selection: SelectionController?, actions: DockActions, compactActions: Boolean) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        IconButton({ open = true }, Modifier.size(control)) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.terminal_input_menu)) }
-        DropdownMenu(open, { open = false }) {
-            if (compactActions) {
-                ActionMenuItem(stringResource(R.string.paste_label), R.drawable.ic_paste, enabled) { open = false; actions.paste() }
-                ActionMenuItem(stringResource(R.string.commands_title), R.drawable.ic_commands) { open = false; actions.commands() }
-                HorizontalDivider()
-            }
-            ActionMenuItem(stringResource(R.string.select_visible_text), R.drawable.ic_copy, selection != null) { open = false; selection?.selectAllVisible() }
-            ActionMenuItem(stringResource(R.string.write_command), R.drawable.ic_edit, enabled) { open = false; actions.compose() }
-            ActionMenuItem(stringResource(R.string.terminal_text_size), R.drawable.ic_text_size) { open = false; actions.textSize() }
-            ActionMenuItem(stringResource(R.string.customize_quick_keys), R.drawable.ic_keyboard) { open = false; actions.customize() }
+internal fun SessionInputSheet(
+    enabled: Boolean, selection: SelectionController?, actions: DockActions, dismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp)) {
+            SheetHeader(stringResource(R.string.terminal_input_menu), dismiss)
+            ActionMenuItem(stringResource(R.string.write_command), R.drawable.ic_edit, enabled) { dismiss(); actions.compose() }
+            ActionMenuItem(stringResource(R.string.commands_title), R.drawable.ic_commands) { dismiss(); actions.commands() }
+            ActionMenuItem(stringResource(R.string.paste_label), R.drawable.ic_paste, enabled) { dismiss(); actions.paste() }
+            ActionMenuItem(stringResource(R.string.select_visible_text), R.drawable.ic_copy, selection != null) { dismiss(); selection?.selectAllVisible() }
+            HorizontalDivider()
+            ActionMenuItem(stringResource(R.string.terminal_text_size), R.drawable.ic_text_size) { dismiss(); actions.textSize() }
+            ActionMenuItem(stringResource(R.string.customize_quick_keys), R.drawable.ic_keyboard) { dismiss(); actions.customize() }
         }
     }
 }

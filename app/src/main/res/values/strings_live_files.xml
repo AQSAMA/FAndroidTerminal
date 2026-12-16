@@ -14,7 +14,6 @@
     <string name="live_too_large">Larger than the 64 KiB preview limit</string>
     <string name="files_wait_for_close">Wait for the terminal to finish closing before opening Files.</string>
     <string name="live_elevated">Live previews pause while any root, Shizuku or root-chroot session is open, including archived sessions. You can still browse from the terminal.</string>
-    <string name="live_draft_locked">Your draft stays open. Close this environment’s sessions, including archived sessions, to save changes.</string>
     <string name="live_browse">Browse without closing this draft</string>
     <string name="live_return_draft">Back to draft</string>
 </resources>

@@ -22,7 +22,7 @@ import java.net.URL
 
 private const val host = "unkernel.fandroid.invalid"
 private val files = setOf("index.html", "web.mjs", "core.mjs", "xterm.mjs", "addon-fit.mjs", "xterm.css", "console.css", "console.mjs")
-private val phases = setOf("active", "sync", "off", "busy", "unsaved", "ended", "error", "unsupported")
+private val phases = setOf("downloads", "active", "sync", "off", "busy", "unsaved", "ended", "error", "unsupported")
 
 /** An origin private to this guest. No file:// URLs, JS interfaces, external navigation or WebView permissions. */
 @SuppressLint("SetJavaScriptEnabled")

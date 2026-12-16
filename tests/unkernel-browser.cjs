@@ -157,13 +157,22 @@ async function main() {
       assert.ok(await toggle.evaluate(button => document.activeElement === button));
       assert.equal(await sent(), drafted, 'Keyboard activation of disclosure is not terminal Enter');
       assert.equal(await executed(), false);
+      // Record the synchronous PTY delta at the end of this actual click. Once
+      // Playwright regains control, the shell may have queried xterm for cursor
+      // position already; that reply is not a second user keystroke.
+      await enter.evaluate((button, start) => button.addEventListener('click', () => {
+        window.atEnter = window.ptyWrites.slice(start);
+      }, {once: true}), drafted);
       await enter.click();
-      assert.equal(await sent(), drafted + 1);
-      assert.equal(await page.evaluate(() => window.ptyWrites.at(-1)), '\r');
+      assert.deepEqual(await page.evaluate(() => window.atEnter), ['\r']);
       assert.ok(await inputFocused());
       await page.waitForFunction(() => window.screenText().split('\n').some(line => line.trim() === '2809'));
       // The new prompt performs its normal xterm status exchange after command output.
       await page.waitForFunction(() => window.screenText().trim().endsWith('⇒'));
+      const afterInput = await page.evaluate(start => window.ptyWrites.slice(start), drafted);
+      assert.equal(afterInput[0], '\r');
+      assert.deepEqual(afterInput.slice(1).filter(data => !/^\x1b\[\d+;\d+R$/.test(data)), [],
+        'No extra input beyond xterm cursor status responses');
       const afterCommand = await sent();
       await page.screenshot({path: path.join(stage, 'unkernel-dock-expanded.png')});
       await collapse.click();
@@ -376,6 +385,19 @@ async function main() {
     await page.click('#packages');
     assert.ok(await page.locator('#add').isHidden());
     assert.ok(await page.locator('#maintenance').isHidden());
+    const requested = network;
+    const reviewDownloads = page.getByRole('button', {name: 'Review package downloads', exact: true});
+    await page.screenshot({path: path.join(stage, 'unkernel-offline.png')});
+    await reviewDownloads.evaluate(el => el.click());
+    assert.equal(await page.title(), 'active', 'scripts cannot approve or initiate a review');
+    for (let repeat = 0; repeat < 2; repeat++) {
+      await reviewDownloads.tap();
+      assert.equal(await page.title(), 'downloads');
+      await page.evaluate(() => window.acknowledgePackageReview());
+      assert.equal(await page.title(), 'active');
+      assert.ok(await page.locator('#add').isHidden());
+      assert.equal(network, requested);
+    }
     assert.ok(await page.evaluate(() => window.closeManager()));
     await stop();
     await page.setViewportSize({width: 338, height: 420});

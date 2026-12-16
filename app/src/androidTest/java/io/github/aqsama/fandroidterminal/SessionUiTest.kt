@@ -183,7 +183,9 @@ class SessionUiTest {
         withRunningSession { _, session ->
             val emulator = session.emulator
             openInputMenu()
-            rule.onNodeWithText(rule.activity.getString(R.string.write_command)).performClick()
+            val write = rule.activity.getString(R.string.write_command)
+            rule.waitUntil(10_000) { rule.onAllNodes(hasText(write)).fetchSemanticsNodes().size == 1 }
+            rule.onNodeWithText(write).assertIsDisplayed().performClick()
             rule.onNodeWithText(rule.activity.getString(R.string.command_label)).performTextInput("printf '\\nhttps://draft-proof.invalid/%s\\n' completed")
             rule.onNodeWithText(rule.activity.getString(R.string.review_and_send)).performClick()
             rule.onNodeWithText(rule.activity.getString(R.string.run_label)).performClick()

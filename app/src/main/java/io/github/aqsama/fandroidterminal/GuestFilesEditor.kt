@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun GuestFilesEditor(
     draft: EditorDraft,
@@ -38,19 +39,40 @@ internal fun GuestFilesEditor(
     save: () -> Unit = {},
     copy: () -> Unit = {},
     close: () -> Unit = {},
+    active: Boolean = true,
+    reload: (() -> Unit)? = null,
 ) {
     val path = draft.path ?: return
     val state = draft.files
-    val writable = owners == 0 && busy == null
+    val writable = active && owners == 0 && busy == null && state.running == null
     var validation by remember(path) { mutableStateOf<Int?>(null) }
     val rendered = draft.text
+    var confirmReload by remember(draft, path, rendered, writable) { mutableStateOf(false) }
+    fun requestReload() {
+        if (!writable || reload == null || draft.path != path) return
+        if (draft.dirty) confirmReload = true else reload()
+    }
+    if (confirmReload && writable && reload != null) {
+        AlertDialog(onDismissRequest = { confirmReload = false },
+            title = { Text(stringResource(R.string.live_draft_reload)) },
+            text = { Text(stringResource(R.string.live_draft_reload_warning)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmReload = false
+                    if (draft.path == path && draft.text == rendered) reload()
+                }) { Text(stringResource(R.string.live_draft_reload)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmReload = false }) { Text(stringResource(R.string.cancel_label)) }
+            })
+    }
     val bytes = remember(rendered) { rendered.toByteArray().size }
     // Only in-memory offsets and the activity-owned draft survive recreation. Never put the
     // megabyte-sized document, a page or clipboard contents in a saved-state Bundle.
     val pages = remember(path, rendered) { draftPages(rendered) }
     val pageIndex = state.page.coerceIn(0, pages.lastIndex)
     val page = pages[pageIndex]
-    var cursor by remember(path, pageIndex) { mutableStateOf(TextFieldValue(page.slice(rendered),
+    var cursor by remember(draft, path, pageIndex) { mutableStateOf(TextFieldValue(page.slice(rendered),
         TextRange(state.offset.coerceIn(0, page.end - page.start)))) }
     val code = page.slice(rendered)
     val value = if (cursor.text == code) cursor else TextFieldValue(code, TextRange(state.offset.coerceIn(0, code.length)))
@@ -58,8 +80,11 @@ internal fun GuestFilesEditor(
         state.page = index
         state.offset = 0
     }
+    // A disposed split pane must not send a final IME update into its replacement.
+    val input = remember(draft, path, pageIndex, active) { DraftInput(active) }
+    DisposableEffect(input) { onDispose { input.active = false } }
     fun edit(next: TextFieldValue) {
-        if (draft.path != path) return
+        if (!input.active || state.running != null || draft.path != path) return
         // Two IME edits may land before recomposition. The page offsets belong to the
         // immutable source that the editor displayed, not the preceding callback's draft.
         if (next.text != cursor.text || cursor.text != code) {
@@ -97,8 +122,18 @@ internal fun GuestFilesEditor(
                     color = if (draft.dirty) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Button(onClick = save, enabled = writable && draft.dirty, contentPadding = PaddingValues(horizontal = 14.dp)) {
-                Text(stringResource(R.string.save_label))
+            if (owners > 0) {
+                // Keep both exits in reach even with the IME up in a split pane.
+                if (browse != null) IconButton(onClick = browse) {
+                    Icon(painterResource(R.drawable.ic_files), stringResource(R.string.live_browse))
+                }
+                IconButton(onClick = terminal) {
+                    Icon(painterResource(R.drawable.ic_terminal), stringResource(R.string.return_to_terminal))
+                }
+            } else {
+                Button(onClick = save, enabled = writable && draft.dirty, contentPadding = PaddingValues(horizontal = 14.dp)) {
+                    Text(stringResource(R.string.save_label))
+                }
             }
             Box {
                 var menu by remember { mutableStateOf(false) }
@@ -107,6 +142,10 @@ internal fun GuestFilesEditor(
                 }
                 DropdownMenu(menu, { menu = false }) {
                     ActionMenuItem(stringResource(R.string.ff_save_copy), R.drawable.ic_copy, writable) { menu = false; copy() }
+                    if (reload != null) ActionMenuItem(stringResource(R.string.live_draft_reload), R.drawable.ic_refresh, writable) {
+                        menu = false
+                        requestReload()
+                    }
                     ActionMenuItem(stringResource(R.string.full_path), R.drawable.ic_info) { menu = false; pathInfo() }
                 }
             }
@@ -116,20 +155,29 @@ internal fun GuestFilesEditor(
             Column(Modifier.fillMaxSize()) {
                 Column(Modifier.heightIn(max = limit).verticalScroll(rememberScrollState())) {
                     if (owners > 0) {
-                        FileFeedback(stringResource(R.string.live_draft_locked), action = manage, actionText = R.string.ff_sessions)
-                        if (browse != null) TextButton(onClick = browse) { Text(stringResource(R.string.live_browse)) }
-                        TextButton(onClick = terminal) { Text(stringResource(R.string.return_to_terminal)) }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.live_draft_memory), Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            TextButton(onClick = manage) { Text(stringResource(R.string.ff_sessions)) }
+                        }
                     } else if (busy != null) {
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                         SettingsHint(busy)
-                    } else if (problem != null) FileFeedback(problem, true, copy, R.string.ff_save_copy)
-                    else if (notice != null) FileFeedback(notice, action = { state.notice = null })
+                    } else if (problem != null) {
+                        FileFeedback(problem, error = true)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton(onClick = copy, enabled = writable) { Text(stringResource(R.string.ff_save_copy)) }
+                            if (reload != null) TextButton(onClick = ::requestReload, enabled = writable) {
+                                Text(stringResource(R.string.live_draft_reload))
+                            }
+                        }
+                    } else if (notice != null) FileFeedback(notice, action = { state.notice = null })
                     validation?.let { FileFeedback(stringResource(it), true, { validation = null }) }
                 }
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     key(pageIndex) {
                         TextField(value, ::edit, modifier = Modifier.fillMaxWidth().weight(1f),
-                            readOnly = state.running != null,
+                            readOnly = !active || state.running != null,
                             textStyle = MaterialTheme.typography.bodyMedium.copy(
                                 fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, autoCorrectEnabled = false),
@@ -163,3 +211,5 @@ internal fun GuestFilesEditor(
         }
     }
 }
+
+private class DraftInput(var active: Boolean)

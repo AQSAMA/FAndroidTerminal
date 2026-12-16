@@ -37,7 +37,7 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TerminalApp(service: TerminalService?, workspace: WorkspaceState, preferences: Preferences) {
+fun TerminalApp(service: TerminalService?, workspace: WorkspaceState, preferences: Preferences, retryLink: (() -> Unit)? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val navigator = rememberNavigator()
@@ -95,7 +95,7 @@ fun TerminalApp(service: TerminalService?, workspace: WorkspaceState, preference
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             // The VM owns Back while its disk is mounted. A persistent rail must not bypass
             // its confirmation and sync path, even when a foldable changes width.
-            val wide = maxWidth >= 1080.dp && screen != Screen.Unkernel && screen != Screen.Terminal
+            val wide = service != null && maxWidth >= 1080.dp && screen != Screen.Unkernel && screen != Screen.Terminal
             val drawer = remember { SessionNavigatorState() }
             fun closeDrawer() { scope.launch { drawer.close() } }
             LaunchedEffect(controller.drawerRequests) { if (controller.drawerRequests > 0 && !wide) drawer.open() }
@@ -139,7 +139,10 @@ fun TerminalApp(service: TerminalService?, workspace: WorkspaceState, preference
                         transitionSpec = {
                             (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { it / 12 }) togetherWith fadeOut(tween(90))
                         }) { destination ->
-                        if (service == null) Box(Modifier.fillMaxSize()) { CircularProgressIndicator(Modifier.align(Alignment.Center)) }
+                        if (destination == Screen.Unkernel) UnkernelScreen {
+                            if (navigator.current == Screen.Unkernel) navigator.pop()
+                        }
+                        else if (service == null) ConnectionPane(retryLink)
                         else if (destination == Screen.Terminal) TerminalWorkspace(controller, service, workspace, selected, sessions, environments,
                             openDrawer = { scope.launch { drawer.open() } }, drawerBlocksInput = screen != Screen.Terminal || (!wide && drawer.inputBlocked),
                             terminalBounds = { drawer.openingBounds = it }, onSelection = { selection = it })
@@ -154,7 +157,22 @@ fun TerminalApp(service: TerminalService?, workspace: WorkspaceState, preference
                 sidebar = { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLow) { sidebar() } }, content = content)
         }
     }
-    Overlays(controller, workspace, sessions, environments, selected)
+    if (service != null && screen != Screen.Unkernel) Overlays(controller, workspace, sessions, environments, selected)
+}
+
+@Composable
+internal fun ConnectionPane(retry: (() -> Unit)?) {
+    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        if (retry == null) CircularProgressIndicator()
+        else Column(Modifier.widthIn(max = 440.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(stringResource(R.string.link_failed), style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.link_failed_detail), style = MaterialTheme.typography.bodyMedium)
+            Button(onClick = retry, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.link_retry))
+            }
+        }
+    }
 }
 
 @Composable

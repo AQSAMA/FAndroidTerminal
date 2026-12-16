@@ -61,12 +61,22 @@ def summarize(trials):
     frames = {}
     for phase in ("ime", "typing", "switch"):
         records = [r for t in trials for r in t["frames_ns"][phase]]
-        if any(type(d) is not int or d <= 0 or type(lost) is not int or lost < 0 for _, d, lost in records):
-            raise ValueError("Missing Android frame deadline or invalid callback loss count")
-        missed = sum(total > deadline for total, deadline, _ in records)
-        frames[phase] = dict(distribution([x[0] for x in records]), missed_deadlines=missed,
-                             missed_pct=round(100 * missed / len(records), 3),
-                             lost_reports=sum(x[2] for x in records))
+        if any(type(d) is not int or type(lost) is not int or lost < 0 for _, d, lost in records):
+            raise ValueError("Invalid Android frame metric or callback loss count")
+        # The emulator can report zero or negative budgets (including whole
+        # negative multiples of the display interval). Keep every duration,
+        # identify these rows separately, and bound rather than invent misses.
+        known = [(total, deadline) for total, deadline, _ in records if deadline > 0]
+        missed = sum(total > deadline for total, deadline in known)
+        unknown = len(records) - len(known)
+        frames[phase] = dict(
+            distribution([x[0] for x in records]),
+            positive_deadlines=len(known), unclassified_deadlines=unknown,
+            missed_deadlines=missed,
+            missed_pct=round(100 * missed / len(known), 3) if known else None,
+            missed_bounds_pct=[round(100 * n / len(records), 3) for n in (missed, missed + unknown)],
+            lost_reports=sum(x[2] for x in records),
+        )
     return {"latency": samples, "frames": frames,
             "ctrl_tab_ime_reopens": sum(t["ctrl_tab_ime_reopens"] for t in trials)}
 
@@ -89,8 +99,9 @@ def summary(directory, base, head):
                   f"{new['median_ms'] - old['median_ms']:+.3f}/{new['p95_ms'] - old['p95_ms']:+.3f}")
             if category == "frames":
                 for arm, stats in (("base", old), ("head", new)):
-                    print(f"  {arm}: missed {stats['missed_deadlines']}/{stats['n']} "
-                          f"({stats['missed_pct']}%), lost metrics reports {stats['lost_reports']}")
+                    print(f"  {arm}: missed {stats['missed_deadlines']}/{stats['positive_deadlines']} "
+                          f"positive deadlines, {stats['unclassified_deadlines']} unclassified; "
+                          f"bounds {stats['missed_bounds_pct']}%, lost reports {stats['lost_reports']}")
     print("Debug emulator, not phone. Pixel timings include readback; deadline misses are not compositor drops.")
     (directory / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
 

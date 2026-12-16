@@ -2,7 +2,8 @@
 
 ## Start and switch a session
 
-The workbench opens in a running shell. Tap its name or press Ctrl+Shift+K
+The workbench opens in a running shell. For a notification shortcut back to
+it, choose **Device → Session notifications**. Tap its name or press Ctrl+Shift+K
 for **Sessions**, a searchable list ordered by recency. A wide screen can keep that
 index beside the terminal. The return-arrow shortcut switches directly to the
 last running peer in the same ordinary context; it never jumps to a privileged
@@ -42,7 +43,11 @@ A change of active session cannot silently retarget a command you’re reviewing
 2. In regular PRoot, **Files** opens a browser above the terminal on a phone or
    next to it on a wide screen. Expand to use the full browser. Its path is the
    last folder browsed, not a path parsed from shell output. Live sessions allow
-   read-only directory and small text previews when safe. **New shell here**
+   read-only directory and small text previews when safe. From a text preview
+   you can edit a private draft before stopping any jobs. This draft lives only
+   in memory. Save it after closing that environment’s sessions, before exiting
+   the app. If another process changed the file, save a copy or explicitly
+   reload the disk version; no edits are queued for later. **New shell here**
    opens an ordinary PRoot shell at the selected folder. **Edit in terminal**
    checks for installed guest editors, shows the file and program for confirmation
    and passes the path as one argument to a fresh PRoot session. It does not
@@ -52,8 +57,11 @@ A change of active session cannot silently retarget a command you’re reviewing
    changes and ownership operations use **Review sessions**. Archiving alone
    does not release a lock. **Keep working and return later** pins a shortcut,
    not a queued operation. Confirm every change yourself.
-3. **Packages** searches and filters the selected environment's catalog. Refresh
-   potentially stale metadata, select packages and review the operation before
+3. **Packages** searches and filters the selected environment’s catalog.
+   The most recent snapshot is searchable while sessions run. When idle,
+   **Read local list** uses the environment’s own metadata. **Download indexes**
+   refreshes it from its repositories. Neither installs packages. Select
+   packages and review the proposed installation, update or removal before
    applying it. A preview is advisory; the repository can change. Bulk selections
    for several environments execute separately, not as one transaction. If a
    cancel or failure leaves partial package changes, use the scoped repair action;
@@ -77,6 +85,10 @@ An integrity failure rejects the file before activation, leaving the VM disk alo
 For a storage error, check free space and retry. Update Android System WebView if
 the JSPI support check fails. Alpine VM package
 downloads are off by default: enable them for a session only when you need tools.
+If you are already offline, **Packages → Review package downloads** lets you
+review a one-session restart. Save open files first: the restart ends your Linux
+processes and requires a successful disk save. Cancel to stay offline. A failed
+save or a forced stop does not carry download permission forward.
 Inside the guest, **Packages** installs a tool, refreshes the index or upgrades
 packages; expand **Command output** for details. It cannot install Android APKs.
 

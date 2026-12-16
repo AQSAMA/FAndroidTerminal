@@ -81,7 +81,7 @@ class Screenshots {
         val current = tabs.first { it.entry.id == selected }
         val model = StudioModel(current, tabs, if (firstRun) listOf("s1") else listOf(selected, "s3", "s1"),
             null, true, typing, if (current.entry.environmentId == null) null else "/root/app", null, firstRun,
-            Color(scheme.background), Color(scheme.foreground), supportsIntegrated = supported)
+            Color(scheme.background), Color(scheme.foreground), supportsIntegrated = supported, sessionCount = if (firstRun) 1 else sessions.size)
         val acts = StudioActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
         val files: @Composable (() -> Unit) -> Unit = {
             val directory = ReadOnlyGuestFiles.Directory(listOf(
@@ -93,7 +93,7 @@ class Screenshots {
             ReadOnlyFilesContent(debian.name, 3, "/root/app", directory, false, false, { _, _ -> }, {}, {}, {}, onNewShell = {})
         }
         FolioWorkspace(model, acts, initial = if (typing || expanded) StudioMode.Focus else mode,
-            directory = { close -> Directory(selected, compact = true, close = close) },
+            directory = { tools, close -> Directory(selected, compact = true, close = close, tools = tools) },
             files = files) { showKeys, _ ->
             Column(Modifier.fillMaxSize()) {
                 val entry = current.entry
@@ -108,10 +108,10 @@ class Screenshots {
     }
 
     @Composable
-    private fun Directory(selected: String, compact: Boolean = false, close: (() -> Unit)? = null) {
+    private fun Directory(selected: String, compact: Boolean = false, close: (() -> Unit)? = null, tools: Boolean = false) {
         WorkspaceSidebarContent(Screen.Terminal, emptySet(), sessions, listOf(debian, ubuntu),
             selected, {}, {}, { _, _ -> }, {}, recent = listOf("s2", "s3", "s1"),
-            chooseEnvironment = {}, compact = compact, close = close)
+            chooseEnvironment = {}, compact = compact, close = close, toolsInitiallyOpen = tools)
     }
 
     @Test fun workspace() = shot("01-workspace-dark") { Workspace(it) }
@@ -324,7 +324,7 @@ class Screenshots {
 
     @Test fun livePreview() = destination("36-live-preview", Screen.Files("d1"), dark = false) {
         val text = ReadOnlyGuestFiles.Text("# App notes\n\n- Test the new parser.\n- Keep the original data.\n")
-        ReadOnlyFilesContent(debian.name, 3, "/root/app/README.md", text, true, false, { _, _ -> }, {}, {}, {}, onEditInTerminal = {})
+        ReadOnlyFilesContent(debian.name, 3, "/root/app/README.md", text, true, false, { _, _ -> }, {}, {}, {}, onEditInTerminal = {}, onEditDraft = {})
     }
 
     @Test fun chooseSession() = shot("37-new-session") {
@@ -360,7 +360,7 @@ class Screenshots {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     androidx.compose.material3.Text(stringResource(R.string.live_context_edit_terminal),
                         style = MaterialTheme.typography.headlineSmall)
-                    TerminalEditorReviewContent(debian.name, "/root/app/README.md", LiveGuestEditor.Vim.display)
+                    TerminalEditorReviewContent(debian.name, "/root/app/README.md", LiveGuestEditor.Vim)
                 }
             }
         }
@@ -414,4 +414,27 @@ class Screenshots {
 
     @Config(sdk = [35], qualifiers = "w320dp-h640dp-xhdpi")
     @Test fun firstVm() = shot("54-first-shell-vm") { Workspace(it, selected = "s1", firstRun = true, supported = false) }
+
+    @Test fun packagesWithSessions() = shot("55-packages-with-sessions") {
+        Column(Modifier.padding(18.dp)) {
+            PackageCatalogHeader(debian, 3, 1, 1797451200000L, null, 73, false, false) {}
+        }
+    }
+    @Test fun reconnectFailure() = shot("56-reconnect-failure") { ConnectionPane {} }
+
+    @Test fun liveGuestDraft() = destination("57-live-draft", Screen.Files("d1")) {
+        GuestFilesEditor(remember { EditorDraft().apply {
+            path = "/root/app/main.kt"
+            baseline = "fun main() = println(\"Hello\")"
+            text = "fun main() {\n    val name = \"Folio\"\n    println(name)\n}"
+        } }, owners = 3, browse = {}, reload = {})
+    }
+
+    @Test fun draftConflicts() = destination("58-draft-conflict", Screen.Files("d1"), dark = false) {
+        GuestFilesEditor(remember { EditorDraft().apply {
+            path = "/root/app/main.kt"
+            baseline = "fun main() = println(\"Hello\")"
+            text = "fun main() = println(\"Folio\")"
+        } }, problem = "File changed outside the editor", reload = {})
+    }
 }

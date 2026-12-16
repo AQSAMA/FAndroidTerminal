@@ -31,4 +31,7 @@
     <string name="unkernel_force_body">قد تفقد الملفات غير المحفوظة وآخر التغييرات. لن يُمسح قرص لينكس الافتراضي.</string>
     <string name="unkernel_force_stop">إيقاف دون حفظ</string>
     <string name="unkernel_exit_hint">حفظ وخروج</string>
+    <string name="vm_allow_title">إعادة التشغيل مع تنزيل الحزم؟</string>
+    <string name="vm_allow_body">ستتوقف عمليات لينكس. احفظ الملفات المفتوحة أولًا. بعد نجاح حفظ القرص، سيُعاد تشغيل الجهاز الافتراضي مع السماح بالوصول إلى مستودع ألباين لجلسة واحدة فقط. ستبقى بقية اتصالات الشبكة معطّلة. لن تُثبّت أي حزمة تلقائيًا.</string>
+    <string name="vm_allow_action">حفظ وإعادة تشغيل</string>
 </resources>

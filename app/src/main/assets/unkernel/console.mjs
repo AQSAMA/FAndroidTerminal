@@ -206,10 +206,21 @@ const packButtons = ['install', 'update', 'upgrade', 'upgrade-confirm'];
 byId('about').textContent = mirror
   ? t('Install and update Linux tools from the Alpine repository. Your Android apps won’t change.',
       'ثبّت أدوات لينكس وحدّثها من مستودع ألباين. لن تتغيّر تطبيقات أندرويد.')
-  : t('This session is offline. Stop it and enable Alpine package downloads to install tools.',
-      'هذه الجلسة بلا شبكة. أوقفها وفعّل تنزيل حزم ألباين لتثبيت الأدوات.');
+  : t('This VM is offline. To get packages, review a restart with access to the Alpine mirror for one session.',
+      'هذا الجهاز الافتراضي بلا شبكة. لتنزيل الحزم، راجع خيار إعادة التشغيل مع الوصول إلى مستودع ألباين لجلسة واحدة.');
 if (!mirror) {
   for (const id of ['add', 'index-actions', 'maintenance']) byId(id).hidden = true;
+  const review = byId('review-downloads');
+  review.hidden = false;
+  review.textContent = t('Review package downloads', 'مراجعة تنزيل الحزم');
+  // Only the Android dialog can authorize a new boot. This origin remains offline.
+  review.onclick = event => {
+    if (event.isTrusted && manager.open && active && !stopping && !busy && saveWarning.hidden)
+      document.title = 'downloads';
+  };
+  window.acknowledgePackageReview = () => {
+    if (document.title === 'downloads') document.title = document.body.dataset.phase;
+  };
 }
 const newPackageForm = () => {
   byId('after-add').hidden = true;

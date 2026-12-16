@@ -17,9 +17,19 @@ does not expose a permanent navigation rail that could bypass it.
 
 ## Native terminal and environment data
 
+`WorkspaceLink` keeps one ticket per Activity registration. A disconnect lets
+Android restore that registration. Twelve visible seconds without a connection
+returns a retry action instead of an indefinite loading screen. Activity stop
+pauses this deadline without unbinding, so a document picker can safely return.
+Binding death gets at most one automatic retry before a successful connection.
+Destroying the Activity expires its ticket before unregistering. The VM has its
+own lifetime; a terminal service outage must not dismiss its save/exit flow.
+
 The foreground session service keeps PTYs when Activities recreate or the user
-switches apps; Android can still kill the process. A notification returns to the app
-or stops sessions. A new process does not pretend to resume old PTYs. Bytes, resize,
+switches apps; Android can still kill the process. The service still posts its
+foreground notification; Android controls visibility. On Android 13+, the
+optional drawer shortcut can be [enabled from Device](https://developer.android.com/develop/ui/compose/notifications/notification-permission)
+instead of interrupting the first terminal with a permission dialog. A new process does not pretend to resume old PTYs. Bytes, resize,
 exit and close are transport operations. Graphical tools use structured command
 results rather than terminal screen text. No growing Compose transcript substitutes
 for VT emulation. The terminal grid and command text remain LTR even in Arabic UI.
@@ -41,7 +51,11 @@ environments can still have their own sessions. Live Files can request a short
 read-only snapshot from a running integrated PRoot environment. The service
 checks session and operation ownership; the native reader confines paths to
 the private guest, rejects links, mounts and special files and caps text at
-64 KiB. No write or external-provider capability is shared. A separately reviewed live
+64 KiB. No write or external-provider capability is shared. A successful preview
+can seed a single private, in-memory draft per guest without releasing the lock.
+Idle save checks canonical path and baseline content again; a changed file
+requires explicit reload or a new destination. Content equality is not inode
+identity. Drafts survive Activity recreation, not process death. A separately reviewed live
 edit launches the chosen guest program with a literal path in a new ordinary
 PRoot session after rechecking the preview. The guest editor runs with the
 same file capabilities as other regular shells, not the app editor's exclusive

@@ -21,7 +21,6 @@
     <string name="live_context_return_terminal">العودة إلى الطرفية</string>
     <string name="live_context_copied">نُسخ المسار كوسيط واحد لأمر في الطرفية.</string>
     <string name="live_context_copy_failed">تعذّر نسخ المسار.</string>
-    <string name="live_context_review_app">التعديل في التطبيق · %1$s</string>
     <string name="live_context_edit_terminal">التعديل في الطرفية</string>
     <string name="live_context_session_cap">كل خانات الجلسات (%1$d) مشغولة. استخدم طرفية مفتوحة.</string>
     <string name="live_context_launch_busy">البيئة مشغولة. استخدم طرفية مفتوحة أو جرّب مجددًا.</string>
@@ -32,6 +31,5 @@
     <string name="live_context_editor_stale">تغيّر الملف أو تعذّر التحقق منه. حدّث المعاينة قبل فتح المحرّر.</string>
     <string name="live_context_open_editor">فتح المحرّر</string>
     <string name="live_context_editor_guest">البيئة: %1$s</string>
-    <string name="live_context_editor_program">محرّر البيئة</string>
     <string name="live_context_editor_mode">يفتح الملف في جلسة ⁦PRoot⁩ عادية جديدة. تستمر الجلسات المفتوحة في العمل، ولا يُثبَّت أي برنامج.</string>
 </resources>

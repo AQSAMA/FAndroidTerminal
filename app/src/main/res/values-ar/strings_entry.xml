@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="entry_guest">%1$s · ⁦PRoot⁩</string>
+    <string name="entry_actions">خيارات %1$s</string>
+    <string name="entry_args">الوسائط (%1$d)</string>
+    <string name="entry_run">تشغيل عبر ⁦PRoot⁩</string>
+</resources>

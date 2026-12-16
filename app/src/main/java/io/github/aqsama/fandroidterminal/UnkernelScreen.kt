@@ -30,6 +30,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -40,7 +42,7 @@ internal fun runtimeError(error: Exception): Int = when (error) {
     else -> R.string.unkernel_install_failed
 }
 
-internal enum class UnkernelStopDialog { Stop, Recover, Force }
+internal enum class UnkernelStopDialog { Stop, Recover, Force, Downloads }
 
 /** A WebView holds a live VM, not just a document. Retain across rotation, but never the old Activity. */
 @SuppressLint("StaticFieldLeak")
@@ -57,7 +59,9 @@ internal class UnkernelOwner : ViewModel() {
     private var inputAttempt = 0
     private var stopWatchdog: Job? = null
     private var job: Job? = null
+    private var mountedDownloads = false
     private var generation = 0
+    private val packageRestart = PackageRestart()
 
     fun check(context: Context) {
         if (state != null || installing) return
@@ -73,8 +77,13 @@ internal class UnkernelOwner : ViewModel() {
         }
     }
 
-    fun start(context: Context) {
+    fun start(context: Context) = boot(context, packages)
+
+    private fun boot(context: Context, downloads: Boolean) {
         if (installing || state == null || guest != null) return
+        // Consume the switch at entry, not after async verification. A failed boot,
+        // cancelled transfer or later return to this screen starts offline again.
+        packages = false
         progress = 0f
         error = 0
         phase = ""
@@ -94,7 +103,9 @@ internal class UnkernelOwner : ViewModel() {
                 state = UnkernelImage.State.Ready
                 phase = "boot"
                 val id = ++generation
-                guest = unkernelWebView(context, dir, packages) { status ->
+                currentCoroutineContext().ensureActive()
+                mountedDownloads = downloads
+                guest = unkernelWebView(context, dir, downloads) { status ->
                     if (id == generation) guestPhase(status)
                 }
             } catch (e: CancellationException) {
@@ -107,15 +118,27 @@ internal class UnkernelOwner : ViewModel() {
         }
     }
 
-    fun cancel() { job?.cancel() }
+    fun cancel() {
+        packages = false
+        packageRestart.clear()
+        job?.cancel()
+    }
 
     private fun saveUnconfirmed() {
+        packageRestart.clear()
         phase = "unsaved"
         stopDialog = UnkernelStopDialog.Recover
     }
 
     private fun guestPhase(status: String) {
         when (status) {
+            "downloads" -> {
+                // A page event may request a native review, NEVER grant network access.
+                if (!mountedDownloads && phase == "active" && stopDialog == null) {
+                    stopDialog = UnkernelStopDialog.Downloads
+                }
+                runCatching { guest?.evaluateJavascript("void window.acknowledgePackageReview?.()", null) }
+            }
             "sync" -> Unit // Native request owns its own deadline, even if the page hangs.
             "active" -> if (phase != "sync" && phase != "unsaved") phase = status
             "unsaved" -> {
@@ -124,8 +147,9 @@ internal class UnkernelOwner : ViewModel() {
             }
             else -> {
                 stopWatchdog?.cancel()
+                if (status != "off" || phase != "sync") packageRestart.clear()
                 phase = status
-                if (status == "off" || status == "crashed") stopDialog = null
+                if (status == "off" || status == "crashed" || stopDialog == UnkernelStopDialog.Downloads) stopDialog = null
             }
         }
     }
@@ -156,6 +180,9 @@ internal class UnkernelOwner : ViewModel() {
 
     fun saveAndStop(web: WebView) {
         if (guest !== web) return
+        val review = stopDialog ?: return
+        if (review == UnkernelStopDialog.Downloads && (phase != "active" || mountedDownloads)) return
+        packageRestart.confirm(generation, review)
         stopDialog = null
         phase = "sync"
         stopWatchdog?.cancel()
@@ -171,7 +198,20 @@ internal class UnkernelOwner : ViewModel() {
         }
     }
 
+    /** Only a confirmed, clean stop may restart. Never carry permission to a later launch. */
+    fun finish(context: Context): Boolean {
+        if (phase != "off") return false
+        val restart = packageRestart.consume(generation)
+        close()
+        if (restart && state == UnkernelImage.State.Ready) {
+            boot(context, downloads = true)
+            return false
+        }
+        return true
+    }
+
     fun close() {
+        packageRestart.clear()
         generation++
         inputCallback?.cancel()
         stopWatchdog?.cancel()
@@ -179,6 +219,7 @@ internal class UnkernelOwner : ViewModel() {
         guest = null
         stopDialog = null
         packages = false
+        mountedDownloads = false
         phase = ""
         if (old != null) {
             (old.parent as? ViewGroup)?.removeView(old)
@@ -200,7 +241,7 @@ internal fun UnkernelScreen(onBack: () -> Unit) {
     LaunchedEffect(owner) { owner.check(context) }
     LaunchedEffect(phase) {
         when (phase) {
-            "off" -> { owner.close(); onBack() }
+            "off" -> if (owner.finish(context)) onBack()
             "crashed" -> { owner.close(); owner.error = R.string.unkernel_crashed }
             "boot" -> { delay(45_000); if (owner.phase == "boot") owner.phase = "timeout" }
         }
@@ -263,13 +304,15 @@ internal fun UnkernelScreen(onBack: () -> Unit) {
         AlertDialog(
             onDismissRequest = { owner.stopDialog = null },
             title = { Text(stringResource(when (stopDialog) {
+                UnkernelStopDialog.Downloads -> R.string.vm_allow_title
                 UnkernelStopDialog.Stop -> R.string.unkernel_stop_title
                 UnkernelStopDialog.Recover -> R.string.unkernel_recover_title
                 UnkernelStopDialog.Force -> R.string.unkernel_force_title
             })) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(stringResource(when (stopDialog) {
+                        UnkernelStopDialog.Downloads -> R.string.vm_allow_body
                         UnkernelStopDialog.Stop -> R.string.unkernel_stop_body
                         UnkernelStopDialog.Recover -> R.string.unkernel_unsaved
                         UnkernelStopDialog.Force -> R.string.unkernel_force_body
@@ -288,7 +331,11 @@ internal fun UnkernelScreen(onBack: () -> Unit) {
                     ),
                 ) { Text(stringResource(R.string.unkernel_force_stop)) }
                 else Button(onClick = { owner.saveAndStop(web) }) {
-                    Text(stringResource(if (recover) R.string.unkernel_save_retry else R.string.unkernel_stop))
+                    Text(stringResource(when {
+                        stopDialog == UnkernelStopDialog.Downloads -> R.string.vm_allow_action
+                        recover -> R.string.unkernel_save_retry
+                        else -> R.string.unkernel_stop
+                    }))
                 }
             },
             dismissButton = {

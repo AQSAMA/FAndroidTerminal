@@ -31,4 +31,7 @@
     <string name="unkernel_force_body">Unsaved files and recent disk changes may be lost. This does not erase the VM disk.</string>
     <string name="unkernel_force_stop">Stop without saving</string>
     <string name="unkernel_exit_hint">Save and exit</string>
+    <string name="vm_allow_title">Restart with package downloads?</string>
+    <string name="vm_allow_body">This stops your Linux processes. Save open files first. After a successful disk save, this VM will restart with access to the Alpine package mirror for one session. Other networking stays off. Nothing installs automatically.</string>
+    <string name="vm_allow_action">Save and restart</string>
 </resources>

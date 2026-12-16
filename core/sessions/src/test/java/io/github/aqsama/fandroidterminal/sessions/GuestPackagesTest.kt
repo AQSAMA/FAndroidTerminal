@@ -32,12 +32,12 @@ class GuestPackagesTest {
     @Test fun selectedAndFullUpgradeKeepTheirSimulationAndApplyArguments() {
         val selected = listOf("git:arm64")
         val change = PackageChange.Upgrade
-        assertEquals(listOf("apt-get", "--simulate", "upgrade"), change.arguments(false, true, emptyList()))
-        assertEquals(listOf("apt-get", "--simulate", "install", "--only-upgrade", "--", "git:arm64"),
+        assertEquals(listOf("apt-get", "--simulate", "--no-remove", "upgrade"), change.arguments(false, true, emptyList()))
+        assertEquals(listOf("apt-get", "--simulate", "--no-remove", "install", "--only-upgrade", "--", "git:arm64"),
             change.arguments(false, true, selected))
         val prefix = listOf("/usr/bin/env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "-y")
-        assertEquals(prefix + "upgrade", change.arguments(false, false, emptyList()))
-        assertEquals(prefix + listOf("install", "--only-upgrade", "--", "git:arm64"),
+        assertEquals(prefix + listOf("--no-remove", "upgrade"), change.arguments(false, false, emptyList()))
+        assertEquals(prefix + listOf("--no-remove", "install", "--only-upgrade", "--", "git:arm64"),
             change.arguments(false, false, selected))
         assertEquals(listOf("apk", "upgrade", "--simulate"), change.arguments(true, true, emptyList()))
         assertEquals(listOf("apk", "upgrade"), change.arguments(true, false, emptyList()))
@@ -51,8 +51,9 @@ class GuestPackagesTest {
             val apk = if (change == PackageChange.Install) "add" else "del"
             assertThrows(IllegalArgumentException::class.java) { change.arguments(false, false, emptyList()) }
             assertThrows(IllegalArgumentException::class.java) { change.arguments(true, false, emptyList()) }
-            assertEquals(listOf("apt-get", "--simulate", apt, "--") + names, change.arguments(false, true, names))
-            assertEquals(prefix + listOf(apt, "--") + names, change.arguments(false, false, names))
+            val args = if (change == PackageChange.Install) listOf("--no-remove", apt, "--") else listOf(apt, "--")
+            assertEquals(listOf("apt-get", "--simulate") + args + names, change.arguments(false, true, names))
+            assertEquals(prefix + args + names, change.arguments(false, false, names))
             assertEquals(listOf("apk", apk, "--simulate") + names, change.arguments(true, true, names))
             assertEquals(listOf("apk", apk) + names, change.arguments(true, false, names))
         }
@@ -73,5 +74,15 @@ class GuestPackagesTest {
         tail.append("late")
         assertEquals(3, emitted.size)
         assertEquals("x".repeat(11_999) + "ت", emitted.last())
+    }
+
+    @Test fun aptCannotTurnAnInstallOrUpdateIntoAnImplicitRemoval() {
+        for (change in listOf(PackageChange.Install, PackageChange.Upgrade)) {
+            for (preview in listOf(false, true)) {
+                val argv = change.arguments(false, preview, listOf("g++", "git-"))
+                assertTrue(argv.indexOf("--no-remove") in 1 until argv.indexOf("--"))
+                assertEquals(listOf("g++", "git-"), argv.takeLast(2))
+            }
+        }
     }
 }

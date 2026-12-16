@@ -85,6 +85,7 @@ internal fun DeviceToolsScreen(
                 }
             }
             SettingsGroup(stringResource(R.string.device_panels)) {
+                SessionNotifications { notify(R.string.device_panel_failed) }
                 NavigationRow(R.drawable.ic_android, stringResource(R.string.device_network), stringResource(R.string.device_network_help)) {
                     openPanel(Settings.Panel.ACTION_INTERNET_CONNECTIVITY, Settings.ACTION_WIRELESS_SETTINGS)
                 }

@@ -135,7 +135,7 @@ class WorkspaceStateTest {
         assertNull(workspace.launchSlot.result)
     }
 
-    @Test fun notificationBackupAndServiceStateArePrivateToTheirWorkspace() {
+    @Test fun backupAndServiceStateArePrivateToTheirWorkspace() {
         val original = WorkspaceState().apply {
             selectedSessionId = "selected"
             startupHandled = "generation"
@@ -144,16 +144,12 @@ class WorkspaceStateTest {
             backupResult = "Saved"
             pendingBackup = BackupRequest(listOf("input"), emptyList(), null, false)
         }
-        assertTrue(original.markNotificationPrompted())
-        assertFalse(original.markNotificationPrompted())
         original.retainSessions(setOf("selected"))
         assertEquals("generation", original.startupHandled)
         assertEquals("selected", original.selectedSessionId)
         assertEquals(listOf("input"), original.pendingBackup?.groups)
         assertEquals("content://test/backup", original.unlockUri)
         val fresh = WorkspaceState()
-        assertTrue(fresh.markNotificationPrompted())
-        assertFalse(fresh.markNotificationPrompted())
         assertNull(fresh.selectedSessionId)
         assertNull(fresh.startupHandled)
         assertNull(fresh.pendingBackup)

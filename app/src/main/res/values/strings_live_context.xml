@@ -17,7 +17,6 @@
     <string name="live_context_return_terminal">Return to terminal</string>
     <string name="live_context_copied">Copied as one shell argument.</string>
     <string name="live_context_copy_failed">Could not copy the path.</string>
-    <string name="live_context_review_app">Edit in app · %1$s</string>
     <string name="live_context_edit_terminal">Edit in terminal</string>
     <string name="live_context_session_cap">All %1$d session slots are in use. Use an existing terminal.</string>
     <string name="live_context_launch_busy">The environment is busy. Use an existing terminal or try again.</string>
@@ -28,6 +27,5 @@
     <string name="live_context_editor_stale">The file changed or could not be checked. Refresh the preview before opening the editor.</string>
     <string name="live_context_open_editor">Open editor</string>
     <string name="live_context_editor_guest">Environment: %1$s</string>
-    <string name="live_context_editor_program">Guest editor</string>
     <string name="live_context_editor_mode">Opens the file in a new regular PRoot session. Existing sessions keep running. Nothing is installed.</string>
 </resources>

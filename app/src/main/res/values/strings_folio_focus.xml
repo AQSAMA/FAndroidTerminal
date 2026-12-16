@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="folio_session_count">Sessions: %1$d</string>
+    <string name="folio_private_edit">Edit a private draft</string>
+    <string name="folio_review">Review sessions</string>
+    <string name="folio_browse_busy">Browse while in use</string>
+    <string name="folio_recommended">Recommended for Git and Python</string>
+    <string name="folio_offline_vm">Offline Linux VM</string>
+    <string name="folio_vm_optional">Optional package downloads</string>
+    <string name="folio_more_browser">Expand the upper pane</string>
+    <string name="folio_more_terminal">Give the terminal more space</string>
+</resources>

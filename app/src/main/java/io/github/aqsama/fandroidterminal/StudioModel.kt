@@ -23,6 +23,7 @@ internal data class StudioModel(
     val showDirectory: Boolean = false,
     val supportsIntegrated: Boolean = true,
     val blockedShell: Boolean = false,
+    val sessionCount: Int = tabs.size,
 )
 
 /** Shell operations stay explicit and distinct from browsing, preview and navigation. */

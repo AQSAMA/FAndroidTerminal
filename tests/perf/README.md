@@ -52,8 +52,10 @@ percentiles. No pixels, shell text or keyboard contents are exported.
 * **Frame rows** are `[TOTAL_DURATION, DEADLINE, lostListenerReports]` in
   nanoseconds for the first two fields. Count durations over the Android frame's
   [own deadline](https://developer.android.com/reference/android/view/FrameMetrics#DEADLINE);
-  lost callbacks are a distinct observation gap, not dropped
-  frames. This covers the app window during IME transitions, not the IME process
+  if a budget is zero or negative, keep its frame duration, explicitly
+  report it as unclassified and give lower/upper percentages across all rows.
+  Do not treat an invalid deadline as either smooth or missed. Lost callbacks
+  are a distinct observation gap, not dropped frames. This covers the app window during IME transitions, not the IME process
   or the compositor. It does not measure exact display drops or photon latency.
 
 ## Reproduce the report offline

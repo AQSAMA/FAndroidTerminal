@@ -30,10 +30,6 @@ import io.github.aqsama.fandroidterminal.sessions.TerminalService
 @Composable
 internal fun Destination(screen: Screen, controller: WorkspaceController, service: TerminalService, workspace: WorkspaceState, preferences: Preferences, display: DeviceWindowControls) {
     val navigator = controller.navigator
-    if (screen == Screen.Unkernel) {
-        UnkernelScreen(onBack = { if (navigator.current == Screen.Unkernel) navigator.pop() })
-        return
-    }
     val environments by service.environments.environments.collectAsStateWithLifecycle()
     val environment = (screen as? Screen.Environment)?.id ?: (screen as? Screen.Files)?.id
     val guest = environments.firstOrNull { it.id == environment }
@@ -81,7 +77,13 @@ internal fun Destination(screen: Screen, controller: WorkspaceController, servic
                         if (navigator.current == screen) controller.launch(launcher)
                     }) { id, dir -> controller.open(id, dir) }
                 is Screen.Packages -> PackageScreen(service, screen.environmentId, screen.query, environmentsPage = { navigator.push(Screen.Environments) },
-                    manageSessions = { controller.overlay = Overlay.Owners(it) }, vm = { navigator.push(Screen.Unkernel) })
+                    manageSessions = { controller.overlay = Overlay.Owners(it) }, vm = { navigator.push(Screen.Unkernel) },
+                    changeScope = { id, query ->
+                        if (navigator.current == screen) navigator.replace(Screen.Packages(id, query))
+                    },
+                    manageSessionsWithQuery = { id, query ->
+                        if (navigator.current == screen) controller.overlay = Overlay.Owners(id, packageQuery = query)
+                    })
                 Screen.Launchers -> LauncherScreen(preferences, environments, controller::launch, { launcher ->
                     try { service.environments.launcherSpecification(launcher); true } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { false }
                 }, installer = { OpenCodeInstaller(service, preferences) }) { launcher ->
@@ -142,7 +144,7 @@ internal fun ScreenBar(
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back_label),
                     Modifier.size(20.dp), tint = colors.onPrimaryContainer)
-                if (showParent && parent != null) Text(parent, style = label, color = colors.onPrimaryContainer)
+                if (showParent) Text(parent, style = label, color = colors.onPrimaryContainer)
             }
             Row(Modifier.weight(1f).folioShoulder(colors.surface).heightIn(min = 48.dp)
                 .padding(start = 16.dp, end = 36.dp, top = 5.dp, bottom = 5.dp),

@@ -17,13 +17,6 @@ class WorkspaceState : ViewModel() {
     internal var unlockUri by mutableStateOf<String?>(null)
     internal var unlockError by mutableStateOf<String?>(null)
     internal var backupResult by mutableStateOf<String?>(null)
-    private var notificationPrompted = false
-
-    internal fun markNotificationPrompted(): Boolean {
-        if (notificationPrompted) return false
-        notificationPrompted = true
-        return true
-    }
 
     private var serviceGeneration: String? = null
     internal var lastOwner by mutableStateOf<SessionScope?>(null)
