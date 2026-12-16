@@ -1,15 +1,20 @@
-# Terminal-first design
+# Workbench design
 
 ## Layout and hierarchy
 
-- **Workspace:** identify the selected session and execution mode before offering
-  actions. Keep terminal output the largest surface. The session title opens
-  **Jump to…**, **+** opens another session, and the active tab's Close action
-  names the process before stopping it. Use tabs for open sessions; use the
-  navigator for search, archived sessions and tools.
+- **Workspace:** one running terminal, one session directory, one guest browser.
+  Tap the title to open **Sessions**. The directory can live above the same
+  terminal on a phone or alongside it on a larger screen. Its **Tools** tab
+  searches destinations and launchers, not sessions. The return-arrow pair
+  goes to the most recent running peer in the same ordinary context. **+**
+  repeats an ordinary shell; selecting a different authority must be explicit.
+- **Files:** a live guest preview uses confined read-only operations. Keep
+  the terminal usable, make the browser location explicit, and never infer it
+  from an escape sequence. Editing a live guest via a guest editor is distinct
+  from gaining exclusive access for the native editor.
 - **Input:** preserve input ownership as the IME and key rows change. Default
   quick keys are Esc, Tab, Ctrl and the four arrows; the expandable row includes
-  Alt and more navigation/symbol keys. The editor shows the two rows separately,
+  Alt and more navigation/symbol keys above the anchored primary row. The editor shows the two rows separately,
   with drag/reorder and accessible alternatives. Existing layouts aren't replaced.
 - **Destinations:** group actions by their actual scope. Environments owns native
   workspaces, Files and native Packages show the target, and Linux VM has its own
@@ -24,14 +29,16 @@
 ## Visual language
 
 Use the app's Material 3 Expressive colors, rhythms and connected groups for
-Android UI. Keep a distinct graphite terminal canvas with a low-noise control
-surface. Accent signals a primary action, selection or a running state, not a
+Android UI. A sloping shoulder joins the active sheet to the terminal canvas
+or destination below; direction follows the UI locale. Keep the canvas and
+its controls legible in the selected terminal palette. Accent signals a primary action, selection or a running state, not a
 collection of unrelated decorations. Appearance controls app color separately
 from terminal ANSI schemes and bundled fonts.
 
 The current VM uses its own high-contrast terminal canvas, with distinct **Linux
 running** and network permission labels. Package results name the outcome and
-keep raw output behind a disclosure. Do not treat a green running indicator as
+keep raw output behind a disclosure. If a save fails, offer Retry save without
+rerunning the package manager. A completed install is not proof of persistence. Do not treat a green running indicator as
 proof the VM is online. Back or Close should return, review, or stop exactly the
 thing named by the control.
 

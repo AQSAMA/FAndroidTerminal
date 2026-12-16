@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ff_new">New</string>
+    <string name="ff_dirty">Unsaved changes</string>
+    <string name="ff_clean">No pending edits</string>
+    <string name="ff_sessions">Sessions</string>
+    <string name="ff_save_copy">Save a copy</string>
+    <string name="ff_invalid_text">Only valid UTF-8 text without NUL characters is supported.</string>
+    <string name="ff_prev">Previous page</string>
+    <string name="ff_next">Next page</string>
+    <string name="ff_page">Page %1$d of %2$d</string>
+    <string name="ff_changed">The entry changed or is a link. Refresh the folder and check the target.</string>
+    <string name="ff_conflict">The original changed. Your draft is still here. Save a copy under another name.</string>
+    <string name="ff_saving">Saving text…</string>
+    <string name="ff_saved">Saved</string>
+    <string name="ff_copied">Copy saved. You are still editing the original draft.</string>
+    <string name="ff_opening">Opening…</string>
+    <string name="ff_done">Changes applied</string>
+    <string name="ff_exported">File exported</string>
+    <string name="ff_copy_hint">Choose a new path. This leaves the original and the open draft unchanged.</string>
+    <string name="ff_absolute">Enter a valid absolute guest path. For a copy or move, choose a different name or location.</string>
+    <string name="ff_replace_hint">Replace a regular file with this name. Links are never overwritten or followed.</string>
+</resources>

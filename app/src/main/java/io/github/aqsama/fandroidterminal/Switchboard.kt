@@ -8,7 +8,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import io.github.aqsama.fandroidterminal.runtime.linux.LinuxEnvironment
-import io.github.aqsama.fandroidterminal.sessions.SessionStatus
+import io.github.aqsama.fandroidterminal.runtime.linux.CliLauncher
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -52,63 +52,38 @@ internal fun SearchBox(label: String, query: String, update: (String) -> Unit, m
         modifier = modifier.fillMaxWidth().semantics { contentDescription = label })
 }
 
-/** Default picker lists alternatives only: the current target already appears above search. */
-internal fun orderedSessions(
-    sessions: List<SessionListEntry>, selectedId: String?, recent: List<String>, quick: Boolean,
-): List<SessionListEntry> {
-    val live = sessions.filterNot { it.archived || quick && it.id == selectedId }
-    if (!quick) return live
-    val priority = recent.withIndex().associate { it.value to it.index }
-    return live.asReversed().sortedBy { priority[it.id] ?: Int.MAX_VALUE }
-}
-
+/** Tools cannot switch sessions or silently redirect an action to a different guest. */
 @Composable
-internal fun Switchboard(sessions: List<SessionListEntry>, selectedId: String?, environmentId: String?,
-    select: (String) -> Unit, navigate: (Screen) -> Unit, commands: () -> Unit, environments: List<LinuxEnvironment>,
-    toolsPage: Screen? = null, recent: List<String> = emptyList(), manageSessions: () -> Unit = {},
+internal fun Switchboard(
+    sessions: List<SessionListEntry>, environmentId: String?,
+    navigate: (Screen) -> Unit, commands: () -> Unit,
+    environments: List<LinuxEnvironment>, toolsPage: Screen,
+    launchers: List<CliLauncher> = emptyList(), launchTool: (CliLauncher) -> Unit = {},
+    busy: Set<String> = emptySet(), canOpen: Boolean = true,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val scroll = rememberLazyListState()
     LaunchedEffect(query) { scroll.scrollToItem(0) }
-    val quick = toolsPage == null && query.isBlank()
-    val tools = if (quick) emptyList() else studioTools(environmentId).map { it to stringResource(it.titleRes) }
-        .filter { (screen, label) -> matchesTool(query, label + " " + screen.encode().substringBefore('\u0000') + if (screen == Screen.Unkernel) " Alpine Linux VM" else "") }
-    val guests = environments.associateBy { it.id }
-    val currentName = guests[environmentId]?.name
+    val tools = studioTools(environmentId).map { it to stringResource(it.titleRes) }
+        .filter { (screen, label) -> matchesTool(query, label + " " + screen.encode().substringBefore('\u0000') +
+            if (screen == Screen.Unkernel) " Alpine Linux VM" else "") }
+    val currentName = environments.firstOrNull { it.id == environmentId }?.name
     val occupied = environmentId != null && sessions.any { it.environmentId == environmentId }
-    val ordered = if (toolsPage != null) emptyList() else orderedSessions(sessions, selectedId, recent, quick)
-    val matches = if (quick) ordered else ordered.filter {
-        matchesTool(query, it.title + " " + it.mode.identity + " " + guests[it.environmentId]?.name.orEmpty())
-    }
     val commandLabel = stringResource(R.string.settings_saved_commands)
     val showCommands = matchesTool(query, commandLabel)
-    SearchBox(stringResource(if (toolsPage == null) R.string.jump_hint else R.string.find_tools_only), query, { query = it.take(256) })
-    // Do not push destinations off-screen by opening a software keyboard on first display.
+    SearchBox(stringResource(R.string.find_tools_only), query, { query = it.take(256) })
     LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = 20.dp)) {
-        if (matches.isNotEmpty()) {
-            item { StudioHeading(stringResource(if (quick) R.string.pick_recent else R.string.pick_switch_session)) }
-            items(matches, key = { "session:" + it.id }) { entry ->
-                val guest = guests[entry.environmentId]
-                val mode = entry.mode.identity.substringAfter(" · ")
-                val name = guest?.name ?: stringResource(if (entry.environmentId == null) R.string.android_shell else R.string.linux_environments)
-                val status = if (entry.status == SessionStatus.Running) "" else " · " + statusLabel(entry.status)
-                StudioAction(contextIcon(guest?.distribution), entry.title, entry.id == selectedId, "$name · $mode$status", tint = contextColor(guest?.distribution)) { select(entry.id) }
-            }
+        val launcherPage = tools.firstOrNull { it.first == Screen.Launchers }
+        if (showCommands || launcherPage != null) item { StudioHeading(stringResource(R.string.pick_execute)) }
+        if (showCommands) item {
+            StudioAction(R.drawable.ic_commands, commandLabel, detail = stringResource(R.string.studio_open_commands), click = commands)
         }
-        if (quick) item {
-            HorizontalDivider(Modifier.padding(vertical = 10.dp))
-            StudioAction(R.drawable.ic_list, stringResource(R.string.pick_manage_sessions),
-                detail = stringResource(R.string.sidebar_session_capacity, sessions.size, SESSION_LIMIT),
-                click = manageSessions)
-        }
-        val launchers = tools.firstOrNull { it.first == Screen.Launchers }
-        if (!quick && (showCommands || launchers != null)) item { StudioHeading(stringResource(R.string.pick_execute)) }
-        if (showCommands) item { StudioAction(R.drawable.ic_commands, commandLabel, detail = stringResource(R.string.studio_open_commands), click = commands) }
-        if (launchers != null) item {
-            StudioAction(Screen.Launchers.iconRes, launchers.second, detail = stringResource(R.string.studio_open_launchers)) {
+        if (launcherPage != null) item {
+            StudioAction(Screen.Launchers.iconRes, launcherPage.second, detail = stringResource(R.string.studio_open_launchers)) {
                 navigate(Screen.Launchers)
             }
         }
+        val shortcutsShown = directoryLaunchers(query, sessions, environments, launchers, launchTool, busy, canOpen, navigate)
         val destinations = tools.filterNot { it.first == Screen.Launchers }
         if (destinations.isNotEmpty()) item { StudioHeading(stringResource(R.string.tools_label)) }
         items(destinations, key = { it.first.encode() }) { (screen, label) ->
@@ -121,7 +96,7 @@ internal fun Switchboard(sessions: List<SessionListEntry>, selectedId: String?, 
             }
             StudioAction(screen.iconRes, label, active = screen == toolsPage, detail = scope) { navigate(screen) }
         }
-        if (tools.isEmpty() && matches.isEmpty() && !showCommands) item {
+        if (tools.isEmpty() && !showCommands && !shortcutsShown) item {
             Text(stringResource(R.string.no_matching_actions), Modifier.padding(vertical = 16.dp))
         }
     }

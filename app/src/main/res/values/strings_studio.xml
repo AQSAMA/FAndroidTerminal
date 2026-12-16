@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 <resources>
-    <string name="jump_title">Jump to…</string>
-    <string name="jump_hint">Find a session or tool</string>
     <string name="settings_find">Find a setting</string>
     <string name="jump_shortcut">Quick switcher</string>
     <string name="studio_terminal">Terminal</string>
@@ -21,12 +19,11 @@
     <string name="studio_inherit_folder">Use the default folder</string>
     <string name="studio_inherit_shell">Use the default shell</string>
     <string name="studio_simulated">PRoot · simulated root</string>
-    <string name="studio_focus">Focus terminal, hide tabs</string>
     <string name="studio_show_tabs">Restore session tabs</string>
     <string name="studio_simulated_short">Simulated root</string>
     <string name="studio_restricted_files">%1$s · View without editing</string>
     <string name="studio_restricted_packages">%1$s · Browse only while in use</string>
-    <string name="studio_saved_hint">Use these in a running session from Jump to → Saved commands. You can edit before sending.</string>
+    <string name="studio_saved_hint">Use these in a running session from Sessions → Tools → Saved commands. You can edit before sending.</string>
     <string name="studio_open_commands">Review and run in this terminal</string>
     <string name="studio_open_launchers">Run in a new Linux session</string>
     <string name="studio_settings_omitted">Backup saved. Some invalid settings could not be included. Your current settings were not changed.</string>

@@ -222,6 +222,24 @@ internal fun TerminalKeyControls(
                     rows.expanded.keyWidth(widths) > maxWidth - (control * extraControls + divider * 2)
                 val keyboardLabel = stringResource(if (actions?.imeVisible == true) R.string.hide_keyboard else R.string.show_keyboard)
                 Column(Modifier.fillMaxWidth()) {
+                    // Expand away from the IME; learned positions on the primary row stay fixed.
+                    AnimatedVisibility(expanded, enter = expandVertically(), exit = shrinkVertically()) {
+                        Row(Modifier.fillMaxWidth().height(line).semantics {
+                            if (actions != null) contentDescription = actionsTitle
+                        }, verticalAlignment = Alignment.CenterVertically) {
+                            if (actions != null && !compactActions) {
+                                DockIcon(R.drawable.ic_paste, stringResource(R.string.paste_label), enabled, actions.paste)
+                                DockIcon(R.drawable.ic_commands, stringResource(R.string.commands_title), true, actions.commands)
+                                DockDivider()
+                            }
+                            KeyRow(rows.expanded, widths, expandedTitle, enabled, modifiers, press, Modifier.weight(1f))
+                            if (actions != null) {
+                                DockDivider()
+                                if (rows.keyboardInExpanded) DockKeyboard(actions, enabled)
+                                DockMenu(enabled, selection, actions, compactActions)
+                            }
+                        }
+                    }
                     Row(Modifier.fillMaxWidth().height(line), verticalAlignment = Alignment.CenterVertically) {
                         AnimatedContent(selecting, Modifier.weight(1f), label = "dock row",
                             transitionSpec = { fadeIn() togetherWith fadeOut() }) { selectionBar ->
@@ -245,23 +263,6 @@ internal fun TerminalKeyControls(
                     }
                     if (rows.arrows.isNotEmpty() && !selecting) Box(Modifier.fillMaxWidth().height(line)) {
                         KeyRow(rows.arrows, widths, stringResource(R.string.boundary_dock_arrows), enabled, modifiers, press)
-                    }
-                    AnimatedVisibility(expanded, enter = expandVertically(), exit = shrinkVertically()) {
-                        Row(Modifier.fillMaxWidth().height(line).semantics {
-                            if (actions != null) contentDescription = actionsTitle
-                        }, verticalAlignment = Alignment.CenterVertically) {
-                            if (actions != null && !compactActions) {
-                                DockIcon(R.drawable.ic_paste, stringResource(R.string.paste_label), enabled, actions.paste)
-                                DockIcon(R.drawable.ic_commands, stringResource(R.string.commands_title), true, actions.commands)
-                                DockDivider()
-                            }
-                            KeyRow(rows.expanded, widths, expandedTitle, enabled, modifiers, press, Modifier.weight(1f))
-                            if (actions != null) {
-                                DockDivider()
-                                if (rows.keyboardInExpanded) DockKeyboard(actions, enabled)
-                                DockMenu(enabled, selection, actions, compactActions)
-                            }
-                        }
                     }
                 }
             }

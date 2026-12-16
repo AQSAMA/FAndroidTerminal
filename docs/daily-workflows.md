@@ -2,12 +2,12 @@
 
 ## Start and switch a session
 
-The workbench opens in a running shell. Tap its name or the environment title
-for **Workspaces**, a list grouped by environment. A wide screen can keep that
+The workbench opens in a running shell. Tap its name or press Ctrl+Shift+K
+for **Sessions**, a searchable list ordered by recency. A wide screen can keep that
 index beside the terminal. The return-arrow shortcut switches directly to the
 last running peer in the same ordinary context; it never jumps to a privileged
 session. Ctrl+Tab and Ctrl+Shift+Tab cycle only through running peers here. **+** repeats the environment with ordinary app permissions. Hold **+**
-or use **Choose environment** to select a different mode.
+or use **New** in the list to select a different mode.
 
 Tap **Type** or the terminal to bring up the keyboard and quick keys. The header
 collapses during typing. Use its collapse button to keep the compact layout when
@@ -15,8 +15,8 @@ the keyboard closes; the workspace button expands it again. Drag the session
 strip up to collapse or down to browse a PRoot guest or open the index. The
 terminal itself remains available for scrolling, selection and zoom.
 
-Hold the session name or open its overflow menu for **Jump to…**, a searchable
-list of sessions and tools. Open **Manage sessions** to find archived shells.
+Open **Sessions** to switch or manage shells. The **Tools** tab searches
+commands, launchers and app destinations. Expand the archive to restore a shell.
 Archive hides a session without stopping its process; restore brings it back.
 Close names the process and discards its terminal history. A process can survive
 Activity and screen changes, not force-stop or Android process death. Choose a
@@ -29,7 +29,7 @@ layout is optional and never replaces a saved layout automatically. Pinch change
 the native text size; Appearance provides an alternative. With the stock layout on
 a narrow phone, Esc, Tab, Ctrl and four arrows stay in place when typing. Expand
 the dock for the keyboard toggle and additional keys. **Draft** prepares a
-command without sending it. **Jump to…** also finds **Saved commands** for this
+command without sending it. **Tools** also finds **Saved commands** for this
 terminal and **CLI launchers** for new ones.
 A change of active session cannot silently retarget a command you’re reviewing.
 
@@ -70,7 +70,7 @@ A change of active session cannot silently retarget a command you’re reviewing
 
 ## Use the separate Linux VM
 
-Open **Linux VM** from Environments or **Jump to…**. First launch downloads
+Open **Linux VM** from Environments or **Sessions → Tools**. First launch downloads
 17.4 MB from the pinned unkernel release and verifies the kernel and Alpine image.
 A transfer failure can be retried without downloading files that passed verification.
 An integrity failure rejects the file before activation, leaving the VM disk alone.

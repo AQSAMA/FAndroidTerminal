@@ -51,7 +51,6 @@ internal class WorkspaceActions(
     val sessionCommand: (String, String) -> Unit,
     val navigate: (Screen) -> Unit,
     val dismissHint: () -> Unit,
-    val switchboard: () -> Unit = {},
 )
 
 @Stable
@@ -84,19 +83,21 @@ internal fun TerminalWorkspace(
         }
     }
     val current = tabs.firstOrNull { it.entry.id == selected?.id }
-    val ready = environments.filter { it.ready && it.id !in progress }
+    val chrootOwners = sessions.filter { it.mode == ExecutionMode.Chroot }.mapNotNull { it.environmentId }.toSet()
+    val ready = environments.filter { it.ready && it.id !in progress && "workspace-backup" !in progress }
+    val regular = ready.filterNot { it.id in chrootOwners }
     val guest = selected?.environmentId
     val scheme = TerminalSchemes.get(preferences.palette)
     val keyboard = remember { TerminalKeyboard() }
     var choose by remember { mutableStateOf(false) }
+    var directoryRequested by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf<String?>(null) }
     val actions = WorkspaceActions(openDrawer = openDrawer,
         newSession = { id, mode -> controller.open(id, mode = mode) },
         select = { id -> controller.session(id)?.takeUnless { it.archived }?.let(controller::select) },
         sessionCommand = { id, command -> controller.session(id)?.let { sessionCommand(controller, it, command) } },
         navigate = controller.navigator::push,
-        dismissHint = preferences::dismissLinuxHint,
-        switchboard = { controller.overlay = Overlay.Switchboard })
+        dismissHint = preferences::dismissLinuxHint)
     if (current == null || selected == null) {
         EmptyWorkspace(sessions.any { it.archived }, sessions.size < SESSION_LIMIT, actions)
         return
@@ -106,7 +107,7 @@ internal fun TerminalWorkspace(
     val commandActions = StudioActions(
         select = actions.select,
         newSession = { id -> actions.newSession(id, null) },
-        chooseSession = { choose = true }, openSessions = openDrawer,
+        chooseSession = { choose = true }, directoryShown = { directoryRequested = false },
         commands = { controller.overlay = Overlay.Commands(selected.id) },
         draft = { controller.overlay = Overlay.ComposeCommand(selected.id) },
         keyboard = keyboard::show, more = { menu = selected.id },
@@ -115,19 +116,39 @@ internal fun TerminalWorkspace(
         preferFocus = preferences::rememberFocus,
     )
     val model = StudioModel(
-        current = current, tabs = tabs, ready = ready, archived = sessions.count { it.archived },
+        current = current, tabs = tabs, recent = workspace.recentSessionIds,
         progress = progress.values.firstOrNull()?.let { operationLabel(it) },
         canOpen = sessions.size < SESSION_LIMIT && !pending,
         typing = keyboard.requested && WindowInsets.isImeVisible,
         directory = fileDraft?.let { it.previewDirectory ?: it.directory }, draftName = fileDraft?.takeIf { it.dirty }?.path?.substringAfterLast('/'),
         firstRun = environments.isEmpty() && !preferences.linuxHintDismissed,
         canvas = Color(scheme.background), ink = Color(scheme.foreground), preferFocus = preferences.preferFocus,
+        showDirectory = directoryRequested, supportsIntegrated = service.environments.supported,
+        blockedShell = guest != null && regular.none { it.id == guest },
     )
-    FolioWorkspace(model, commandActions, files = { close ->
+    FolioWorkspace(model, commandActions, directory = { close ->
+        WorkspaceSidebar(
+            Screen.Terminal, progress.keys, sessions, environments, selected.id,
+            navigate = { screen -> close?.invoke(); actions.navigate(screen) },
+            select = { target ->
+                if (controller.session(target.id) === target) { close?.invoke(); controller.select(target) }
+            },
+            action = { target, command ->
+                if (controller.session(target.id) === target) sessionCommand(controller, target, command)
+            },
+            newSession = { id -> close?.invoke(); controller.open(id) },
+            launchers = preferences.launchers,
+            launchTool = { launcher -> close?.invoke(); controller.launch(launcher) },
+            commands = { close?.invoke(); commandActions.commands() },
+            recent = workspace.recentSessionIds, chooseEnvironment = { close?.invoke(); choose = true },
+            compact = true, canOpen = model.canOpen, close = close,
+        )
+    }, files = { close ->
         if (guest != null && fileDraft != null) key(guest) {
             FilesPage(service, guest, current.environmentName, preferences, fileDraft,
-                manageSessions = { controller.overlay = Overlay.Owners(guest) },
+                manageSessions = { controller.overlay = Overlay.Owners(guest, fromFiles = true) },
                 returnToTerminal = close, editorLaunchPending = pending,
+                liveActive = controller.navigator.current == Screen.Terminal,
                 launchEditor = { launcher ->
                     if (controller.navigator.current == Screen.Terminal && controller.selectedId == selected.id) {
                         close()
@@ -137,9 +158,9 @@ internal fun TerminalWorkspace(
         }
     }) { showKeys, browserOwnsInput ->
         SessionBody(selected, controller, workspace, drawerBlocksInput || browserOwnsInput || choose || menu != null || controller.overlay != null,
-            terminalBounds, onSelection, keyboard, showKeys)
+            terminalBounds, onSelection, keyboard, showKeys, { directoryRequested = true })
     }
-    if (choose) SessionChooser(ready, actions) { choose = false }
+    if (choose) SessionChooser(regular, ready, actions) { choose = false }
     if (menu != null && menu != selected.id) LaunchedEffect(menu, selected.id) { menu = null }
     if (menu == selected.id) {
         val dismiss = { menu = null }
@@ -148,8 +169,7 @@ internal fun TerminalWorkspace(
                 SheetHeader(controller.identity(selected), dismiss)
                 CommandAuthority(selected.executionIdentity)
                 fun open(screen: Screen) { dismiss(); actions.navigate(screen) }
-                ActionMenuItem(stringResource(R.string.jump_title), R.drawable.ic_search) { dismiss(); actions.switchboard() }
-                ActionMenuItem(stringResource(R.string.pick_manage_sessions), R.drawable.ic_list) { dismiss(); openDrawer() }
+                ActionMenuItem(stringResource(R.string.sessions_label), R.drawable.ic_list, modifier = Modifier.testTag("manage-session-list")) { dismiss(); directoryRequested = true }
                 ActionMenuItem(stringResource(R.string.execution_choose), R.drawable.ic_add, enabled = model.canOpen) {
                     dismiss(); choose = true
                 }
@@ -158,7 +178,7 @@ internal fun TerminalWorkspace(
                     ActionMenuItem(stringResource(R.string.guest_settings_title), R.drawable.ic_settings) { open(Screen.Environment(guest)) }
                 }
                 ActionMenuItem(stringResource(R.string.unkernel_title), R.drawable.ic_guest_vm) { open(Screen.Unkernel) }
-                ActionMenuItem(stringResource(R.string.device_tools_title), R.drawable.ic_tools) { open(Screen.Device) }
+                ActionMenuItem(stringResource(R.string.device_tools_title), R.drawable.ic_phone_control) { open(Screen.Device) }
                 ActionMenuItem(stringResource(R.string.settings_label), R.drawable.ic_settings) { open(Screen.Settings) }
                 HorizontalDivider()
                 SessionMenuItems(selected.archived, if (guest != null) ({ open(Screen.Files(guest)) }) else null) { action ->
@@ -171,19 +191,19 @@ internal fun TerminalWorkspace(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SessionChooser(ready: List<LinuxEnvironment>, actions: WorkspaceActions, dismiss: () -> Unit) {
+private fun SessionChooser(ready: List<LinuxEnvironment>, eligible: List<LinuxEnvironment>, actions: WorkspaceActions, dismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        SessionChooserContent(ready, actions, dismiss)
+        SessionChooserContent(ready, actions, eligible, dismiss)
     }
 }
 
 @Composable
-internal fun SessionChooserContent(ready: List<LinuxEnvironment>, actions: WorkspaceActions, dismiss: () -> Unit) {
+internal fun SessionChooserContent(ready: List<LinuxEnvironment>, actions: WorkspaceActions, eligible: List<LinuxEnvironment> = ready, dismiss: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
-        SheetHeader(stringResource(R.string.studio_session_modes), dismiss)
+        SheetHeader(stringResource(R.string.folio_new_project), dismiss)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            StudioAction(R.drawable.ic_android, stringResource(R.string.android_shell),
-                detail = stringResource(R.string.pick_android), tint = contextColor(null)) {
+            StudioAction(R.drawable.ic_android, stringResource(R.string.folio_instant),
+                detail = stringResource(R.string.folio_sandbox), tint = contextColor(null)) {
                 dismiss(); actions.newSession(null, ExecutionMode.Android)
             }
             if (ready.isNotEmpty()) StudioHeading(stringResource(R.string.routes_integrated_linux))
@@ -193,13 +213,12 @@ internal fun SessionChooserContent(ready: List<LinuxEnvironment>, actions: Works
                     dismiss(); actions.newSession(guest.id, ExecutionMode.PRoot)
                 }
             }
-            StudioHeading(stringResource(R.string.pick_vm))
-            StudioAction(R.drawable.ic_guest_vm, stringResource(R.string.routes_optional_vm),
-                detail = stringResource(R.string.pick_vm_summary)) {
+            HorizontalDivider(Modifier.padding(vertical = 12.dp))
+            StudioAction(R.drawable.ic_guest_vm, stringResource(R.string.folio_vm),
+                detail = stringResource(R.string.folio_vm_description)) {
                 dismiss(); actions.navigate(Screen.Unkernel)
             }
-            HorizontalDivider(Modifier.padding(vertical = 12.dp))
-            StudioAction(R.drawable.ic_environments, stringResource(R.string.manage_environments),
+            StudioAction(R.drawable.ic_environments, stringResource(if (ready.isEmpty()) R.string.folio_build else R.string.manage_environments),
                 detail = stringResource(R.string.pick_manage)) {
                 dismiss(); actions.navigate(Screen.Environments)
             }
@@ -212,7 +231,7 @@ internal fun SessionChooserContent(ready: List<LinuxEnvironment>, actions: Works
                 listOf(ExecutionMode.Shizuku, ExecutionMode.Root).forEach { mode ->
                     StudioAction(R.drawable.ic_shield, mode.identity) { dismiss(); actions.newSession(null, mode) }
                 }
-                ready.forEach { guest ->
+                eligible.forEach { guest ->
                     StudioAction(R.drawable.ic_shield, guest.name, detail = ExecutionMode.Chroot.identity) {
                         dismiss(); actions.newSession(guest.id, ExecutionMode.Chroot)
                     }
@@ -232,8 +251,7 @@ private fun EmptyWorkspace(hasArchived: Boolean, canOpen: Boolean, actions: Work
         Button(onClick = { actions.newSession(null, null) }, enabled = canOpen) { Icon(painterResource(R.drawable.ic_add), null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.new_android_shell)) }
         OutlinedButton(onClick = { actions.navigate(Screen.Environments) }) { Icon(painterResource(R.drawable.ic_environments), null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.manage_environments)) }
         FilledTonalButton(onClick = { actions.navigate(Screen.Unkernel) }) { Icon(painterResource(R.drawable.ic_guest_vm), null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.unkernel_title)) }
-        TextButton(onClick = actions.switchboard) { Text(stringResource(R.string.jump_title)) }
-        if (hasArchived) TextButton(onClick = actions.openDrawer) { Text(stringResource(R.string.view_archived_sessions)) }
+        TextButton(onClick = actions.openDrawer) { Text(stringResource(if (hasArchived) R.string.view_archived_sessions else R.string.sessions_label)) }
     }
 }
 
@@ -241,7 +259,7 @@ private fun EmptyWorkspace(hasArchived: Boolean, canOpen: Boolean, actions: Work
 @Composable
 private fun SessionBody(session: TerminalSession, controller: WorkspaceController, workspace: WorkspaceState, drawerBlocksInput: Boolean,
     terminalBounds: (Rect) -> Unit, onSelection: (org.connectbot.terminal.SelectionController?) -> Unit,
-    keyboard: TerminalKeyboard, showKeys: Boolean) {
+    keyboard: TerminalKeyboard, showKeys: Boolean, showSessions: () -> Unit) {
     val preferences = controller.preferences
     val status by key(session.id) { session.status.collectAsStateWithLifecycle() }
     val running = status == SessionStatus.Running
@@ -282,7 +300,7 @@ private fun SessionBody(session: TerminalSession, controller: WorkspaceControlle
         if (event.key == Key.Tab) { controller.cycle(session, if (event.isShiftPressed) -1 else 1); return true }
         if (!event.isShiftPressed) return false
         return when (event.key) {
-            Key.K -> { controller.overlay = Overlay.Switchboard; true }
+            Key.K -> { showSessions(); true }
             Key.P -> { controller.overlay = Overlay.Commands(session.id); true }
             Key.N -> { controller.open(session.environmentId); true }
             Key.V -> { pasteHere(); true }

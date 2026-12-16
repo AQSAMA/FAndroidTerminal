@@ -13,7 +13,7 @@ if (ar) {
   document.documentElement.lang = 'ar';
   for (const [id, text] of Object.entries({
     packages: 'الحزم', title: 'حزم ألباين', label: 'اسم الحزمة',
-    done: 'تم', another: 'تثبيت حزمة أخرى',
+    done: 'تم', saved: 'حُفظت التغييرات على القرص', 'retry-save': 'إعادة محاولة الحفظ', another: 'تثبيت حزمة أخرى',
     install: 'تثبيت', update: 'تحديث الفهرس', upgrade: 'مراجعة الترقية',
     'maintenance-title': 'الحزم المثبّتة', 'maintenance-copy': 'حدّث الأدوات المثبّتة على هذا الجهاز الافتراضي.',
     'upgrade-title': 'هل تريد ترقية جميع الحزم؟',
@@ -39,9 +39,11 @@ const upgradeDialog = byId('upgrade-dialog');
 const panel = byId('package-result');
 const details = byId('details');
 const saveWarning = byId('save-status');
-saveWarning.textContent = t('Disk save not confirmed. Keep Linux open and try saving again.',
-  'لم يُؤكّد الحفظ. أبقِ لينكس مفتوحًا وحاول الحفظ مجددًا.');
+const retrySave = byId('retry-save');
+let pendingSummary;
 const report = (summary, {log = '', tone = ''} = {}) => {
+  byId('result-summary').hidden = false;
+  byId('saved').hidden = true;
   panel.hidden = false;
   panel.dataset.tone = tone;
   byId('response').textContent = summary;
@@ -121,22 +123,58 @@ async function within(promise, timeout) {
     ]);
   } finally { clearTimeout(timer); }
 }
-const sync = async () => {
+const runningLabel = t('Alpine VM', 'ألباين الافتراضي');
+const savingLabel = t('Saving changes…', 'جارٍ حفظ التغييرات…');
+const unsavedLabel = t('Save not confirmed', 'لم يتأكد الحفظ');
+function showSaveState(state) {
+  const pending = state === 'pending';
+  const saved = state === 'saved';
+  if (saved) delete manager.dataset.save;
+  else manager.dataset.save = state;
+  saveWarning.hidden = saved;
+  retrySave.disabled = pending || busy || stopping || !active;
+  retrySave.hidden = pending;
+  byId('save-note').textContent = pending ? savingLabel : failedWrite
+    ? t('Disk save failed. Keep Linux open and free up space.', 'تعذّر الحفظ على القرص. أبقِ لينكس مفتوحًا ووفّر مساحة.')
+    : t('Disk save not confirmed. Keep Linux open.', 'لم يتأكد الحفظ على القرص. أبقِ لينكس مفتوحًا.');
+  // A later disk error must not sit beside an earlier success banner.
+  // Keep its transcript available without mislabeling an already saved package.
+  byId('result-summary').hidden = !saved && !byId('saved').hidden;
+  if (saved && pendingSummary) {
+    byId('response').textContent = pendingSummary;
+    byId('saved').hidden = false;
+    pendingSummary = undefined;
+  }
+  if (active && !stopping) status(saved ? runningLabel : pending ? savingLabel : unsavedLabel);
+}
+// A background save can overlap a package command. Only a sync that began
+// after apk returned can confirm that action; late callbacks cannot clear a
+// newer failure or an in-progress retry.
+const sync = async (packageChange = false) => {
   const guest = vm;
   if (!guest) return false;
   const attempt = ++syncAttempt;
+  if (packageChange || !saveWarning.hidden) showSaveState('pending');
   const result = await within(Promise.resolve().then(() => guest.sync({timeout: 7000})), 8500);
-  if (attempt === syncAttempt) {
-    saveWarning.hidden = Boolean(result);
-    if (result && failedWrite) {
-      failedWrite = false;
-      byId('message').hidden = true;
-    }
+  if (attempt !== syncAttempt || guest !== vm) return false;
+  if (result === true && failedWrite) {
+    failedWrite = false;
+    byId('message').hidden = true;
   }
-  return result;
+  showSaveState(result === true ? 'saved' : 'failed');
+  return result === true;
 };
+retrySave.onclick = async () => {
+  if (!active || busy || stopping || manager.dataset.save !== 'failed') return;
+  const saved = await sync();
+  if (!manager.open || !active || stopping) return;
+  if (!saved) retrySave.focus();
+  else if (!byId('after-add').hidden) byId('done').focus();
+  else byId('close').focus();
+};
+window.syncDisk = () => stopping ? false : sync();
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && active && !stopping) void sync();
+  if (document.hidden && active) void window.syncDisk();
 });
 window.requestSyncAndStop = async () => {
   if (busy) { phase('busy'); return; }
@@ -146,7 +184,7 @@ window.requestSyncAndStop = async () => {
   const attempt = ++stopAttempt; // Ignore any late result from a superseded save.
   stopping = true;
   phase('sync');
-  status(t('Saving changes…', 'جارٍ حفظ التغييرات…'));
+  status(savingLabel);
   const saved = endTask || await sync();
   if (attempt !== stopAttempt) return;
   if (saved) {
@@ -161,10 +199,9 @@ window.requestSyncAndStop = async () => {
   }
   stopping = false;
   phase('unsaved');
-  status(t('Save not confirmed', 'لم يتأكد الحفظ'));
+  status(unsavedLabel);
+  retrySave.disabled = !active;
 };
-window.syncDisk = sync;
-const runningLabel = t('Alpine VM', 'ألباين الافتراضي');
 const packButtons = ['install', 'update', 'upgrade', 'upgrade-confirm'];
 byId('about').textContent = mirror
   ? t('Install and update Linux tools from the Alpine repository. Your Android apps won’t change.',
@@ -181,12 +218,14 @@ const newPackageForm = () => {
 };
 byId('another').onclick = () => {
   newPackageForm();
-  // Package UI can reset, but only confirmed disk sync clears the separate warning.
   panel.hidden = true;
   byId('name').focus();
 };
 byId('done').onclick = () => manager.close();
-byId('packages').onclick = () => manager.showModal();
+byId('packages').onclick = () => {
+  manager.showModal();
+  if (!saveWarning.hidden) retrySave.focus();
+};
 byId('close').onclick = () => manager.close();
 window.closeManager = () => {
   if (upgradeDialog.open) { upgradeDialog.close(); return true; }
@@ -218,8 +257,14 @@ function summaryFor([operation, name], transcript) {
   return t('Upgraded ' + count + (upgrades === 1 ? ' package' : ' packages'), 'الحزم التي تمت ترقيتها: ' + count);
 }
 
+function sessionSummary([operation, name]) {
+  if (operation === 'add') return t(name + ' · This session only', '\u2066' + name + '\u2069 · لهذه الجلسة فقط');
+  if (operation === 'update') return t('Package index · This session only', 'فهرس الحزم · لهذه الجلسة فقط');
+  return t('Package upgrades · This session only', 'ترقيات الحزم · لهذه الجلسة فقط');
+}
+
 async function apk(args) {
-  if (!active || !vm || !mirror || busy || stopping) return;
+  if (!active || !vm || !mirror || busy || stopping || !saveWarning.hidden) return;
   busy = true;
   newPackageForm();
   byId('name').disabled = true;
@@ -235,10 +280,12 @@ async function apk(args) {
     const result = await vm.exec('/sbin/apk', ['--no-progress', ...args], {
       user: 'root', timeout: 180000, maxBuffer: 1 << 20, env: {LC_ALL: 'C'}
     });
-    await sync();
     const ok = result.exitCode === 0;
     const transcript = [result.stdout, result.stderr].filter(Boolean).join('\n');
-    report(ok ? summaryFor(args, transcript) : t('Package action failed', 'تعذرت العملية على الحزم'), {
+    // A zero exit code says what changed in the running guest, not what
+    // made it onto disk. Retry only the flush, never the package command.
+    if (ok) pendingSummary = summaryFor(args, transcript);
+    report(ok ? sessionSummary(args) : t('Package action failed', 'تعذرت العملية على الحزم'), {
       log: [command, transcript.slice(-8000).trim()].filter(Boolean).join('\n'),
       tone: ok ? '' : 'error'
     });
@@ -247,8 +294,8 @@ async function apk(args) {
       byId('add').hidden = true;
       byId('index-actions').hidden = true;
       byId('after-add').hidden = false;
-      if (manager.open) byId('done').focus();
     }
+    await sync(true);
   } catch (e) {
     report(t('Package action interrupted', 'انقطعت العملية على الحزم'), {
       log: [command, String(e?.message ?? '').slice(-1200)].join('\n'),
@@ -258,7 +305,12 @@ async function apk(args) {
     busy = false;
     byId('name').disabled = false;
     packButtons.forEach(id => { byId(id).disabled = false; });
-    if (vm) { status(runningLabel); phase('active'); }
+    retrySave.disabled = !active || manager.dataset.save === 'pending';
+    if (vm) phase('active');
+    if (manager.open && active) {
+      if (!saveWarning.hidden) retrySave.focus();
+      else if (!byId('after-add').hidden) byId('done').focus();
+    }
   }
 }
 byId('add').onsubmit = e => {
@@ -268,7 +320,7 @@ byId('add').onsubmit = e => {
 };
 byId('update').onclick = () => void apk(['update']);
 byId('upgrade').onclick = () => {
-  if (active && mirror && !busy && !stopping) upgradeDialog.showModal();
+  if (active && mirror && !busy && !stopping && saveWarning.hidden) upgradeDialog.showModal();
 };
 byId('upgrade-confirm').onclick = () => {
   if (!upgradeDialog.open) return;
@@ -310,7 +362,8 @@ async function openGuest() {
       template: boot.datadisk, name: 'fandroid-alpine', version: 'v1', size: 2 ** 30, log,
       onError() {
         failedWrite = true;
-        saveWarning.hidden = false;
+        ++syncAttempt;
+        showSaveState('failed');
         failure(t('Cannot save to disk. Free up space before stopping Linux.', 'تعذر الحفظ. وفّر مساحة قبل إيقاف لينكس.'));
       }
     });
@@ -329,6 +382,7 @@ async function openGuest() {
       active = false;
       vm = null;
       byId('packages').disabled = true;
+      retrySave.disabled = true;
       await disk.store?.close();
       if (!stopping) {
         phase('ended');
@@ -354,7 +408,8 @@ async function openGuest() {
     active = true;
     byId('packages').disabled = false;
     phase('active');
-    status(runningLabel);
+    if (saveWarning.hidden) status(runningLabel);
+    else showSaveState('failed');
     await exitDone;
   });
 }

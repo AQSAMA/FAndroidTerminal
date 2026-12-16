@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 <resources>
-    <string name="jump_title">الانتقال إلى…</string>
-    <string name="jump_hint">ابحث عن جلسة أو أداة</string>
     <string name="settings_find">البحث في الإعدادات</string>
     <string name="jump_shortcut">التنقل السريع</string>
     <string name="studio_terminal">الطرفية</string>
@@ -21,12 +19,11 @@
     <string name="studio_inherit_folder">استخدم المجلد الافتراضي</string>
     <string name="studio_inherit_shell">استخدم سطر الأوامر الافتراضي</string>
     <string name="studio_simulated">‏PRoot · جذر محاكى</string>
-    <string name="studio_focus">التركيز على الطرفية وإخفاء علامات التبويب</string>
     <string name="studio_show_tabs">إظهار علامات تبويب الجلسات</string>
     <string name="studio_simulated_short">جذر محاكى</string>
     <string name="studio_restricted_files">%1$s · عرض دون تعديل</string>
     <string name="studio_restricted_packages">%1$s · تصفح فقط ما دامت الجلسات مفتوحة</string>
-    <string name="studio_saved_hint">استخدمها في الجلسة الجارية من «انتقال إلى» ثم «الأوامر المحفوظة». يمكنك تعديل الأمر قبل إرساله.</string>
+    <string name="studio_saved_hint">استخدمها في الجلسة الجارية من «الجلسات» ثم «الأدوات» ثم «الأوامر المحفوظة». يمكنك تعديل الأمر قبل إرساله.</string>
     <string name="studio_open_commands">مراجعة وتشغيل في هذه الطرفية</string>
     <string name="studio_open_launchers">تشغيل في جلسة لينكس جديدة</string>
     <string name="studio_settings_omitted">حُفظت النسخة دون بعض الإعدادات غير الصالحة. لم تتغير إعداداتك الحالية.</string>

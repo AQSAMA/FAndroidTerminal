@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package io.github.aqsama.fandroidterminal
+
+import android.text.format.Formatter
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+
+@Composable
+internal fun GuestFilesEditor(
+    draft: EditorDraft,
+    busy: String? = null,
+    problem: String? = null,
+    notice: String? = null,
+    owners: Int = 0,
+    browse: (() -> Unit)? = null,
+    manage: () -> Unit = {},
+    terminal: () -> Unit = {},
+    pathInfo: () -> Unit = {},
+    save: () -> Unit = {},
+    copy: () -> Unit = {},
+    close: () -> Unit = {},
+) {
+    val path = draft.path ?: return
+    val state = draft.files
+    val writable = owners == 0 && busy == null
+    var validation by remember(path) { mutableStateOf<Int?>(null) }
+    val rendered = draft.text
+    val bytes = remember(rendered) { rendered.toByteArray().size }
+    // Only in-memory offsets and the activity-owned draft survive recreation. Never put the
+    // megabyte-sized document, a page or clipboard contents in a saved-state Bundle.
+    val pages = remember(path, rendered) { draftPages(rendered) }
+    val pageIndex = state.page.coerceIn(0, pages.lastIndex)
+    val page = pages[pageIndex]
+    var cursor by remember(path, pageIndex) { mutableStateOf(TextFieldValue(page.slice(rendered),
+        TextRange(state.offset.coerceIn(0, page.end - page.start)))) }
+    val code = page.slice(rendered)
+    val value = if (cursor.text == code) cursor else TextFieldValue(code, TextRange(state.offset.coerceIn(0, code.length)))
+    fun changePage(index: Int) {
+        state.page = index
+        state.offset = 0
+    }
+    fun edit(next: TextFieldValue) {
+        if (draft.path != path) return
+        // Two IME edits may land before recomposition. The page offsets belong to the
+        // immutable source that the editor displayed, not the preceding callback's draft.
+        if (next.text != cursor.text || cursor.text != code) {
+            val updated = page.replace(rendered, next.text)
+            validation = when {
+                '\u0000' in next.text || !Charsets.UTF_8.newEncoder().canEncode(next.text) -> R.string.ff_invalid_text
+                updated.length > MAX_DRAFT_BYTES || updated.toByteArray().size > MAX_DRAFT_BYTES -> R.string.editor_size_limit
+                else -> null
+            }
+            if (validation != null) return
+            draft.text = updated
+            state.notice = null
+            val position = page.start + next.selection.end
+            val changed = draftPages(updated)
+            state.page = changed.indexOfFirst { position <= it.end }.coerceAtLeast(0)
+            state.offset = position - changed[state.page].start
+        } else state.offset = next.selection.end
+        cursor = next
+    }
+    Column(Modifier.widthIn(max = 920.dp).fillMaxSize().imePadding().padding(horizontal = 12.dp, vertical = 4.dp)
+        .onPreviewKeyEvent {
+            if (it.isCtrlPressed && it.key == Key.S && it.type == KeyEventType.KeyDown) {
+                if (writable && draft.dirty) save()
+                true
+            } else false
+        }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = close, enabled = state.running == null) {
+                Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close_label))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(path.substringAfterLast('/'), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleSmall.copy(textDirection = TextDirection.Ltr), fontFamily = FontFamily.Monospace)
+                Text(stringResource(if (draft.dirty) R.string.ff_dirty else R.string.ff_clean),
+                    color = if (draft.dirty) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Button(onClick = save, enabled = writable && draft.dirty, contentPadding = PaddingValues(horizontal = 14.dp)) {
+                Text(stringResource(R.string.save_label))
+            }
+            Box {
+                var menu by remember { mutableStateOf(false) }
+                IconButton(onClick = { menu = true }) {
+                    Icon(painterResource(R.drawable.ic_more), stringResource(R.string.file_actions_a11y, path.substringAfterLast('/')))
+                }
+                DropdownMenu(menu, { menu = false }) {
+                    ActionMenuItem(stringResource(R.string.ff_save_copy), R.drawable.ic_copy, writable) { menu = false; copy() }
+                    ActionMenuItem(stringResource(R.string.full_path), R.drawable.ic_info) { menu = false; pathInfo() }
+                }
+            }
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            val limit = maxHeight * .42f
+            Column(Modifier.fillMaxSize()) {
+                Column(Modifier.heightIn(max = limit).verticalScroll(rememberScrollState())) {
+                    if (owners > 0) {
+                        FileFeedback(stringResource(R.string.live_draft_locked), action = manage, actionText = R.string.ff_sessions)
+                        if (browse != null) TextButton(onClick = browse) { Text(stringResource(R.string.live_browse)) }
+                        TextButton(onClick = terminal) { Text(stringResource(R.string.return_to_terminal)) }
+                    } else if (busy != null) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        SettingsHint(busy)
+                    } else if (problem != null) FileFeedback(problem, true, copy, R.string.ff_save_copy)
+                    else if (notice != null) FileFeedback(notice, action = { state.notice = null })
+                    validation?.let { FileFeedback(stringResource(it), true, { validation = null }) }
+                }
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    key(pageIndex) {
+                        TextField(value, ::edit, modifier = Modifier.fillMaxWidth().weight(1f),
+                            readOnly = state.running != null,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, autoCorrectEnabled = false),
+                            shape = MaterialTheme.shapes.medium,
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            ),
+                            label = { Text(stringResource(R.string.file_contents)) })
+                    }
+                }
+                if (pages.size > 1) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { changePage(pageIndex - 1) }, enabled = pageIndex > 0) {
+                                Icon(painterResource(R.drawable.ic_key_left), stringResource(R.string.ff_prev))
+                            }
+                            Text(stringResource(R.string.ff_page, pageIndex + 1, pages.size),
+                                style = MaterialTheme.typography.labelMedium)
+                            IconButton(onClick = { changePage(pageIndex + 1) }, enabled = pageIndex < pages.lastIndex) {
+                                Icon(painterResource(R.drawable.ic_key_right), stringResource(R.string.ff_next))
+                            }
+                        }
+                    }
+                } else if (this@BoxWithConstraints.maxHeight >= 240.dp) {
+                    SettingsHint("UTF-8  ·  " + Formatter.formatShortFileSize(LocalContext.current, bytes.toLong()) + " / 1 MiB",
+                        Modifier.padding(horizontal = 6.dp, vertical = 8.dp))
+                }
+            }
+        }
+    }
+}

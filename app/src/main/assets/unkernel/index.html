@@ -25,16 +25,15 @@
 <button type="button" id="extra-keys" aria-label="Show extra keys" aria-controls="keys-extra" aria-expanded="false"><span aria-hidden="true"></span></button>
 </div>
 <div class="key-row" id="keys-extra" role="group" aria-label="Extra terminal keys" hidden>
-<button type="button" id="enter">Enter</button>
 <button type="button" id="slash" aria-label="Slash">/</button><button type="button" id="dash" aria-label="Hyphen">-</button>
 <button type="button" id="home" aria-label="Home">Home</button><button type="button" id="end" aria-label="End">End</button>
 <button type="button" id="page-up" aria-label="Page Up">PgUp</button><button type="button" id="page-down" aria-label="Page Down">PgDn</button>
+<button type="button" id="enter">Enter</button>
 </div>
 </footer>
 <dialog id="manager" aria-labelledby="title">
 <div class="row"><h2 id="title">Alpine packages</h2><button id="close" aria-label="Close">×</button></div>
 <p id="about"></p>
-<p id="save-status" role="status" hidden></p>
 <form id="add">
 <label id="label" for="name">Package name</label>
 <div class="row"><input id="name" dir="ltr" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="80" placeholder="python3" required pattern="[a-z0-9][a-z0-9._+\-]{0,79}">
@@ -42,7 +41,7 @@
 </form>
 <div class="row" id="index-actions"><button id="update">Refresh index</button></div>
 <section id="package-result" hidden>
-<div role="status"><strong id="response"></strong></div>
+<div role="status" id="result-summary"><strong id="response"></strong><span id="saved" hidden>Saved to disk</span></div>
 <details id="details" hidden>
 <summary id="details-label">Command output</summary>
 <pre id="command-output" dir="ltr"></pre>
@@ -51,6 +50,10 @@
 <button type="button" id="another">Install another</button>
 <button type="button" id="done" class="primary">Done</button>
 </div>
+</section>
+<section id="save-status" hidden>
+<p id="save-note" role="status"></p>
+<button id="retry-save" type="button" class="primary" aria-describedby="save-note">Retry save</button>
 </section>
 <section id="maintenance" aria-labelledby="maintenance-title">
 <div><h3 id="maintenance-title">Installed packages</h3><p id="maintenance-copy">Upgrade tools already on this VM.</p></div>

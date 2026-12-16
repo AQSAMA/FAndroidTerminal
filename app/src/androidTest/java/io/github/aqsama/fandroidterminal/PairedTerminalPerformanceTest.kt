@@ -109,13 +109,15 @@ class PairedTerminalPerformanceTest {
     // Paint an unmistakable marker through the shell, not through the emulator API. Keep
     // canonical PTY echo on and the blinking cursor off. A typed x advances the coloured
     // right edge by one cell; nothing is executed on the measured typing path.
+    // Use coloured foreground GLYPHS. A coloured background can extend to the
+    // final column during IME resize, hiding every following echo from the probe.
     private fun prepare(session: TerminalSession, green: Boolean) {
         check(session.mode == ExecutionMode.Android && session.environmentId == null)
         val rgb = if (green) "0;255;0" else "255;0;255"
         main {
             session.emulator.pasteText(
-                "stty echo icanon; printf '\\033[?25l\\033[2J\\033[H\\033[48;2;" +
-                    rgb + "m        '; IFS= read -r line; printf '\\nhttps://t.invalid/%d\\n' \"\${#line}\"\r"
+                "stty echo icanon; printf '\\033[?25l\\033[2J\\033[H\\033[38;2;" +
+                    rgb + "m########'; IFS= read -r line; printf '\\nhttps://t.invalid/%d\\n' \"\${#line}\"\r"
             )
         }
     }
@@ -208,7 +210,7 @@ class PairedTerminalPerformanceTest {
         val input = main { checkNotNull(editor.onCreateInputConnection(EditorInfo())) }
         check(session.emulator.dimensions.columns >= 35)
         var edge = readPixels(green = false).edge
-        check(edge > 0)
+        check(edge in 1 until bitmap.width / 2) { "Unusable initial foreground edge: $edge" }
         repeat(24) { i ->
             val hardware = i % 2 == 0
             val start = System.nanoTime()
@@ -284,8 +286,8 @@ class PairedTerminalPerformanceTest {
         error("No committed ${if (green) "first" else "second"} terminal marker beyond column $previousEdge")
     }
 
-    private val bitmap by lazy { Bitmap.createBitmap(384, 512, Bitmap.Config.ARGB_8888) }
-    private val pixels = IntArray(384 * 512)
+    private val bitmap by lazy { Bitmap.createBitmap(576, 768, Bitmap.Config.ARGB_8888) }
+    private val pixels = IntArray(576 * 768)
     private fun readPixels(green: Boolean): Readback {
         val done = LinkedBlockingQueue<Long>()
         val start = System.nanoTime()
@@ -301,7 +303,9 @@ class PairedTerminalPerformanceTest {
             val r = pixel shr 16 and 255
             val g = pixel shr 8 and 255
             val b = pixel and 255
-            val matches = if (green) g > 235 && r < 20 && b < 20 else r > 235 && g < 20 && b > 235
+            // The glyphs are antialiased. Count chroma rather than near-perfect primaries.
+            val matches = if (green) g >= 150 && g - maxOf(r, b) >= 105
+                else minOf(r, b) >= 150 && minOf(r, b) - g >= 105 && kotlin.math.abs(r - b) < 48
             if (matches) hits[i % bitmap.width]++
         }
         val edge = if (hits.count { it >= 2 } >= 16) hits.indexOfLast { it >= 2 } else -1

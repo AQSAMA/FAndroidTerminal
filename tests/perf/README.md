@@ -3,7 +3,9 @@
 Only the opted-in **Android device integration** job runs this script. Keep its full
 checkout, normal bootstrap and Debug / DebugAndroidTest assembly before
 `bash tests/perf/paired.sh`. Do not point it at a workstation or a user's phone.
-The ordinary instrumentation suite skips the benchmark before launching an Activity.
+The ordinary instrumentation runner excludes only that dedicated class using
+`notClass`: the paired job runs it directly with a required argument on both builds.
+Android's test report can otherwise count an unmet JUnit assumption as a failure.
 
 ## Trial design
 
@@ -39,7 +41,8 @@ percentiles. No pixels, shell text or keyboard contents are exported.
   after the marker sample, including warmups. Reopen it before the next probe.
 * **hardware_key** / **ime_commit**: alternate injected X key events and the
   focused editor's real InputConnection.commitText while the IME is visible.
-  Wait for each echo to extend the coloured terminal row. Drop the first four
+  Wait for each echo to extend the coloured foreground glyphs; a resized empty
+  row with a coloured background is not evidence of an input. Drop the first four
   strokes; retain 10 per path. This is not a tap on a particular keyboard app.
 * **FrameMetrics**: separate, unprobed windows for 20 on-screen switches, five
   terminal-tap/system-Back IME cycles, and 120 single-character commits spaced

@@ -24,6 +24,14 @@ exit and close are transport operations. Graphical tools use structured command
 results rather than terminal screen text. No growing Compose transcript substitutes
 for VT emulation. The terminal grid and command text remain LTR even in Arabic UI.
 
+The workbench has one keyed editor per visible terminal. The directory and
+the file pane share its screen, not its input authority. Selection and clipboard
+callbacks must still own the same running service object. The back-to-peer
+shortcut and Ctrl+Tab select running sessions in the same ordinary execution
+context, never another guest or elevated provider. The IME can animate the
+viewport while the grid waits for its endpoint, with a timeout for devices
+that fail to settle their inset signals.
+
 Running and archived sessions count toward an environment's ownership locks.
 File changes, package administration, settings that modify a guest, clone,
 deletion and backup use these locks and show scoped recovery rather than closing
@@ -33,7 +41,11 @@ environments can still have their own sessions. Live Files can request a short
 read-only snapshot from a running integrated PRoot environment. The service
 checks session and operation ownership; the native reader confines paths to
 the private guest, rejects links, mounts and special files and caps text at
-64 KiB. No write or external-provider capability is shared. If these checks
+64 KiB. No write or external-provider capability is shared. A separately reviewed live
+edit launches the chosen guest program with a literal path in a new ordinary
+PRoot session after rechecking the preview. The guest editor runs with the
+same file capabilities as other regular shells, not the app editor's exclusive
+access. Changes made after launch are not serialized against other guest processes. If these checks
 cannot run, the user can continue in the shell or review sessions instead.
 
 ### Execution authority

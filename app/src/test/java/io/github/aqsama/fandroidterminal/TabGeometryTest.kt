@@ -12,7 +12,7 @@ import io.github.aqsama.fandroidterminal.runtime.QuickKeyLayout
 class TabGeometryTest {
     private fun model(active: SessionListEntry, vararg others: SessionListEntry): StudioModel {
         val tabs = (listOf(active) + others).map { WorkspaceTab(it, "Guest", null, it.mode.identity) }
-        return StudioModel(tabs.first(), tabs, emptyList(), 0, null, true, false, null, null,
+        return StudioModel(tabs.first(), tabs, emptyList(), null, true, false, null, null,
             false, Color.Black, Color.White)
     }
 
@@ -89,5 +89,17 @@ class TabGeometryTest {
         assertFalse(rows.keyboardInExpanded)
         assertFalse(rows.compactStockKeys)
         assertEquals(custom.always, dockKeyPages(rows.primary, rows.primaryWidth, keyWidths).flatten())
+    }
+
+    @Test fun automaticFallbackHasNoCrossGuestOrProviderPath() {
+        val linux = SessionScope("debian", ExecutionMode.PRoot)
+        assertTrue(linux.admits("debian", ExecutionMode.PRoot))
+        assertFalse(linux.admits("debian", ExecutionMode.Chroot))
+        assertFalse(linux.admits("ubuntu", ExecutionMode.PRoot))
+        val phone = SessionScope(null, ExecutionMode.Android)
+        assertTrue(phone.admits(null, ExecutionMode.Android))
+        assertFalse(phone.admits(null, ExecutionMode.Root))
+        assertFalse(phone.admits(null, ExecutionMode.Shizuku))
+        assertFalse(SessionScope(null, ExecutionMode.Root).admits(null, ExecutionMode.Root))
     }
 }

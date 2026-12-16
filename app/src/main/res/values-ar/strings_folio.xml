@@ -17,4 +17,15 @@
     <string name="folio_new_regular">جلسة جديدة بصلاحيات عادية في %1$s</string>
     <string name="folio_add_linux">إضافة لينكس</string>
     <string name="folio_linux">لينكس</string>
+    <string name="folio_back_peer">العودة إلى %1$s في %2$s</string>
+    <string name="folio_back_files">العودة إلى الملفات مع إبقاء الجلسات نشطة</string>
+    <string name="folio_remind_files">تثبيت اختصار الملفات لاحقًا</string>
+    <string name="folio_instant">جرّب الأوامر الآن</string>
+    <string name="folio_sandbox">طرفية أندرويد · أذونات التطبيق · لا حاجة إلى تنزيل</string>
+    <string name="folio_build">تثبيت أدوات لينكس</string>
+    <string name="folio_vm">تشغيل آلة افتراضية معزولة</string>
+    <string name="folio_vm_description">ألباين لينكس · نواة وحزم وقرص مستقلّة</string>
+    <string name="folio_new_project">اختر بيئة</string>
+    <string name="folio_phone_hint">أذونات التطبيق · لا حاجة إلى تنزيل</string>
+    <string name="folio_add_tools">أدوات لينكس</string>
 </resources>

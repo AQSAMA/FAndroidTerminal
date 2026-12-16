@@ -15,14 +15,13 @@ import kotlinx.coroutines.launch
 
 /** Modal surfaces above the workspace. Only one is shown at a time. */
 sealed interface Overlay {
-    data object Switchboard : Overlay
     data class ReturnOwner(val guestId: String) : Overlay
     data class Commands(val sessionId: String?) : Overlay
     data class ComposeCommand(val sessionId: String) : Overlay
     data class Close(val sessionId: String) : Overlay
     data class Rename(val sessionId: String) : Overlay
     /** Sessions that hold an environment's files or settings lock. */
-    data class Owners(val environmentId: String?) : Overlay
+    data class Owners(val environmentId: String?, val fromFiles: Boolean = false) : Overlay
     /** Text waiting for confirmation before it reaches a terminal. */
     data class Send(val sessionId: String, val text: String, val run: Boolean, val fromDraft: Boolean) : Overlay
     data object Licenses : Overlay
@@ -31,6 +30,12 @@ sealed interface Overlay {
 }
 
 const val SESSION_LIMIT = 12
+
+/** A remembered guest is not permission to adopt a provider-backed shell after removal. */
+internal data class SessionScope(val guest: String?, val mode: ExecutionMode) {
+    fun admits(candidate: String?, authority: ExecutionMode): Boolean =
+        !mode.needsProvider && mode == authority && guest == candidate
+}
 
 /**
  * Session operations used by every surface (top bar, tabs, drawer, environments). The service owns
@@ -47,7 +52,10 @@ class WorkspaceController(
     var service by mutableStateOf<TerminalService?>(null)
     var selectedId: String?
         get() = state.selectedSessionId
-        set(value) { state.selectedSessionId = value }
+        set(value) {
+            session(value)?.let { state.lastOwner = SessionScope(it.environmentId, it.mode) }
+            state.selectedSessionId = value
+        }
     var overlay by mutableStateOf<Overlay?>(null)
     var error by mutableStateOf<String?>(null)
     /** Incremented to ask the phone drawer to open (the drawer state lives in the shell). */
@@ -58,15 +66,17 @@ class WorkspaceController(
 
     fun session(id: String?) = sessionList.firstOrNull { it.id == id }
 
-    /** Visible selection: the remembered session, else the newest unarchived one. */
+    /** Only an explicit selection can activate a privileged session. After a removal
+     * prefer a running peer in the same ordinary scope. Otherwise show the picker. */
     fun selected(sessions: List<TerminalSession>): TerminalSession? {
-        val id = selectedId
-        val previous = sessions.firstOrNull { it.id == id }
-        if (previous != null) {
-            if (!previous.archived) return previous
-            sessions.lastOrNull { !it.archived && it.environmentId == previous.environmentId }?.let { return it }
-        }
-        return sessions.lastOrNull { !it.archived }
+        val previous = sessions.firstOrNull { it.id == selectedId }
+        if (previous != null && !previous.archived) return previous
+        if (state.launchSlot.busy || state.launchSlot.result != null) return null
+        val scope = previous?.let { SessionScope(it.environmentId, it.mode) } ?: state.lastOwner
+        fun eligible(candidate: TerminalSession) = !candidate.archived && !candidate.mode.needsProvider &&
+            (scope == null || scope.admits(candidate.environmentId, candidate.mode))
+        return sessions.lastOrNull { eligible(it) && it.status.value == SessionStatus.Running }
+            ?: sessions.lastOrNull(::eligible)
     }
 
     fun environmentName(session: TerminalSession): String =
@@ -101,6 +111,11 @@ class WorkspaceController(
 
     /** Shortcut opens a sandboxed session. Elevated modes require an explicit chooser action. */
     fun open(environmentId: String?, directory: String? = null, mode: ExecutionMode? = null) {
+        if (environmentId != null && (mode == null || mode == ExecutionMode.PRoot) &&
+            sessionList.any { it.environmentId == environmentId && it.mode == ExecutionMode.Chroot }) {
+            overlay = Overlay.Owners(environmentId)
+            return
+        }
         val request = if (mode == null) SessionLaunch(environmentId, directory = directory)
             else SessionLaunch(environmentId, mode, directory)
         submit(request)
@@ -167,9 +182,14 @@ class WorkspaceController(
     /** Prefer an existing foreground terminal; do not start another when all are archived. */
     fun resume(environmentId: String?) {
         val rows = sessionList.filter { it.environmentId == environmentId }
-        val target = rows.lastOrNull { !it.archived && it.status.value == SessionStatus.Running }
-            ?: rows.lastOrNull { !it.archived } ?: rows.lastOrNull()
-        if (target != null) select(target) else open(environmentId)
+        val ordinary = rows.filterNot { it.mode.needsProvider }
+        val target = ordinary.lastOrNull { !it.archived && it.status.value == SessionStatus.Running }
+            ?: ordinary.lastOrNull { !it.archived } ?: ordinary.lastOrNull()
+        when {
+            target != null -> select(target)
+            rows.isNotEmpty() -> overlay = Overlay.Owners(environmentId)
+            else -> open(environmentId)
+        }
     }
 
     fun archive(session: TerminalSession, archived: Boolean) { service?.sessions?.archive(session.id, archived) }

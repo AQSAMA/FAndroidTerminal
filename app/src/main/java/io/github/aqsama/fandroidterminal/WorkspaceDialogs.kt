@@ -55,9 +55,15 @@ internal fun Overlays(controller: WorkspaceController, workspace: WorkspaceState
         is Overlay.Owners -> ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             val owned = sessions.filter { it.environmentId == overlay.environmentId }
             val name = environments.firstOrNull { it.id == overlay.environmentId }?.name ?: stringResource(R.string.android_shell)
-            val returnTo = ToolReturn.from(controller.navigator.current, overlay.environmentId)
+            val origin = if (overlay.fromFiles && overlay.environmentId != null)
+                Screen.Files(overlay.environmentId) else controller.navigator.current
+            val returnTo = ToolReturn.from(origin, overlay.environmentId)
                 ?: workspace.returnPoint?.takeIf { it.id == overlay.environmentId }
             val entries = owned.map { key(it.id) { it.listEntry() } }
+            val fileOwner = returnTo?.takeIf { it.screen is Screen.Files }?.id
+            val samePreview = fileOwner != null && (controller.navigator.current == Screen.Files(fileOwner) ||
+                (overlay.fromFiles && controller.navigator.current == Screen.Terminal && selected?.environmentId == fileOwner))
+            val preview = if (samePreview && fileOwner != null) workspace.draft(fileOwner).files else null
             // Confirm a snapshot, not the environment: a later session cannot accidentally be closed.
             var closeIds by remember(overlay) { mutableStateOf<Set<String>>(emptySet()) }
             OwnerSheetContent(name, entries, selected?.id, returnTo, dismiss,
@@ -77,7 +83,16 @@ internal fun Overlays(controller: WorkspaceController, workspace: WorkspaceState
                     dismiss()
                     controller.navigator.home()
                 },
-                requestClose = { closeIds = entries.map { it.id }.toSet() })
+                requestClose = { closeIds = entries.map { it.id }.toSet() },
+                editInTerminal = if (preview?.canRequestLiveEditor == true) ({
+                    if (controller.overlay === overlay && preview.requestLiveEditor()) dismiss()
+                }) else null,
+                backToFiles = if (returnTo?.screen is Screen.Files) ({
+                    dismiss()
+                    if (!overlay.fromFiles && controller.navigator.current != returnTo.screen) {
+                        controller.navigator.push(returnTo.screen)
+                    }
+                }) else null)
             val closing = owned.filter { it.id in closeIds }
             if (closing.isNotEmpty()) {
                 val snapshot = closing.toList()
@@ -101,13 +116,6 @@ internal fun Overlays(controller: WorkspaceController, workspace: WorkspaceState
                 session.title = io.github.aqsama.fandroidterminal.runtime.linux.EnvironmentFiles.validateName(name)
             }
         } ?: LaunchedEffect(overlay) { dismiss() }
-        Overlay.Switchboard -> CommandSurface(stringResource(R.string.jump_title),
-            selected?.let(controller::identity) ?: stringResource(R.string.no_selected_session), dismiss) {
-            Switchboard(sessions.map { key(it.id) { it.listEntry() } }, selected?.id,
-                selected?.environmentId, { id -> sessions.firstOrNull { it.id == id }?.let { dismiss(); controller.select(it) } },
-                { screen -> dismiss(); controller.navigator.push(screen) }, { controller.overlay = Overlay.Commands(selected?.id) }, environments,
-                recent = workspace.recentSessionIds, manageSessions = { dismiss(); controller.drawerRequests++ })
-        }
         is Overlay.Commands -> key(overlay.sessionId) {
             // A launch completion or reconnection must never re-target a command being edited.
             val owner = selected?.takeIf { it.id == overlay.sessionId }

@@ -77,6 +77,8 @@ internal fun ReadOnlyFilesPage(
     owners: Int,
     sessions: List<TerminalSession>,
     initialPath: String,
+    state: GuestFilesState,
+    active: Boolean,
     idle: Boolean,
     manageSessions: () -> Unit,
     returnToTerminal: () -> Unit,
@@ -85,16 +87,18 @@ internal fun ReadOnlyFilesPage(
     rememberDirectory: (String) -> Unit,
     newShell: (String) -> Unit,
 ) {
-    // Never persist text previews, nor pass a live path back to the writable browser.
-    var path by rememberSaveable(id) { mutableStateOf(initialPath.takeIf { it.length < 4096 } ?: "/root") }
-    var preview by rememberSaveable(id) { mutableStateOf(false) }
+    // Both layouts share the navigation hint only. Every new pane and owner roster
+    // re-reads through the service; neither retaining a path nor expansion lends a lease.
+    val location = state.liveLocation(id, service.sessions.generation, initialPath)
+    val path = location.path
+    val preview = location.preview
     var revision by remember { mutableIntStateOf(0) }
-    val request = remember(service, id, sessions, path, preview, revision) { LiveRequest() }
+    val request = remember(service, id, sessions, path, preview, revision, active) { LiveRequest() }
     val label = stringResource(R.string.live_reading)
-    LaunchedEffect(request, idle) {
+    LaunchedEffect(request, active, idle) {
         // Service progress includes our own read. One request gets one admission,
         // and a late callback can only update the original request object.
-        if (!idle || request.started) return@LaunchedEffect
+        if (!active || !idle || request.started) return@LaunchedEffect
         request.started = true
         try {
             service.environments.browseLive(id, service.sessions, label, path, preview) { result ->
@@ -106,16 +110,15 @@ internal fun ReadOnlyFilesPage(
         }
     }
     fun open(target: String, asText: Boolean) {
-        path = target
-        preview = asText
+        if (active && target.startsWith('/') && target.length < 4096) state.openLive(location.copy(path = target, preview = asText))
     }
-    BackHandler(path != "/") { open(parentFolder(path), false) }
+    BackHandler(active && path != "/") { open(parentFolder(path), false) }
     var showingReview by remember(request, environmentName) { mutableStateOf(false) }
     var editorUnavailable by remember(request) { mutableStateOf<Int?>(null) }
     val folder = request.snapshot as? ReadOnlyGuestFiles.Directory
-    LaunchedEffect(folder, path) {
+    LaunchedEffect(folder, path, active) {
         // Only a successful confined read may update the workbench location.
-        if (folder != null && !preview) rememberDirectory(path)
+        if (active && folder != null && !preview) rememberDirectory(path)
     }
     val text = request.snapshot as? ReadOnlyGuestFiles.Text
     val editorBlock = when {
@@ -124,12 +127,21 @@ internal fun ReadOnlyFilesPage(
         (!idle && !showingReview) || editorLaunchPending -> R.string.live_context_launch_busy
         else -> editorUnavailable
     }
-    val onEdit = if (text != null && editorBlock == null) ({ showingReview = true }) else null
+    val canReview = active && text != null && editorBlock == null && !showingReview
+    // The request is bound to this pane's exact lease result without retaining its bytes.
+    // Disposing the pane, navigation, refreshing, or changing owner roster invalidates it.
+    val proof = remember(request) { Any() }
+    DisposableEffect(state, proof) { onDispose { state.revokeLiveEditor(proof) } }
+    SideEffect { state.publishLiveEditor(location, proof, canReview) }
+    LaunchedEffect(state.liveEditorRequest, canReview, proof) {
+        if (canReview && state.takeLiveEditorRequest(location, proof)) showingReview = true
+    }
+    val onEdit = if (canReview) ({ showingReview = true }) else null
     ReadOnlyFilesContent(environmentName, owners, path, request.snapshot, preview, request.loading,
         ::open, { revision++ }, manageSessions, returnToTerminal, onEditInTerminal = onEdit, editBlockedReason = editorBlock,
-        onNewShell = if (folder != null && idle && !editorLaunchPending && sessions.size < SESSION_LIMIT)
+        onNewShell = if (active && folder != null && idle && !editorLaunchPending && sessions.size < SESSION_LIMIT)
             ({ newShell(path) }) else null)
-    if (showingReview && text != null) {
+    if (active && showingReview && text != null) {
         LiveEditorReview(service, id, environmentName, path, text, editorLaunchPending,
             dismiss = { showingReview = false },
             unavailable = { editorUnavailable = it },

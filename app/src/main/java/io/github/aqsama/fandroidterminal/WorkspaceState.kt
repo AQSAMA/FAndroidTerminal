@@ -26,6 +26,7 @@ class WorkspaceState : ViewModel() {
     }
 
     private var serviceGeneration: String? = null
+    internal var lastOwner by mutableStateOf<SessionScope?>(null)
     internal val launchSlot = LaunchSlot()
     internal fun ownsGeneration(generation: String) = serviceGeneration == generation
     var startupHandled: String? = null
@@ -52,6 +53,7 @@ class WorkspaceState : ViewModel() {
             selectedSessionId = null
             recentSessionIds = emptyList()
             startupHandled = null
+            lastOwner = null
             launchSlot.invalidate()
             dropCommands()
             serviceGeneration = generation
@@ -73,6 +75,8 @@ class WorkspaceState : ViewModel() {
         if (selectedSessionId?.let { it !in ids } == true) selectedSessionId = null
         if (recentSessionIds.any { it !in ids }) recentSessionIds = recentSessionIds.filter { it in ids }
     }
+
+    internal fun hasDirtyDraft(id: String) = drafts[id]?.dirty == true
 
     fun draft(id: String): EditorDraft = drafts.getOrPut(id, ::EditorDraft)
 
@@ -98,6 +102,7 @@ class WorkspaceState : ViewModel() {
 class CommandDraft { var text by mutableStateOf("") }
 
 class EditorDraft {
+    internal val files = GuestFilesState()
     var directory by mutableStateOf("/root")
     // A live preview location is never an authorization for a subsequent writable file operation.
     internal var previewDirectory by mutableStateOf<String?>(null)
@@ -107,6 +112,7 @@ class EditorDraft {
     val dirty get() = path != null && text != baseline
 
     internal fun clear() {
+        files.reset()
         path = null
         text = ""
         baseline = ""

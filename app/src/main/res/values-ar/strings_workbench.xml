@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wb_live_head">حرّر الملف دون إيقاف جلساتك</string>
+    <string name="wb_live_hint">راجع الملف والمحرر قبل فتح طرفية جديدة. تظل مهامك الحالية قيد التشغيل.</string>
+    <string name="wb_choose_hint">اختر ملفًا نصيًا ثم «تحرير في الطرفية». تظل مهامك الحالية قيد التشغيل.</string>
+    <string name="wb_choose_file">اختيار ملف</string>
+    <string name="wb_use_app">استخدام محرر التطبيق بدلًا من ذلك</string>
+    <string name="wb_needs_exclusive">يتطلب إغلاق الجلسات في هذه البيئة. راجعها أولًا.</string>
+    <string name="wb_exclusive_hint">يتطلب محرر التطبيق وصولًا حصريًا. احفظ عملك قبل إنهاء الجلسة لتجنّب فقدانه.</string>
+    <string name="wb_read_only">للقراءة فقط</string>
+    <string name="wb_browse_only">للتصفح فقط</string>
+    <string name="wb_type_hint">لاستخدام Git وPython وحزم لينكس</string>
+    <string name="wb_phone_fallback">فتح آلة لينكس</string>
+    <string name="wb_new_context">طرفية جديدة</string>
+    <string name="wb_sessions">الجلسات</string>
+    <string name="wb_chroot_plus">راجع الجلسات أو اختر بيئة أخرى</string>
+    <string name="wb_phone_tools">الهاتف</string>
+</resources>

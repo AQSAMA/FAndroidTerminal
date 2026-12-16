@@ -1,20 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.aqsama.fandroidterminal
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,21 +18,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.aqsama.fandroidterminal.runtime.linux.CliLauncher
 import io.github.aqsama.fandroidterminal.runtime.linux.LinuxEnvironment
+import io.github.aqsama.fandroidterminal.sessions.SessionStatus
 import io.github.aqsama.fandroidterminal.sessions.TerminalSession
 
 @Composable
@@ -46,732 +39,231 @@ internal fun WorkspaceSidebar(
     screen: Screen, busy: Set<String>, sessions: List<TerminalSession>, environments: List<LinuxEnvironment>, selectedId: String?,
     navigate: (Screen) -> Unit, select: (TerminalSession) -> Unit, action: (TerminalSession, String) -> Unit, newSession: (String?) -> Unit,
     launchers: List<CliLauncher> = emptyList(), launchTool: (CliLauncher) -> Unit = {}, commands: () -> Unit,
+    recent: List<String> = emptyList(), chooseEnvironment: (() -> Unit)? = null,
+    compact: Boolean = false, canOpen: Boolean = true, close: (() -> Unit)? = null,
 ) {
     val entries = sessions.map { session -> key(session.id) { session.listEntry() } }
     WorkspaceSidebarContent(
-        screen = screen,
-        busy = busy,
-        sessions = entries,
-        environments = environments,
-        selectedId = selectedId,
-        navigate = navigate,
+        screen, busy, entries, environments, selectedId, navigate,
         select = { id -> sessions.firstOrNull { it.id == id }?.let(select) },
         action = { id, command -> sessions.firstOrNull { it.id == id }?.let { action(it, command) } },
-        newSession = newSession,
-        launchers = launchers,
-        launchTool = launchTool,
-        commands = commands,
+        newSession = newSession, launchers = launchers, launchTool = launchTool, commands = commands,
+        recent = recent, chooseEnvironment = chooseEnvironment, compact = compact, canOpen = canOpen, close = close,
     )
 }
 
-/**
- * Compact, context-grouped workspace sidebar: active session masthead + always-visible search pill,
- * collapsible context sections (Android shell, then each Linux environment) with inline launchers
- * and busy progress, collapsible archived section at bottom, and a switchable tools index.
- */
-@OptIn(ExperimentalLayoutApi::class)
+/** Phone, drawer and two-pane layouts share one directory, one selection and the same row actions. */
 @Composable
 internal fun WorkspaceSidebarContent(
-    screen: Screen,
-    busy: Set<String>,
-    sessions: List<SessionListEntry>,
-    environments: List<LinuxEnvironment>,
-    selectedId: String?,
-    navigate: (Screen) -> Unit,
-    select: (String) -> Unit,
-    action: (String, String) -> Unit,
-    newSession: (String?) -> Unit,
-    launchers: List<CliLauncher> = emptyList(),
-    launchTool: (CliLauncher) -> Unit = {},
-    archivedInitiallyExpanded: Boolean = false,
-    commands: () -> Unit = {}, toolsInitiallyOpen: Boolean = false,
+    screen: Screen, busy: Set<String>, sessions: List<SessionListEntry>, environments: List<LinuxEnvironment>,
+    selectedId: String?, navigate: (Screen) -> Unit, select: (String) -> Unit, action: (String, String) -> Unit,
+    newSession: (String?) -> Unit, launchers: List<CliLauncher> = emptyList(), launchTool: (CliLauncher) -> Unit = {},
+    archivedInitiallyExpanded: Boolean = false, commands: () -> Unit = {}, toolsInitiallyOpen: Boolean = false,
+    recent: List<String> = emptyList(), chooseEnvironment: (() -> Unit)? = null,
+    compact: Boolean = false, canOpen: Boolean = true, close: (() -> Unit)? = null,
 ) {
-    var query by rememberSaveable { mutableStateOf("") }
     var tools by rememberSaveable { mutableStateOf(toolsInitiallyOpen) }
-    var collapsedIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    var archivedExpanded by rememberSaveable { mutableStateOf(archivedInitiallyExpanded) }
-
-    val androidName = stringResource(R.string.android_shell)
-    val envById = remember(environments) { environments.associateBy { it.id } }
-    fun contextName(envId: String?): String = envId?.let { envById[it]?.name } ?: androidName
-
-    val selectedSession = remember(sessions, selectedId) { sessions.firstOrNull { it.id == selectedId } }
-    val index = remember(sessions, environments, launchers, androidName, query) {
-        sidebarIndex(sessions, environments, launchers, androidName, query)
-    }
+    var query by rememberSaveable { mutableStateOf("") }
+    val allArchived = sessions.isNotEmpty() && sessions.all { it.archived }
+    var archived by rememberSaveable(allArchived) { mutableStateOf(archivedInitiallyExpanded || allArchived) }
+    // A search also reveals archived matches, without changing the user's unfiltered disclosure.
+    var archivedResults by rememberSaveable(query) { mutableStateOf(true) }
     val searching = query.isNotBlank()
+    val scroll = rememberLazyListState()
+    val focus = LocalFocusManager.current
+    val title = stringResource(if (tools) R.string.tools_label else R.string.sessions_label)
+    val side = if (compact) 8.dp else 12.dp
+    val canCreate = canOpen && sessions.size < SESSION_LIMIT
+    fun open(id: String) {
+        focus.clearFocus()
+        query = ""
+        select(id)
+    }
+    fun route(target: Screen) {
+        focus.clearFocus()
+        navigate(target)
+    }
 
-    Column(Modifier.fillMaxSize()) {
-        SidebarHeader(
-            selectedSession = selectedSession,
-            selectedEnv = selectedSession?.environmentId?.let { envById[it] },
-            selectedEnvName = selectedSession?.let { contextName(it.environmentId) },
-            totalSessions = sessions.size,
-            archivedRunning = sessions.count {
-                it.archived && it.status == io.github.aqsama.fandroidterminal.sessions.SessionStatus.Running
-            },
-            onSelectCurrent = { selectedSession?.let { select(it.id) } },
-        )
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
-            .clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainer),
-            verticalAlignment = Alignment.CenterVertically) {
-            listOf(false, true).forEach { index ->
-                val active = tools == index
-                Surface(Modifier.weight(1f).padding(3.dp), shape = MaterialTheme.shapes.small,
-                    color = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent) {
-                    Row(Modifier.clickable(role = Role.Tab) { tools = index }
-                        .semantics { selected = active }.heightIn(min = 48.dp).padding(horizontal = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Icon(painterResource(if (index) R.drawable.ic_tools else R.drawable.ic_terminal), null, Modifier.size(18.dp))
-                        Text(stringResource(if (index) R.string.tools_label else R.string.sessions_label),
-                            style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
-                }
+    Column(Modifier.fillMaxSize().semantics { paneTitle = title }) {
+        DirectoryTabs(tools, sessions.size, close) { next ->
+            if (tools != next) {
+                focus.clearFocus()
+                tools = next
             }
         }
         if (tools) {
-            // The same tools, target, command entry points and search vocabulary as Jump to.
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Switchboard(sessions, selectedId, selectedSession?.environmentId, select, {
-                    tools = false
-                    navigate(it)
-                }, { tools = false; commands() }, environments, toolsPage = screen)
+            val target = sessions.firstOrNull { it.id == selectedId }?.environmentId
+            Column(Modifier.weight(1f).padding(horizontal = side, vertical = 5.dp)) {
+                Switchboard(sessions, target, ::route, { focus.clearFocus(); commands() },
+                    environments, toolsPage = screen, launchers = launchers,
+                    launchTool = { focus.clearFocus(); launchTool(it) }, busy = busy, canOpen = canCreate)
             }
             return@Column
         }
-        SidebarSearchPill(query = query, onQueryChange = { query = it })
 
-        LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            index.sections.forEach { group ->
-                val env = group.environment
-                val id = env?.id
-                val sectionKey = id ?: "__android__"
-                val isBusy = id != null && id in busy
-                item(key = "section-$sectionKey") {
-                    ContextSection(
-                        name = group.name, environment = env, sessions = group.sessions, launchers = group.launchers,
-                        selectedId = selectedId, collapsed = !searching && sectionKey in collapsedIds,
-                        isBusy = isBusy, isAttention = env != null && !env.ready && !isBusy,
-                        canAdd = sessions.size < SESSION_LIMIT && (env == null || (!isBusy && env.ready)),
-                        onToggleCollapse = {
-                            collapsedIds = if (sectionKey in collapsedIds) collapsedIds - sectionKey else collapsedIds + sectionKey
-                        },
-                        onNewSession = { newSession(id) }, onSelectSession = select,
-                        onSessionAction = action, onLaunchTool = launchTool, onNavigate = navigate,
-                    )
-                }
-            }
-            val archivedMatches = index.archived
-            if (archivedMatches.isNotEmpty()) {
-                item(key = "section-archived") {
-                    val expanded = searching || archivedExpanded
-                    ArchivedSection(
-                        sessions = archivedMatches,
-                        selectedId = selectedId,
-                        expanded = expanded,
-                        envNameFor = ::contextName,
-                        distributionFor = { envId -> envId?.let { envById[it]?.distribution } },
-                        onToggle = { archivedExpanded = !archivedExpanded },
-                        onSelect = select,
-                        onAction = action,
-                    )
-                }
-            }
-
-            if (searching && index.sections.isEmpty() && archivedMatches.isEmpty()) {
-                item(key = "empty-search") {
-                    Text(
-                        text = stringResource(R.string.no_matching_sessions),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 16.dp),
-                    )
-                }
-            }
+        val android = stringResource(R.string.android_shell)
+        val missing = stringResource(R.string.directory_unavailable)
+        val index = remember(sessions, environments, selectedId, recent, android, missing, query) {
+            sidebarIndex(sessions, environments, selectedId, recent, android, missing, query)
         }
-
-        if (!searching) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 7.dp, bottom = 3.dp)) {
-                Text(stringResource(R.string.routes_footer_actions), Modifier.padding(horizontal = 6.dp),
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    listOf(Screen.Environments to R.drawable.ic_environments,
-                        Screen.Packages(selectedSession?.environmentId) to R.drawable.ic_list,
-                        Screen.Settings to R.drawable.ic_settings).forEach { (target, icon) ->
-                        TextButton(onClick = { navigate(target) }, modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 5.dp)) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Icon(painterResource(icon), null, Modifier.size(18.dp))
-                                Text(stringResource(target.titleRes), style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center,
-                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SidebarHeader(
-    selectedSession: SessionListEntry?,
-    selectedEnv: LinuxEnvironment?,
-    selectedEnvName: String?,
-    totalSessions: Int,
-    archivedRunning: Int,
-    onSelectCurrent: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val atLimit = totalSessions >= SESSION_LIMIT
-    val capacity = stringResource(R.string.sidebar_session_capacity, totalSessions, SESSION_LIMIT)
-    val current = if (selectedSession == null) stringResource(R.string.sessions_label)
-        else stringResource(R.string.pick_current, selectedSession.title)
-    Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.weight(1f).clip(MaterialTheme.shapes.medium)
-            .clickable(enabled = selectedSession != null, role = Role.Button, onClick = onSelectCurrent)
-            .heightIn(min = 48.dp).padding(horizontal = 4.dp),
+        LaunchedEffect(query, selectedId) { scroll.scrollToItem(0) }
+        Row(Modifier.fillMaxWidth().padding(horizontal = side, vertical = if (compact) 4.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(painterResource(if (selectedSession == null) R.drawable.ic_terminal else R.drawable.ic_back),
-                null, Modifier.size(19.dp), tint = scheme.primary)
-            Column(Modifier.weight(1f)) {
-                Text(current, style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (!selectedEnvName.isNullOrBlank()) Row(verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(painterResource(contextIcon(selectedEnv?.distribution)), null, Modifier.size(14.dp),
-                        tint = contextColor(selectedEnv?.distribution))
-                    Text(selectedEnvName, style = MaterialTheme.typography.labelMedium,
-                        color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
+            DirectorySearch(query, { query = it.take(256) }, Modifier.weight(1f))
+            DirectoryCreate(canCreate, chooseEnvironment, newSession, android,
+                environments.filter { canStartRegular(it, sessions, busy) })
         }
-        Surface(shape = MaterialTheme.shapes.medium,
-            color = if (atLimit) scheme.errorContainer else scheme.surfaceContainerHigh) {
-            Column(Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(ltr("$totalSessions/$SESSION_LIMIT"), Modifier.clearAndSetSemantics { contentDescription = capacity },
-                    style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace)
-                Text(if (archivedRunning == 0) stringResource(R.string.routes_sessions_label)
-                    else stringResource(R.string.pick_archived_count, archivedRunning),
-                    style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
 
-/** Always-visible search pill. Deliberately never auto-focuses so opening the drawer never pops the IME. */
-@Composable
-private fun SidebarSearchPill(query: String, onQueryChange: (String) -> Unit) {
-    val findLabel = stringResource(R.string.find_session)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 2.dp)
-            .heightIn(min = 48.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().height(42.dp),
-            shape = RoundedCornerShape(21.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxSize().padding(start = 14.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    painterResource(R.drawable.ic_search),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.width(10.dp))
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    if (query.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.find_sessions_short),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    BasicTextField(
-                        value = query,
-                        onValueChange = onQueryChange,
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .semantics { contentDescription = findLabel },
+        val expanded = if (searching) archivedResults else archived
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = scroll,
+            contentPadding = PaddingValues(start = side, end = side, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp)) {
+            if (!searching && sessions.size >= SESSION_LIMIT) item(key = "limit") {
+                Text(stringResource(R.string.session_limit_hint, index.archived.size), Modifier.padding(8.dp),
+                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            if (index.open.isEmpty() && index.archived.isEmpty()) item(key = "empty") {
+                Text(stringResource(if (searching) R.string.directory_no_match else R.string.directory_empty),
+                    Modifier.padding(horizontal = 12.dp, vertical = 16.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            // Insert a single disclosure between the live and archived parts of the same list.
+            fun sessionRows(entries: List<DirectoryEntry>) {
+                items(entries, key = { "session:" + it.session.id }) { entry ->
+                    val session = entry.session
+                    val guest = entry.guest
+                    val regular = session.environmentId == null || guest != null && canStartRegular(guest, sessions, busy)
+                    SessionRow(
+                        session, entry.name, selectedId == session.id, { open(session.id) },
+                        accentColor = contextColor(entry.distribution), showEnvironmentTag = true,
+                        distribution = entry.distribution,
+                        newRegular = if (canCreate && regular) ({ focus.clearFocus(); newSession(session.environmentId) }) else null,
+                        files = if (guest != null && guest.ready && guest.id !in busy) ({ route(Screen.Files(guest.id)) }) else null,
+                        action = { command -> focus.clearFocus(); action(session.id, command) },
                     )
                 }
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { onQueryChange("") }, modifier = Modifier.size(40.dp)) {
-                        Icon(
-                            painterResource(R.drawable.ic_close),
-                            contentDescription = stringResource(R.string.clear_search),
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+            }
+            sessionRows(index.open)
+            if (index.archived.isNotEmpty()) {
+                item(key = "archive") {
+                    ArchiveDisclosure(index.archived.size,
+                        index.archived.count { it.session.status == SessionStatus.Running }, expanded) {
+                        if (searching) archivedResults = !expanded else archived = !expanded
                     }
+                }
+                if (expanded) sessionRows(index.archived)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DirectoryTabs(tools: Boolean, total: Int, close: (() -> Unit)?, choose: (Boolean) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (close != null) IconButton(onClick = close) {
+            Icon(painterResource(R.drawable.ic_back), stringResource(R.string.folio_return_terminal))
+        }
+        PrimaryTabRow(selectedTabIndex = if (tools) 1 else 0, modifier = Modifier.weight(1f),
+            containerColor = Color.Transparent, contentColor = colors.primary) {
+            Tab(selected = !tools, onClick = { choose(false) }, unselectedContentColor = colors.onSurfaceVariant) {
+                Row(Modifier.heightIn(min = 48.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.sessions_label), style = MaterialTheme.typography.titleSmall)
+                    if (LocalDensity.current.fontScale <= 1.2f) {
+                        val capacity = stringResource(R.string.sidebar_session_capacity, total, SESSION_LIMIT)
+                        Text(ltr("$total/$SESSION_LIMIT"), Modifier.clearAndSetSemantics { contentDescription = capacity },
+                            style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+            Tab(selected = tools, onClick = { choose(true) }, unselectedContentColor = colors.onSurfaceVariant) {
+                Row(Modifier.heightIn(min = 48.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(painterResource(R.drawable.ic_tools), null, Modifier.size(18.dp))
+                    Text(stringResource(R.string.tools_label), style = MaterialTheme.typography.titleSmall)
                 }
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** The whole field, not just its text baseline, accepts focus; opening the pane never requests it. */
 @Composable
-private fun ContextSection(
-    name: String,
-    environment: LinuxEnvironment?,
-    sessions: List<SessionListEntry>,
-    launchers: List<CliLauncher>,
-    selectedId: String?,
-    collapsed: Boolean,
-    isBusy: Boolean,
-    isAttention: Boolean,
-    canAdd: Boolean,
-    onToggleCollapse: () -> Unit,
-    onNewSession: () -> Unit,
-    onSelectSession: (String) -> Unit,
-    onSessionAction: (String, String) -> Unit,
-    onLaunchTool: (CliLauncher) -> Unit,
-    onNavigate: (Screen) -> Unit,
-) {
-    val accent = contextColor(environment?.distribution)
-    val hasBody = sessions.isNotEmpty() || launchers.isNotEmpty()
-    val expanded = !collapsed && hasBody
-    var envMenu by remember { mutableStateOf(false) }
-
-    val toggleLabel = stringResource(
-        if (expanded) R.string.sidebar_env_collapse else R.string.sidebar_env_expand,
-        name,
-    )
-
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(
-            width = 0.5.dp,
-            color = if (isBusy) accent.copy(alpha = 0.28f)
-            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
-        ),
-        modifier = Modifier.fillMaxWidth().animateContentSize(),
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .padding(start = 10.dp, end = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(
-                            enabled = hasBody || (environment != null && (isBusy || isAttention)),
-                            onClickLabel = if (hasBody) toggleLabel else null,
-                        ) {
-                            when {
-                                hasBody -> onToggleCollapse()
-                                environment != null && (isBusy || isAttention) -> onNavigate(Screen.Environment(environment.id))
-                            }
-                        }
-                        .padding(end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = accent.copy(alpha = 0.14f),
-                        modifier = Modifier.size(28.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                painterResource(contextIcon(environment?.distribution)),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                                tint = accent,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = name,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (environment != null && environment.release.isNotBlank()) {
-                            Text(
-                                text = environment.release,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                                maxLines = 1,
-                            )
-                        }
-                        if (hasBody) {
-                            Surface(
-                                shape = RoundedCornerShape(7.dp),
-                                color = accent.copy(alpha = 0.15f),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
-                                    if (sessions.isNotEmpty()) {
-                                        Text(
-                                            text = sessions.size.toString(),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = accent,
-                                        )
-                                    }
-                                    Icon(
-                                        painterResource(if (expanded) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(12.dp),
-                                        tint = accent.copy(alpha = 0.85f),
-                                    )
-                                }
-                            }
-                        }
+private fun DirectorySearch(query: String, update: (String) -> Unit, modifier: Modifier) {
+    val label = stringResource(R.string.find_session)
+    val colors = MaterialTheme.colorScheme
+    val focus = LocalFocusManager.current
+    Row(modifier.clip(MaterialTheme.shapes.medium).background(colors.surfaceContainerHigh),
+        verticalAlignment = Alignment.CenterVertically) {
+        BasicTextField(
+            value = query, onValueChange = update, singleLine = true,
+            modifier = Modifier.weight(1f).semantics { contentDescription = label },
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
+            cursorBrush = SolidColor(colors.primary),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+            decorationBox = { input ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(painterResource(R.drawable.ic_search), null, Modifier.size(19.dp), tint = colors.onSurfaceVariant)
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (query.isEmpty()) Text(stringResource(R.string.directory_search),
+                            style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                        input()
                     }
                 }
-
-                if (isBusy) {
-                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                        Icon(
-                            painterResource(R.drawable.ic_download),
-                            contentDescription = stringResource(R.string.sidebar_env_busy),
-                            modifier = Modifier.size(18.dp),
-                            tint = accent,
-                        )
-                    }
-                } else if (environment == null || environment.ready) {
-                    IconButton(
-                        onClick = onNewSession,
-                        enabled = canAdd,
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = if (canAdd) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent,
-                            modifier = Modifier.size(28.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    painterResource(R.drawable.ic_add),
-                                    contentDescription = stringResource(R.string.new_session_in, name),
-                                    modifier = Modifier.size(16.dp),
-                                    tint = if (canAdd) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Box {
-                    IconButton(onClick = { envMenu = true }) {
-                        Icon(
-                            painterResource(R.drawable.ic_more),
-                            contentDescription = stringResource(R.string.sidebar_env_options, name),
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    DropdownMenu(expanded = envMenu, onDismissRequest = { envMenu = false }) {
-                        if (environment != null) {
-                            val envReady = environment.ready && !isBusy
-                            ActionMenuItem(stringResource(R.string.files_label), R.drawable.ic_files, enabled = envReady) {
-                                envMenu = false
-                                onNavigate(Screen.Files(environment.id))
-                            }
-                            ActionMenuItem(stringResource(R.string.packages_title), R.drawable.ic_list, enabled = envReady) {
-                                envMenu = false
-                                onNavigate(Screen.Packages(environment.id))
-                            }
-                            HorizontalDivider()
-                            ActionMenuItem(stringResource(R.string.sidebar_env_settings), R.drawable.ic_settings) {
-                                envMenu = false
-                                onNavigate(Screen.Environment(environment.id))
-                            }
-                        } else {
-                            ActionMenuItem(stringResource(R.string.working_mode), R.drawable.ic_shield) {
-                                envMenu = false
-                                onNavigate(Screen.Access)
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (environment != null && (isBusy || isAttention)) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onNavigate(Screen.Environment(environment.id)) }
-                        .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    if (isBusy) {
-                        val busyText = environment.state.takeIf { it.isNotBlank() && it != "Ready" }
-                            ?: stringResource(R.string.sidebar_env_busy)
-                        BusyProgressBar(stateText = busyText, accent = accent)
-                        Text(
-                            text = busyText,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    } else {
-                        Text(
-                            text = environment.state.ifBlank { stringResource(R.string.environment_needs_attention) },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-
-            AnimatedVisibility(
-                visible = expanded,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 6.dp),
-                ) {
-                    sessions.forEach { session ->
-                        key(session.id) {
-                            SessionRow(
-                                session = session,
-                                environmentName = name,
-                                selected = selectedId == session.id,
-                                select = { onSelectSession(session.id) },
-                                accentColor = accent,
-                                action = { onSessionAction(session.id, it) },
-                            )
-                        }
-                    }
-                    if (launchers.isNotEmpty()) {
-                        val canLaunch = canAdd && environment?.ready == true && !isBusy
-                        FlowRow(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(
-                                    start = 4.dp,
-                                    end = 4.dp,
-                                    top = if (sessions.isNotEmpty()) 4.dp else 0.dp,
-                                    bottom = 2.dp,
-                                ),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            launchers.forEach { launcher ->
-                                key(launcher.id) {
-                                    LauncherChip(
-                                        launcher = launcher,
-                                        environmentName = name,
-                                        accent = accent,
-                                        enabled = canLaunch,
-                                        onClick = { onLaunchTool(launcher) },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun BusyProgressBar(stateText: String, accent: Color, modifier: Modifier = Modifier) {
-    val parsedFraction = remember(stateText) {
-        Regex("(\\d{1,3})%").find(stateText)?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(0, 100)?.div(100f)
-    }
-    if (parsedFraction != null) {
-        LinearProgressIndicator(
-            progress = { parsedFraction },
-            modifier = modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
-            color = accent,
-            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            drawStopIndicator = {},
+            },
         )
-    } else {
-        LinearProgressIndicator(
-            modifier = modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
-            color = accent,
-            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-        )
-    }
-}
-
-@Composable
-private fun LauncherChip(
-    launcher: CliLauncher,
-    environmentName: String,
-    accent: Color,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    val label = stringResource(R.string.sidebar_launch_tool, launcher.name, environmentName)
-    val shape = RoundedCornerShape(10.dp)
-    val alpha = if (enabled) 1f else 0.42f
-    Surface(
-        shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
-        Row(
-            modifier = Modifier
-                .clip(shape)
-                .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick)
-                .semantics { contentDescription = label }
-                .heightIn(min = 48.dp)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(
-                painterResource(R.drawable.ic_prompt),
-                contentDescription = null,
-                modifier = Modifier.size(14.dp),
-                tint = accent.copy(alpha = alpha),
-            )
-            Text(
-                text = stringResource(R.string.studio_run_tool, launcher.name),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        if (query.isNotEmpty()) IconButton(onClick = { update("") }) {
+            Icon(painterResource(R.drawable.ic_close), stringResource(R.string.clear_search), Modifier.size(18.dp))
         }
     }
 }
 
 @Composable
-private fun ArchivedSection(
-    sessions: List<SessionListEntry>,
-    selectedId: String?,
-    expanded: Boolean,
-    envNameFor: (String?) -> String,
-    distributionFor: (String?) -> String?,
-    onToggle: () -> Unit,
-    onSelect: (String) -> Unit,
-    onAction: (String, String) -> Unit,
+private fun DirectoryCreate(
+    enabled: Boolean, choose: (() -> Unit)?, create: (String?) -> Unit, android: String, guests: List<LinuxEnvironment>,
 ) {
-    val toggleA11y = stringResource(
-        if (expanded) R.string.sidebar_archived_collapse else R.string.sidebar_archived_expand,
-        sessions.size,
-    )
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
-        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)),
-        modifier = Modifier.fillMaxWidth().animateContentSize(),
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .clickable(onClickLabel = toggleA11y, onClick = onToggle)
-                    .semantics { contentDescription = toggleA11y }
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    painterResource(R.drawable.ic_archive),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = stringResource(R.string.sidebar_archived_header),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        Text(
-                            text = sessions.size.toString(),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Icon(
-                            painterResource(if (expanded) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down),
-                            contentDescription = null,
-                            modifier = Modifier.size(12.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-            AnimatedVisibility(
-                visible = expanded,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 6.dp),
-                ) {
-                    sessions.forEach { session ->
-                        key(session.id) {
-                            val envName = envNameFor(session.environmentId)
-                            SessionRow(
-                                session = session,
-                                environmentName = envName,
-                                selected = selectedId == session.id,
-                                select = { onSelect(session.id) },
-                                accentColor = contextColor(distributionFor(session.environmentId)),
-                                showEnvironmentTag = true,
-                                action = { onAction(session.id, it) },
-                            )
-                        }
-                    }
-                }
+    var expanded by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    val label = stringResource(R.string.directory_choose)
+    Box {
+        Button(onClick = {
+            focus.clearFocus()
+            if (choose != null) choose() else expanded = true
+        }, enabled = enabled, shape = MaterialTheme.shapes.medium, contentPadding = PaddingValues(12.dp),
+            modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = label }) {
+            Icon(painterResource(R.drawable.ic_add), null, Modifier.size(20.dp))
+            Spacer(Modifier.width(5.dp))
+            Text(stringResource(R.string.directory_new))
+        }
+        // A standalone drawer need not own the full provider chooser. Never inherit root.
+        if (choose == null) DropdownMenu(expanded && enabled, { expanded = false }) {
+            ActionMenuItem(android, R.drawable.ic_android) { expanded = false; create(null) }
+            guests.forEach { guest ->
+                ActionMenuItem(guest.name, contextIcon(guest.distribution)) { expanded = false; create(guest.id) }
             }
         }
+    }
+}
+
+@Composable
+private fun ArchiveDisclosure(total: Int, running: Int, expanded: Boolean, toggle: () -> Unit) {
+    val label = if (expanded) stringResource(R.string.sidebar_archived_collapse)
+        else stringResource(R.string.sidebar_archived_expand, total)
+    Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+        .clickable(role = Role.Button, onClickLabel = label, onClick = toggle)
+        .semantics { contentDescription = label }
+        .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(painterResource(R.drawable.ic_archive), null, Modifier.size(20.dp))
+        Text(stringResource(R.string.folio_archived, total), Modifier.weight(1f),
+            style = MaterialTheme.typography.titleSmall)
+        if (running > 0) Text(stringResource(R.string.directory_running, running),
+            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(painterResource(if (expanded) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down),
+            null, Modifier.size(20.dp))
     }
 }

@@ -108,6 +108,7 @@ fun TerminalApp(service: TerminalService?, workspace: WorkspaceState, preference
                     newSession = { id -> controller.open(id); closeDrawer() },
                     launchers = preferences.launchers, launchTool = { controller.launch(it); closeDrawer() },
                     commands = { closeDrawer(); controller.overlay = Overlay.Commands(selected?.id) },
+                    recent = workspace.recentSessionIds, canOpen = !slot.busy && slot.result == null,
                 )
             }
             val content: @Composable () -> Unit = {

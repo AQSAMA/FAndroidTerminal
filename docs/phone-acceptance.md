@@ -13,8 +13,8 @@ verify this APK on the phone. This is a checklist, not a record of completed tes
 ## 1. Terminal, navigation and accessibility
 
 - Start a normal Android shell. Check `id` and the displayed execution context.
-  Create a second session, switch via the return arrow, and use **Workspaces**
-  and **Jump to…** to find both. Check that a shell in a different guest is
+  Create a second session, switch via the return arrow, and search **Sessions**
+  to find both. Check that a shell in a different guest is
   not offered by the return arrow. Archive
   and restore one while it runs; cancel a named Close before deliberately closing
   the disposable session.
@@ -28,7 +28,7 @@ verify this APK on the phone. This is a checklist, not a record of completed tes
   Verify pinching changes terminal size without sending input. Check selection,
   copy, multiline paste review, and draft Review/Cancel; Confirm sends only to
   the displayed session.
-- Open the workspace index by name, then the session manager. Terminal
+- Open **Sessions** from the terminal title and switch to **Tools**. Terminal
   scroll, pinch and horizontal gestures must not open the manager. Confirm Back
   and scrim dismiss it without hidden input leaking into the terminal. Test
   collapse and restore by button and a vertical drag on the session strip;
@@ -78,7 +78,7 @@ verify this APK on the phone. This is a checklist, not a record of completed tes
 
 ## 3. Alpine inside Linux VM
 
-1. From **Environments** or **Jump to…**, select **Linux VM**. Test installing
+1. From **Environments** or **Sessions → Tools**, select **Linux VM**. Test installing
    the pinned runtime, cancel/retry, then boot with package downloads off.
    Report unsupported WebView cleanly if JSPI is unavailable; do not call a
    failed boot a successful install/use.

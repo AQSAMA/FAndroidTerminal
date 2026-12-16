@@ -67,7 +67,8 @@ internal fun Destination(screen: Screen, controller: WorkspaceController, servic
                     { navigator.push(Screen.Environment(it)) }, controller::resume,
                     manageSessions = { controller.overlay = Overlay.Owners(it) },
                     vm = { navigator.push(Screen.Unkernel) }, device = { navigator.push(Screen.Device) },
-                    packages = { navigator.push(Screen.Packages(it)) })
+                    packages = { navigator.push(Screen.Packages(it)) }, backups = { navigator.push(Screen.Backup) }, hasDraft = workspace::hasDirtyDraft,
+                    launchPending = workspace.launchSlot.busy || workspace.launchSlot.result != null)
                 is Screen.Environment -> if (guest != null) GuestSettingsPage(service, guest.id, packages = { navigator.push(Screen.Packages(guest.id)) },
                     files = { navigator.push(Screen.Files(guest.id)) }, drafts = workspace.guestSettingsDrafts) {
                     controller.overlay = Overlay.Owners(guest.id)
@@ -75,6 +76,7 @@ internal fun Destination(screen: Screen, controller: WorkspaceController, servic
                 is Screen.Files -> if (guest != null) FilesPage(service, guest.id, guest.name, preferences, workspace.draft(guest.id),
                     { controller.overlay = Overlay.Owners(guest.id) }, { controller.returnFromFiles(guest.id) },
                     editorLaunchPending = workspace.launchSlot.busy || workspace.launchSlot.result != null,
+                    liveActive = navigator.current == screen,
                     launchEditor = { launcher ->
                         if (navigator.current == screen) controller.launch(launcher)
                     }) { id, dir -> controller.open(id, dir) }
@@ -176,7 +178,7 @@ internal val Screen.titleRes: Int get() = when (this) {
 
 internal val Screen.iconRes: Int get() = when (this) {
     Screen.Unkernel -> R.drawable.ic_guest_vm
-    Screen.Device -> R.drawable.ic_tools
+    Screen.Device -> R.drawable.ic_phone_control
     Screen.Terminal -> R.drawable.ic_shell
     Screen.Environments, is Screen.Environment, Screen.GuestDefaults -> R.drawable.ic_environments
     is Screen.Files -> R.drawable.ic_files

@@ -2,7 +2,6 @@
 package io.github.aqsama.fandroidterminal
 
 import androidx.compose.ui.graphics.Color
-import io.github.aqsama.fandroidterminal.runtime.linux.LinuxEnvironment
 import io.github.aqsama.fandroidterminal.sessions.SessionStatus
 
 internal enum class StudioMode { Default, Focus, Sessions, Files }
@@ -11,8 +10,7 @@ internal enum class StudioMode { Default, Focus, Sessions, Files }
 internal data class StudioModel(
     val current: WorkspaceTab?,
     val tabs: List<WorkspaceTab>,
-    val ready: List<LinuxEnvironment>,
-    val archived: Int,
+    val recent: List<String>,
     val progress: String?,
     val canOpen: Boolean,
     val typing: Boolean,
@@ -22,6 +20,9 @@ internal data class StudioModel(
     val canvas: Color,
     val ink: Color,
     val preferFocus: Boolean = false,
+    val showDirectory: Boolean = false,
+    val supportsIntegrated: Boolean = true,
+    val blockedShell: Boolean = false,
 )
 
 /** Shell operations stay explicit and distinct from browsing, preview and navigation. */
@@ -29,7 +30,7 @@ internal class StudioActions(
     val select: (String) -> Unit,
     val newSession: (String?) -> Unit,
     val chooseSession: () -> Unit,
-    val openSessions: () -> Unit,
+    val directoryShown: () -> Unit,
     val commands: () -> Unit,
     val draft: () -> Unit,
     val keyboard: () -> Unit,

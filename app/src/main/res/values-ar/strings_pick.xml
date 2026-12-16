@@ -11,7 +11,7 @@
     <string name="pick_first_help">قارن لينكس المتكامل بجهاز ألباين الافتراضي المنفصل.</string>
     <string name="pick_first_compare">استكشاف</string>
     <string name="find_tools_only">ابحث عن أمر أو أداة</string>
-    <string name="owner_edit_why">يحتاج محرر التطبيق إلى وصول حصري لمنع تعارض التعديلات. للحفاظ على عمل مهامك، حرّر الملف في الطرفية.</string>
+    <string name="owner_edit_why">لا حاجة لإيقاف المهام. افتح ملفًا نصيًا واختر «تحرير في الطرفية» لاستخدام محرر البيئة. محرر التطبيق وحده يتطلب وصولًا حصريًا.</string>
     <string name="pick_tabs_count">التبويبات: %1$d</string>
     <string name="pick_archived_count">قيد التشغيل في الأرشيف: %1$d</string>
     <string name="pick_current">العودة إلى %1$s</string>

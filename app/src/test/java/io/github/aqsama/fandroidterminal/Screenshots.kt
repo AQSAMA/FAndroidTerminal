@@ -24,6 +24,7 @@ import io.github.aqsama.fandroidterminal.designsystem.TerminalTheme
 import io.github.aqsama.fandroidterminal.runtime.QuickKeyLayout
 import io.github.aqsama.fandroidterminal.runtime.linux.LinuxEnvironment
 import io.github.aqsama.fandroidterminal.runtime.linux.ReadOnlyGuestFiles
+import io.github.aqsama.fandroidterminal.runtime.linux.GuestFiles
 import io.github.aqsama.fandroidterminal.sessions.SessionStatus
 import io.github.aqsama.fandroidterminal.terminal.TerminalSchemes
 import org.junit.Test
@@ -72,15 +73,15 @@ class Screenshots {
     private val noActions = WorkspaceActions({}, { _, _ -> }, {}, { _, _ -> }, {}, {})
 
     @Composable
-    private fun Workspace(prefs: Preferences, expanded: Boolean = false, selected: String = "s2", typing: Boolean = false, firstRun: Boolean = false, mode: StudioMode = StudioMode.Default) {
+    private fun Workspace(prefs: Preferences, expanded: Boolean = false, selected: String = "s2", typing: Boolean = false, firstRun: Boolean = false, mode: StudioMode = StudioMode.Default, supported: Boolean = true) {
         val names = mapOf(null to "Android", "d1" to "Debian Work", "u1" to "Ubuntu Lab")
         val dist = mapOf(null to null, "d1" to "debian", "u1" to "ubuntu")
         val tabs = sessions.filterNot { it.archived || (firstRun && it.id != selected) }.map { WorkspaceTab(it, names[it.environmentId]!!, dist[it.environmentId], if (it.environmentId == null) "Android · App UID" else "${names[it.environmentId]} · PRoot") }
         val scheme = TerminalSchemes.get(prefs.palette)
         val current = tabs.first { it.entry.id == selected }
-        val model = StudioModel(current, tabs, if (firstRun) emptyList() else listOf(debian, ubuntu), if (firstRun) 0 else 1,
+        val model = StudioModel(current, tabs, if (firstRun) listOf("s1") else listOf(selected, "s3", "s1"),
             null, true, typing, if (current.entry.environmentId == null) null else "/root/app", null, firstRun,
-            Color(scheme.background), Color(scheme.foreground))
+            Color(scheme.background), Color(scheme.foreground), supportsIntegrated = supported)
         val acts = StudioActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
         val files: @Composable (() -> Unit) -> Unit = {
             val directory = ReadOnlyGuestFiles.Directory(listOf(
@@ -91,7 +92,9 @@ class Screenshots {
             ))
             ReadOnlyFilesContent(debian.name, 3, "/root/app", directory, false, false, { _, _ -> }, {}, {}, {}, onNewShell = {})
         }
-        FolioWorkspace(model, acts, initial = if (typing || expanded) StudioMode.Focus else mode, files = files) { showKeys, _ ->
+        FolioWorkspace(model, acts, initial = if (typing || expanded) StudioMode.Focus else mode,
+            directory = { close -> Directory(selected, compact = true, close = close) },
+            files = files) { showKeys, _ ->
             Column(Modifier.fillMaxSize()) {
                 val entry = current.entry
                 val shellSample = if (entry.environmentId == null) androidx.compose.ui.text.AnnotatedString(
@@ -102,6 +105,13 @@ class Screenshots {
                     DockActions({}, {}, {}, {}, {}, toggleKeyboard = {}, imeVisible = typing), initiallyExpanded = expanded)
             }
         }
+    }
+
+    @Composable
+    private fun Directory(selected: String, compact: Boolean = false, close: (() -> Unit)? = null) {
+        WorkspaceSidebarContent(Screen.Terminal, emptySet(), sessions, listOf(debian, ubuntu),
+            selected, {}, {}, { _, _ -> }, {}, recent = listOf("s2", "s3", "s1"),
+            chooseEnvironment = {}, compact = compact, close = close)
     }
 
     @Test fun workspace() = shot("01-workspace-dark") { Workspace(it) }
@@ -177,7 +187,7 @@ class Screenshots {
         Column {
             ScreenBar("Environments", R.drawable.ic_environments, {})
             EnvironmentList(listOf(debian, ubuntu, alpine), mapOf(null to 1, "d1" to 3, "u1" to 1), 1, mapOf("a1" to "Downloading Alpine: 45%"), true,
-                dismissError = {}, install = {}, restore = {}, restoreDetails = {}, open = {}, files = {}, settings = {}, manageSessions = {}, action = { _, _ -> }, cancel = {}, archivedCounts = mapOf("d1" to 1))
+                dismissError = {}, install = {}, restore = {}, restoreDetails = {}, open = {}, files = {}, settings = {}, manageSessions = {}, action = { _, _ -> }, cancel = {}, archivedCounts = mapOf("d1" to 1), backups = {})
         }
     }
     @Config(sdk = [35], qualifiers = "ar-ldrtl-w411dp-h891dp-xxhdpi")
@@ -195,10 +205,8 @@ class Screenshots {
         }
     }
 
-    @Test fun switcher() = shot("13-switcher") {
-        CommandSurfaceBody(stringResource(R.string.jump_title), "Terminal 1 · Debian Work", {}) {
-            Switchboard(sessions, "s2", "d1", {}, {}, {}, listOf(debian, ubuntu), recent = listOf("s2", "s3", "s1"))
-        }
+    @Test fun switcher() = shot("13-sessions") {
+        Directory("s2")
     }
 
     @Test fun vm() = destination("14-linux-vm", Screen.Unkernel) {
@@ -233,7 +241,7 @@ class Screenshots {
     }
     @Test fun newLinux() = destination("24-new-linux", Screen.Environments, dark = false) {
         EnvironmentList(emptyList(), emptyMap(), 0, emptyMap(), true, dismissError = {}, install = {}, restore = {},
-            restoreDetails = {}, open = {}, files = {}, settings = {}, manageSessions = {}, action = { _, _ -> }, cancel = {})
+            restoreDetails = {}, open = {}, files = {}, settings = {}, manageSessions = {}, action = { _, _ -> }, cancel = {}, backups = {})
     }
 
     /** The service is created, never started: no native session or network operation is launched. */
@@ -294,7 +302,7 @@ class Screenshots {
 
     @Test fun ownerOptions() = shot("33-review-sessions") {
         OwnerSheetContent(debian.name, sessions.filter { it.environmentId == "d1" }, "s2",
-            ToolReturn.from(Screen.Files("d1"), "d1"), {}, {}, { _, _ -> }, {}, {})
+            ToolReturn.from(Screen.Files("d1"), "d1"), {}, {}, { _, _ -> }, {}, {}, backToFiles = {}, editInTerminal = {})
     }
 
     @Test fun returnAfterSession() = shot("34-return-ready") { prefs ->
@@ -342,7 +350,7 @@ class Screenshots {
             EnvironmentList(emptyList(), emptyMap(), 0, emptyMap(),
                 supported = false, list = androidx.compose.foundation.lazy.rememberLazyListState(),
                 dismissError = {}, install = {}, restore = {}, restoreDetails = {}, open = {}, files = {},
-                settings = {}, manageSessions = {}, action = { _, _ -> }, cancel = {})
+                settings = {}, manageSessions = {}, action = { _, _ -> }, cancel = {}, backups = {})
         }
     }
 
@@ -359,11 +367,9 @@ class Screenshots {
     }
 
     @Config(sdk = [35], qualifiers = "w320dp-h680dp-xxhdpi")
-    @Test fun largeTextSwitch() = shot("43-switch-large-text", dark = false) {
+    @Test fun largeTextSwitch() = shot("43-sessions-large-text", dark = false) {
         CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
-            CommandSurfaceBody(stringResource(R.string.jump_title), "Terminal 1 · Debian Work", {}) {
-                Switchboard(sessions, "s2", "d1", {}, {}, {}, listOf(debian, ubuntu), recent = listOf("s2", "s3", "s1"))
-            }
+            Directory("s2")
         }
     }
 
@@ -375,4 +381,37 @@ class Screenshots {
     @Test fun landscapeIndex() = shot("47-index-wide", dark = false, scheme = "Paper") { Workspace(it) }
     @Config(sdk = [35], qualifiers = "ar-ldrtl-w320dp-h640dp-xhdpi")
     @Test fun compactFiles() = shot("48-compact-rtl-files", rtl = true) { Workspace(it, mode = StudioMode.Files) }
+
+    @Test fun closedGuestFiles() = destination("49-closed-files", Screen.Files("d1")) {
+        GuestFilesBrowser("/root/app", listOf(GuestFiles.Entry("src", true, false, 4096L, 1792281600000L),
+            GuestFiles.Entry("README.md", false, false, 374L, 1792281600000L)))
+    }
+    @Test fun editClosedGuest() = destination("50-closed-editor", Screen.Files("d1"), dark = false) {
+        GuestFilesEditor(remember { EditorDraft().apply {
+            path = "/root/app/main.kt"
+            baseline = "fun main() = println(\"Hello\")"
+            text = "fun main() {\n    val name = \"Folio\"\n    println(name)\n}"
+        } })
+    }
+
+    @Config(sdk = [35], qualifiers = "ar-ldrtl-w360dp-h700dp-xhdpi")
+    @Test fun pendingRestore() = destination("51-restore-rtl", Screen.Environments, rtl = true) {
+        EnvironmentList(emptyList(), emptyMap(), 0, emptyMap(), true, dismissError = {}, install = {},
+            restore = {}, restoreDetails = {}, open = {}, files = {}, settings = {}, manageSessions = {},
+            action = { _, _ -> }, cancel = {}, pendingRestore = true, backups = {})
+    }
+
+    @Test fun explicitReview() = shot("52-exclusive-editor-review") {
+        OwnerSheetContent(debian.name, sessions.filter { it.environmentId == "d1" }, "s2",
+            ToolReturn.from(Screen.Files("d1"), "d1"), {}, {}, { _, _ -> }, {}, {}, backToFiles = {},
+            reviewingAppEditor = true)
+    }
+
+    @Test fun chooseLiveFile() = shot("53-live-choose-file", dark = false) {
+        OwnerSheetContent(debian.name, sessions.filter { it.environmentId == "d1" }, "s2",
+            ToolReturn.from(Screen.Files("d1"), "d1"), {}, {}, { _, _ -> }, {}, {}, backToFiles = {})
+    }
+
+    @Config(sdk = [35], qualifiers = "w320dp-h640dp-xhdpi")
+    @Test fun firstVm() = shot("54-first-shell-vm") { Workspace(it, selected = "s1", firstRun = true, supported = false) }
 }

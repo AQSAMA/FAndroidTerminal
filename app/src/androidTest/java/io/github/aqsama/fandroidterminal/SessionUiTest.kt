@@ -6,7 +6,7 @@ import android.os.ParcelFileDescriptor
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import io.github.aqsama.fandroidterminal.sessions.TerminalService
 import io.github.aqsama.fandroidterminal.sessions.SessionManager
 import io.github.aqsama.fandroidterminal.sessions.SessionStatus
@@ -281,13 +281,8 @@ class SessionUiTest {
                 org.junit.Assert.assertSame(first, owner.sessions.sessions.value.first())
                 org.junit.Assert.assertSame(emulator, owner.sessions.sessions.value.last().emulator)
             }
-            val sidebar = rule.activity.getString(R.string.open_sidebar)
-            if (rule.onAllNodes(hasContentDescription(sidebar)).fetchSemanticsNodes().isNotEmpty()) {
-                rule.onNodeWithContentDescription(sidebar).performClick()
-            } else {
-                rule.onNodeWithContentDescription(actions).performClick()
-                rule.onNodeWithText(rule.activity.getString(R.string.pick_manage_sessions)).performScrollTo().performClick()
-            }
+            rule.onNodeWithContentDescription(actions).performClick()
+            rule.onNodeWithTag("manage-session-list").performScrollTo().performClick()
             rule.onNodeWithContentDescription(sessionLabel(first.title)).assertIsDisplayed()
             rule.onNodeWithContentDescription(sessionLabel(second.title)).assertIsDisplayed().assertIsSelected().performClick()
             rule.onNodeWithContentDescription(actions).performClick()
