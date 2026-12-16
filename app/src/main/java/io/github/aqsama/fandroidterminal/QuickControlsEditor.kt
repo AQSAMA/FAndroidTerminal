@@ -67,7 +67,7 @@ internal fun QuickControlsEditor(
     val publish by rememberUpdatedState(change)
     var picked by rememberSaveable { mutableStateOf<String?>(null) }
     var destination by rememberSaveable { mutableIntStateOf(0) }
-    var history by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var history by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     var expected by rememberSaveable { mutableStateOf(layout.encode()) }
     val keyBounds = remember { mutableMapOf<String, Rect>() }
     val rowBounds = remember { mutableMapOf<Int, Rect>() }

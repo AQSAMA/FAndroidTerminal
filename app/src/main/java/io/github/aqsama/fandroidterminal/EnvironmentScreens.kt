@@ -136,25 +136,8 @@ internal fun EnvironmentList(environments: List<LinuxEnvironment>, sessionCounts
                 }
             }
             val firstUse = environments.isEmpty() && progress.isEmpty()
-            if (firstUse) item(key = "integrated-start") {
-                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (supported) Text(stringResource(R.string.routes_recommended), style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("debian", "ubuntu", "alpine").forEach { ContextBadge(it) }
-                        }
-                        Text(stringResource(R.string.routes_integrated_linux), style = MaterialTheme.typography.titleLarge)
-                        Text(stringResource(R.string.routes_integrated_intro), style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Button(enabled = supported, onClick = install, modifier = Modifier.fillMaxWidth()) {
-                            Icon(painterResource(R.drawable.ic_add), null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.install_linux))
-                        }
-                        TextButton(onClick = restore, modifier = Modifier.fillMaxWidth()) {
-                            Icon(painterResource(R.drawable.ic_restore), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.env_restore))
-                        }
-                    }
-                }
+            if (firstUse) item(key = "linux-choice") {
+                LinuxChoices(supported, install, restore, vm)
             }
             item(key = "local-runtimes") {
                 SettingsGroup {
@@ -181,7 +164,7 @@ internal fun EnvironmentList(environments: List<LinuxEnvironment>, sessionCounts
                             }
                         }
                     }
-                    NavigationRow(R.drawable.ic_guest_vm, stringResource(R.string.routes_optional_vm),
+                    if (!firstUse) NavigationRow(R.drawable.ic_guest_vm, stringResource(R.string.routes_optional_vm),
                         stringResource(R.string.routes_vm_intro), vm)
                 }
             }
@@ -197,13 +180,60 @@ internal fun EnvironmentList(environments: List<LinuxEnvironment>, sessionCounts
                     if (progress.isNotEmpty()) Text(stringResource(R.string.operations_busy_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            if (!supported) item { Text(stringResource(R.string.env_arm64), style = MaterialTheme.typography.bodySmall) }
+            if (!firstUse && !supported) item { Text(stringResource(R.string.env_arm64), style = MaterialTheme.typography.bodySmall) }
             if (sessionCounts.values.sum() >= SESSION_LIMIT) item { Text(stringResource(R.string.session_limit_hint, archivedCount), style = MaterialTheme.typography.bodySmall) }
             items(environments.filter { it.id != active?.id }, key = { it.id }) { environment ->
                 EnvironmentCard(environment, sessionCounts[environment.id] ?: 0, null, progress.isNotEmpty(),
                     { resume(environment.id) }, { files(environment.id) }, { settings(environment.id) },
                     { command -> action(environment, command) }, {}, atSessionLimit = sessionCounts.values.sum() >= SESSION_LIMIT, reviewSessions = { manageSessions(environment.id) }, newSession = { open(environment.id) }, packages = { packages(environment.id) },
                     archivedCount = archivedCounts?.getOrDefault(environment.id, 0))
+            }
+        }
+    }
+}
+
+/** Compare both storage models before committing to a download. No machine or package is created here. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LinuxChoices(supported: Boolean, install: () -> Unit, restore: () -> Unit, vm: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    SettingsGroup {
+        Surface(color = scheme.surfaceContainerLow) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    listOf("debian", "ubuntu", "alpine").forEach { ContextBadge(it, small = true) }
+                    Spacer(Modifier.weight(1f))
+                    if (supported) Text(stringResource(R.string.routes_recommended), style = MaterialTheme.typography.labelMedium,
+                        color = scheme.primary)
+                }
+                Text(stringResource(R.string.routes_integrated_linux), style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.routes_integrated_intro), style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant)
+                if (!supported) Text(stringResource(R.string.env_arm64), style = MaterialTheme.typography.bodySmall,
+                    color = scheme.error)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (supported) Button(onClick = install) {
+                        Icon(painterResource(R.drawable.ic_add), null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.install_linux))
+                    }
+                    TextButton(onClick = restore) {
+                        Icon(painterResource(R.drawable.ic_restore), null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.env_restore))
+                    }
+                }
+            }
+        }
+        Surface(color = scheme.surfaceContainerLow) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    RowIcon(R.drawable.ic_guest_vm)
+                    Text(stringResource(R.string.routes_optional_vm), style = MaterialTheme.typography.titleLarge)
+                }
+                Text(stringResource(R.string.routes_compare_vm), style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant)
+                FilledTonalButton(onClick = vm) { Text(stringResource(R.string.routes_open_alpine_vm)) }
             }
         }
     }

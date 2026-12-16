@@ -2,7 +2,7 @@
 <resources>
     <string name="routes_recommended">موصى به</string>
     <string name="routes_integrated_linux">لينكس المتكامل</string>
-    <string name="routes_integrated_intro">ثبّت Debian أو Ubuntu أو Alpine لتستخدم الملفات والحزم والنسخ الاحتياطية لمساحة العمل من داخل التطبيق.</string>
+    <string name="routes_integrated_intro">تشمل Debian أو Ubuntu أو Alpine مع إدارة الملفات والحزم والنسخ الاحتياطي لمساحة العمل.</string>
     <string name="routes_integrated_dialog">يُثبّت هذا بيئة متكاملة تدعم الملفات والحزم والنسخ الاحتياطية لمساحة العمل، ولا يُنشئ آلة افتراضية.</string>
     <string name="routes_android_shell">تفتح فوراً بلا تنزيل لينكس، وتعمل بأذونات التطبيق.</string>
     <string name="routes_optional_vm">آلة Alpine Linux افتراضية</string>
@@ -28,14 +28,6 @@
     <string name="routes_vm_package_choice">اختر الحزم من داخل الآلة الافتراضية.</string>
     <string name="routes_open_alpine_vm">افتح آلة Alpine الافتراضية</string>
     <string name="routes_sessions_label">جلسات</string>
-    <plurals name="routes_settings_save_lock">
-        <item quantity="zero">لا توجد جلسات تمنع الحفظ</item>
-        <item quantity="one">أغلق الجلسة لحفظ الإعدادات. يشمل ذلك الجلسات المؤرشفة.</item>
-        <item quantity="two">أغلق الجلستين لحفظ الإعدادات. يشمل ذلك الجلسات المؤرشفة.</item>
-        <item quantity="few">أغلق %1$d جلسات لحفظ الإعدادات. يشمل ذلك الجلسات المؤرشفة.</item>
-        <item quantity="many">أغلق %1$d جلسة لحفظ الإعدادات. يشمل ذلك الجلسات المؤرشفة.</item>
-        <item quantity="other">أغلق %1$d جلسة لحفظ الإعدادات. يشمل ذلك الجلسات المؤرشفة.</item>
-    </plurals>
     <string name="routes_all_integrated">جميع البيئات المتكاملة</string>
     <string name="routes_blocker_with_archived">%1$s، منها %2$s</string>
     <string name="routes_guest_draft_note">يمكنك التعديل الآن. تبقى المسودة هنا حتى تحفظها أو تتخلى عنها.</string>
@@ -62,4 +54,5 @@
     <string name="routes_guest_replace_values">استبدل القيم المعدّلة</string>
     <string name="routes_keep_guest_draft">احتفظ بالمسودة</string>
     <string name="routes_guest_changed_again">تغيّرت الإعدادات المحفوظة مجدداً. راجعها قبل الحفظ.</string>
+    <string name="routes_compare_vm">نواة مستقلة وقرص خاص. الشبكة لتنزيل حزم ألباين فقط عند الطلب. لا يشملها نسخ مساحة العمل.</string>
 </resources>

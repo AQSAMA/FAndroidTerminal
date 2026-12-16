@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_review_edit">مراجعة الجلسات للتعديل</string>
+    <string name="live_context_text_limit">معاينة نصوص ⁦UTF-8⁩ حتى ⁦64 KiB⁩.</string>
+    <plurals name="live_context_blocker_count">
+        <item quantity="zero">لا جلسات تحتاج إلى إغلاق</item>
+        <item quantity="one">جلسة واحدة تحتاج إلى إغلاق</item>
+        <item quantity="two">جلستان تحتاجان إلى إغلاق</item>
+        <item quantity="few">%1$d جلسات تحتاج إلى إغلاق</item>
+        <item quantity="many">%1$d جلسة تحتاج إلى إغلاق</item>
+        <item quantity="other">%1$d جلسة تحتاج إلى إغلاق</item>
+    </plurals>
+    <string name="live_context_edit_files">تعديل الملفات</string>
+    <string name="live_context_manage_packages">إدارة الحزم</string>
+    <string name="live_context_save_guest">حفظ إعدادات البيئة</string>
+    <string name="live_context_guest_settings">إعدادات البيئة</string>
+    <string name="live_context_blocker_location">%1$s في «%2$s»</string>
+    <string name="live_context_stop_warning">إيقاف الجلسة ينهي مهامها ويمسح سجلّ الطرفية فيها.</string>
+    <string name="live_context_archive_status">مؤرشفة · %1$s</string>
+    <string name="live_context_return_shortcut">يبقى اختصار «%1$s» في الطرفية.</string>
+    <string name="live_context_copy_path">نسخ المسار</string>
+    <string name="live_context_clip_label">مسار في طرفية البيئة</string>
+    <string name="live_context_return_terminal">العودة إلى الطرفية</string>
+    <string name="live_context_path_help">يمكنك التعديل في طرفية هذه البيئة دون إيقاف الجلسات.</string>
+    <string name="live_context_copied">نُسخ المسار كوسيط واحد لأمر في الطرفية.</string>
+    <string name="live_context_copy_failed">تعذّر نسخ المسار.</string>
+    <string name="live_context_edit_lock">يتطلب محرّر التطبيق وصولًا حصريًا إلى الملفات لتجنّب تعارض التعديلات.</string>
+</resources>

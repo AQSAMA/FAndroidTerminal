@@ -16,8 +16,8 @@ import kotlinx.coroutines.launch
 /** Modal surfaces above the workspace. Only one is shown at a time. */
 sealed interface Overlay {
     data object Switchboard : Overlay
-    data object Commands : Overlay
-    data object ComposeCommand : Overlay
+    data class Commands(val sessionId: String?) : Overlay
+    data class ComposeCommand(val sessionId: String) : Overlay
     data class Close(val sessionId: String) : Overlay
     data class Rename(val sessionId: String) : Overlay
     /** Sessions that hold an environment's files or settings lock. */
@@ -142,6 +142,16 @@ class WorkspaceController(
                 navigator.home()
             }
         }
+    }
+
+    /** A live file preview can return to a visible owner. Never revive, start or send text to a shell here. */
+    fun returnFromFiles(environmentId: String) {
+        val visible = sessionList.filter {
+            !it.archived && it.environmentId == environmentId &&
+                it.mode == ExecutionMode.PRoot && it.status.value == SessionStatus.Running
+        }
+        val owner = visible.firstOrNull { it.id == selectedId } ?: visible.lastOrNull()
+        if (owner != null) select(owner) else navigator.home()
     }
 
     /** Prefer an existing foreground terminal; do not start another when all are archived. */

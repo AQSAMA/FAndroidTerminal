@@ -72,7 +72,7 @@ internal fun RowIcon(icon: Int) {
 /** Reserve the trailing action, then give the label all remaining space, including the icon slot at large scales. */
 @Composable
 internal fun SettingsRow(
-    title: String, summary: String? = null, icon: Int? = null, modifier: Modifier = Modifier,
+    title: String, modifier: Modifier = Modifier, summary: String? = null, icon: Int? = null,
     highlight: Boolean = false, enabled: Boolean = true, trailing: @Composable () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
@@ -97,7 +97,7 @@ internal fun SettingsRow(
 
 @Composable
 internal fun NavigationRow(icon: Int, title: String, summary: String? = null, onClick: () -> Unit) {
-    SettingsRow(title, summary, icon, Modifier.clickable(role = Role.Button, onClick = onClick)) {
+    SettingsRow(title, Modifier.clickable(role = Role.Button, onClick = onClick), summary, icon) {
         Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -107,8 +107,8 @@ internal fun SwitchRow(
     title: String, summary: String? = null, checked: Boolean, icon: Int? = null,
     enabled: Boolean = true, change: (Boolean) -> Unit,
 ) {
-    SettingsRow(title, summary, icon,
-        Modifier.toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = change),
+    SettingsRow(title, Modifier.toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = change),
+        summary, icon,
         enabled = enabled) { Switch(checked, onCheckedChange = null, enabled = enabled) }
 }
 
@@ -118,8 +118,8 @@ internal fun <T> ChoiceRow(title: String, icon: Int?, choices: List<Pair<T, Stri
     val selectedLabel = choices.firstOrNull { it.first == value }?.second
     val state = stringResource(if (open) R.string.keys_row_expanded_state else R.string.keys_row_collapsed_state)
     Box {
-        SettingsRow(title, selectedLabel ?: stringResource(R.string.lab_unavailable), icon,
-            Modifier.semantics { stateDescription = state }
+        SettingsRow(title, summary = selectedLabel ?: stringResource(R.string.lab_unavailable), icon = icon,
+            modifier = Modifier.semantics { stateDescription = state }
                 .clickable(enabled = choices.isNotEmpty(), role = Role.DropdownList) { open = true },
             highlight = selectedLabel != null, enabled = choices.isNotEmpty()) {
             Icon(painterResource(if (open) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down), null)

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="session_tabs_count">+%1$d</string>
+    <string name="session_tabs_count">%1$d أخرى</string>
     <plurals name="session_tabs_hidden">
         <item quantity="zero">اعرض %1$d جلسة إضافية</item>
         <item quantity="one">اعرض جلسة إضافية واحدة (%1$d)</item>
@@ -9,6 +9,5 @@
         <item quantity="many">اعرض %1$d جلسة إضافية</item>
         <item quantity="other">اعرض %1$d جلسة إضافية</item>
     </plurals>
-    <string name="studio_is_archived">مؤرشفة</string>
     <string name="tabs_end_session">إيقاف</string>
 </resources>

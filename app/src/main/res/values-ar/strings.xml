@@ -30,7 +30,6 @@
     <string name="status_exited">انتهت · %1$d</string>
     <string name="status_failed">فشلت · %1$s</string>
     <string name="owned_sessions_title">الجلسات في %1$s</string>
-    <string name="owned_sessions_help">اضغط على الجلسة للعودة إليها. الإيقاف ينهي مهامها ويمسح سجلها. قد تستمر الجلسات المؤرشفة في العمل.</string>
     <string name="no_owned_sessions">لا توجد جلسات لهذه البيئة</string>
     <string name="follow_link">فتح هدف الرابط</string>
     <string name="copy_link">نسخ الرابط</string>
@@ -180,7 +179,6 @@
     <string name="find_saved_command">البحث عن أمر محفوظ</string>
     <string name="manage_saved_commands">إدارة</string>
     <string name="saved_commands_empty">احفظ أوامرك المتكررة في الإعدادات، أو اكتب أمرًا الآن. لن يُشغّل شيء دون تأكيدك.</string>
-    <string name="linux_first_use_compact">حزم لينكس على هذا الجهاز</string>
     <string name="view_operation">عرض العملية</string>
     <string name="find_sessions_short">البحث عن الجلسات</string>
     <string name="open_terminal">فتح الطرفية</string>
@@ -219,8 +217,6 @@
     <string name="all_environments">كل البيئات</string>
     <string name="search_packages">البحث عن حزم</string>
     <string name="import_package_names">استيراد أسماء الحزم</string>
-    <string name="package_freshness">القراءة: %1$s
-آخر تحديث للمستودعات: %2$s. قد تكون البيانات قديمة أو دون اتصال.</string>
     <string name="package_read">قراءة البيانات المحلية</string>
     <string name="package_refresh">تحديث المستودعات</string>
     <string name="package_repair">إصلاح عملية متوقفة</string>

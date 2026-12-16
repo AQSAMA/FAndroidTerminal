@@ -1,40 +1,47 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.aqsama.fandroidterminal.runtime.linux
+
 import java.nio.file.Files
-import java.io.File
-import java.util.UUID
+import java.nio.file.Paths
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 
 class RootAccessTest {
-    @Test fun pendingRootCleanupBlocksOnlyTargetedEnvironmentsAndWholeWorkspaceOperations() {
-        val temp = Files.createTempDirectory("root-admission").toFile()
-        try {
-            val files = EnvironmentFiles(temp)
-            val busy = UUID.randomUUID().toString(); val idle = UUID.randomUUID().toString()
-            val marker = File(files.instance(busy).apply { mkdir() }, "root-access.pending").apply { writeText("") }
-            files.requireAppAccess(emptySet()) // settings-only restore or new-instance import
-            files.requireAppAccess(listOf(idle))
-            assertThrows(IllegalStateException::class.java) { files.requireAppAccess(listOf(busy)) }
-            assertThrows(IllegalStateException::class.java) { files.requireAppAccess(listOf(busy, idle)) }
-            marker.delete()
-            files.requireAppAccess(listOf(busy, idle))
-        } finally { temp.deleteRecursively() }
+    @get:Rule val work = RuntimeWorkspace()
+
+    @Test fun admissionDependsOnEverySelectedInstanceAndMarkerPresenceNotContents() {
+        val busy = work.ready().id
+        val idle = work.ready().id
+        val marker = work.files.instance(busy).resolve("root-access.pending").toPath()
+        val selections = listOf(listOf(busy), listOf(busy, idle), listOf(idle, busy))
+        for (kind in listOf("empty", "dangling", "directory")) {
+            when (kind) {
+                "empty" -> Files.createFile(marker)
+                "dangling" -> Files.createSymbolicLink(marker, Paths.get("absent"))
+                else -> Files.createDirectory(marker)
+            }
+            work.files.requireAppAccess(emptySet())
+            work.files.requireAppAccess(listOf(idle))
+            for (ids in selections) {
+                assertThrows(kind, IllegalStateException::class.java) { work.reopen().requireAppAccess(ids) }
+            }
+            Files.delete(marker)
+            selections.forEach(work.files::requireAppAccess)
+        }
     }
 
-    @Test fun uninspectablePendingLinkIsStillTreatedAsPending() {
-        val dir = Files.createTempDirectory("root-marker-test").toFile()
-        try {
-            val files = EnvironmentFiles(dir)
-            val id = UUID.randomUUID().toString()
-            val instance = files.instance(id).apply { mkdir() }
-            val marker = instance.toPath().resolve("root-access.pending")
-            Files.createSymbolicLink(marker, java.nio.file.Paths.get("absent"))
-            assertThrows(IllegalStateException::class.java) { files.requireAppAccess(setOf(id)) }
-            Files.delete(marker)
-            files.requireAppAccess(setOf(id))
-        } finally {
-            EnvironmentFiles.deleteTree(dir)
-        }
+    @Test fun rootOwnershipDefersDeletionAndRecoveryUntilTheMarkerIsRemoved() {
+        val id = work.record().id
+        val dir = work.files.instance(id).apply { mkdir() }
+        val marker = dir.resolve("root-access.pending").apply { writeText("pending") }
+        dir.resolve("restore.pending").writeText("restore")
+        val payload = dir.resolve("user-data").apply { writeText("keep") }
+        work.reopen().recoverRestores()
+        assertThrows(IllegalStateException::class.java) { work.files.deleteInstance(id) }
+        assertEquals("keep", payload.readText())
+        assertTrue(marker.delete())
+        work.reopen().recoverRestores()
+        work.assertOnly()
     }
 }

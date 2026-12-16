@@ -123,20 +123,12 @@ internal fun WorkspaceChrome(
         val stripFits = tabs.size > 1 && !wide && !short && maxWidth >= 220.dp
         val focused = stripFits && focusMode && current != null
         val showTabs = stripFits && !focused
-        val showSearch = maxWidth >= 280.dp && !(compact && (focused || short))
         Column(Modifier.fillMaxSize()) {
-            WorkspaceTopBar(current, wide, canOpen, readyEnvironments, actions, showTabs,
-                compact, short || focused, focused, showSearch) {
+            WorkspaceTopBar(current, wide, canOpen, readyEnvironments, actions, showTabs, tabs.size,
+                compact, short || focused, focused) {
                 focusMode = !focusMode
             }
-            if (showTabs) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { SessionTabs(tabs, selectedId, recent, actions) }
-                    IconButton(onClick = { focusMode = true }, Modifier.size(48.dp)) {
-                        Icon(painterResource(R.drawable.ic_chevron_up), stringResource(R.string.studio_focus))
-                    }
-                }
-            }
+            if (showTabs) SessionTabs(tabs, selectedId, recent, actions)
             AnimatedVisibility(showLinuxHint && current != null && !typing && !focused) { LinuxHint(actions) }
             if (progress != null) Surface(color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
                 Row(Modifier.fillMaxWidth().clickable { actions.navigate(Screen.Environments) }.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -153,7 +145,7 @@ internal fun WorkspaceChrome(
 
 @Composable
 private fun WorkspaceTopBar(current: WorkspaceTab?, wide: Boolean, canOpen: Boolean, ready: List<LinuxEnvironment>, actions: WorkspaceActions,
-    showTabs: Boolean, compact: Boolean, short: Boolean, focused: Boolean, showSearch: Boolean, toggleFocus: () -> Unit) {
+    showTabs: Boolean, tabCount: Int, compact: Boolean, short: Boolean, focused: Boolean, toggleFocus: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = if (short) 48.dp else 60.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (!wide) IconButton(onClick = actions.openDrawer) { Icon(painterResource(R.drawable.ic_menu), stringResource(R.string.open_sidebar)) }
         val quickSwitch = stringResource(R.string.jump_title)
@@ -174,11 +166,31 @@ private fun WorkspaceTopBar(current: WorkspaceTab?, wide: Boolean, canOpen: Bool
                             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         Spacer(Modifier.width(7.dp))
                         SessionStatusMark(current.entry.status)
+                        if (!showTabs && tabCount > 1) {
+                            val countLabel = pluralStringResource(R.plurals.session_count, tabCount, tabCount)
+                            Surface(
+                                Modifier.padding(start = 7.dp).semantics { contentDescription = countLabel },
+                                shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondaryContainer,
+                            ) {
+                                Row(Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Text(tabCount.toString(), style = MaterialTheme.typography.labelSmall)
+                                    Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(14.dp))
+                                }
+                            }
+                        } else Icon(painterResource(R.drawable.ic_chevron_down), null,
+                            Modifier.padding(start = 6.dp).size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Text(ltr(if (showTabs) authority else authority + " · " + tabTitle(current.entry.title, compact)),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (!mode.needsProvider) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.tertiary,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (!showTabs) {
+                            Text(current.entry.title, Modifier.weight(1f, fill = false),
+                                style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("·", Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.labelMedium)
+                        }
+                        Text(authority, style = MaterialTheme.typography.labelMedium,
+                            color = if (!mode.needsProvider) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.tertiary,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 } else Text(stringResource(R.string.terminal_label), style = MaterialTheme.typography.titleMedium)
             }
         }
@@ -187,9 +199,6 @@ private fun WorkspaceTopBar(current: WorkspaceTab?, wide: Boolean, canOpen: Bool
             IconButton(onClick = toggleFocus, Modifier.size(48.dp)) {
                 Icon(painterResource(R.drawable.ic_reveal_tabs), stringResource(R.string.studio_show_tabs))
             }
-        }
-        if (showSearch) IconButton(onClick = actions.switchboard, Modifier.size(48.dp)) {
-            Icon(painterResource(R.drawable.ic_search), quickSwitch)
         }
         var chooser by remember { mutableStateOf(false) }
         NewSessionButton(environmentId, canOpen, actions) { chooser = true }
@@ -251,21 +260,26 @@ internal fun SessionChooserContent(ready: List<LinuxEnvironment>, actions: Works
     Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
         SheetHeader(stringResource(R.string.studio_session_modes), dismiss)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            StudioHeading(stringResource(R.string.studio_host))
-            StudioAction(R.drawable.ic_android, stringResource(R.string.android_shell), detail = ExecutionMode.Android.identity) {
+            StudioAction(R.drawable.ic_android, stringResource(R.string.android_shell),
+                detail = stringResource(R.string.pick_android), tint = contextColor(null)) {
                 dismiss(); actions.newSession(null, ExecutionMode.Android)
             }
-            StudioHeading(stringResource(R.string.studio_new_linux))
+            if (ready.isNotEmpty()) StudioHeading(stringResource(R.string.routes_integrated_linux))
             ready.forEach { guest ->
-                StudioAction(contextIcon(guest.distribution), guest.name, detail = ExecutionMode.PRoot.identity) {
+                StudioAction(contextIcon(guest.distribution), guest.name, detail = ExecutionMode.PRoot.identity,
+                    tint = contextColor(guest.distribution)) {
                     dismiss(); actions.newSession(guest.id, ExecutionMode.PRoot)
                 }
             }
-            StudioAction(R.drawable.ic_environments, stringResource(R.string.manage_environments)) {
-                dismiss(); actions.navigate(Screen.Environments)
-            }
-            StudioAction(R.drawable.ic_guest_vm, stringResource(R.string.unkernel_title), detail = stringResource(R.string.studio_vm_summary)) {
+            StudioHeading(stringResource(R.string.pick_vm))
+            StudioAction(R.drawable.ic_guest_vm, stringResource(R.string.routes_optional_vm),
+                detail = stringResource(R.string.pick_vm_summary)) {
                 dismiss(); actions.navigate(Screen.Unkernel)
+            }
+            HorizontalDivider(Modifier.padding(vertical = 12.dp))
+            StudioAction(R.drawable.ic_environments, stringResource(R.string.manage_environments),
+                detail = stringResource(R.string.pick_manage)) {
+                dismiss(); actions.navigate(Screen.Environments)
             }
             var expanded by remember { mutableStateOf(false) }
             TextButton(onClick = { expanded = !expanded }, Modifier.fillMaxWidth()) {
@@ -338,14 +352,14 @@ private fun SessionTabs(tabs: List<WorkspaceTab>, selectedId: String?, recent: L
         tabs.indices.reversed()).filter { it >= 0 }.distinct()
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
         val widths = with(density) {
-            val minimum = IntArray(tabs.size) { if (it == activeIndex) 142.dp.roundToPx() else 104.dp.roundToPx() }
+            val minimum = IntArray(tabs.size) { if (it == activeIndex) 156.dp.roundToPx() else 108.dp.roundToPx() }
             val ideal = IntArray(tabs.size) { i ->
                 val controls = if (i == activeIndex) 86.dp else 42.dp
                 val status = if (tabs[i].entry.status == SessionStatus.Running) 0.dp else 13.dp
                 val title = measure.measure(tabs[i].entry.title, style = style, maxLines = 1).size.width
                 (title + (controls + status).roundToPx()).coerceIn(minimum[i], 200.dp.roundToPx())
             }
-            fitTabStrip(minimum, ideal, priority, maxWidth.roundToPx(), 52.dp.roundToPx(), 4.dp.roundToPx())
+            fitTabStrip(minimum, ideal, priority, maxWidth.roundToPx(), 88.dp.roundToPx(), 4.dp.roundToPx())
         }
         val hidden = widths.count { it == 0 }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -357,10 +371,12 @@ private fun SessionTabs(tabs: List<WorkspaceTab>, selectedId: String?, recent: L
             }
             if (hidden > 0) {
                 val description = pluralStringResource(R.plurals.session_tabs_hidden, hidden, hidden)
-                TextButton(onClick = actions.switchboard,
-                    modifier = Modifier.size(width = 52.dp, height = 48.dp).semantics { contentDescription = description },
+                TextButton(onClick = actions.openDrawer,
+                    modifier = Modifier.width(88.dp).heightIn(min = 48.dp).semantics { contentDescription = description },
                     contentPadding = PaddingValues(0.dp)) {
-                    Text(ltr(stringResource(R.string.session_tabs_count, hidden)), maxLines = 1)
+                    Icon(painterResource(R.drawable.ic_list), null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(stringResource(R.string.session_tabs_count, hidden), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -409,11 +425,18 @@ internal fun modeBadge(mode: ExecutionMode): String? = when (mode) {
 
 @Composable
 private fun LinuxHint(actions: WorkspaceActions) {
-    Surface(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer) {
+    Surface(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainer, contentColor = MaterialTheme.colorScheme.onSurface) {
         Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            ContextBadge("debian", small = true)
-            Text(stringResource(R.string.linux_first_use_compact), Modifier.weight(1f).padding(horizontal = 8.dp), style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = { actions.navigate(Screen.Environments) }) { Text(stringResource(R.string.install_linux)) }
+            Icon(painterResource(R.drawable.ic_environments), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 10.dp)) {
+                Text(stringResource(R.string.pick_first_add), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.pick_first_help), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            FilledTonalButton(onClick = { actions.navigate(Screen.Environments) }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                Text(stringResource(R.string.pick_first_compare))
+            }
             IconButton(onClick = actions.dismissHint) { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.dismiss_linux_hint)) }
         }
     }
@@ -476,7 +499,7 @@ private fun SessionBody(session: TerminalSession, controller: WorkspaceControlle
         if (!event.isShiftPressed) return false
         return when (event.key) {
             Key.K -> { controller.overlay = Overlay.Switchboard; true }
-            Key.P -> { controller.overlay = Overlay.Commands; true }
+            Key.P -> { controller.overlay = Overlay.Commands(session.id); true }
             Key.N -> { controller.open(session.environmentId); true }
             Key.V -> { controller.paste(selection); true }
             Key.C -> { selection?.takeIf { it.isSelectionActive }?.let { it.copySelection(); it.clearSelection() }; true }
@@ -508,8 +531,8 @@ private fun SessionBody(session: TerminalSession, controller: WorkspaceControlle
         val layout = remember(preferences.keys) { QuickKeyLayout.parse(preferences.keys) }
         TerminalKeyControls(layout, running && inputEnabled, modifiers, selection, DockActions(
             paste = { if (running && inputEnabled) controller.paste(selection) },
-            commands = { controller.overlay = Overlay.Commands },
-            compose = { controller.overlay = Overlay.ComposeCommand },
+            commands = { controller.overlay = Overlay.Commands(session.id) },
+            compose = { controller.overlay = Overlay.ComposeCommand(session.id) },
             customize = { controller.navigator.push(Screen.Keyboard) },
             textSize = { textSize = true },
             toggleKeyboard = if (inputEnabled) ({ showKeyboard = !imeVisible; keyboardRequest++ }) else null,

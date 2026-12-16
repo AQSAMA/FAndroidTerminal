@@ -108,7 +108,16 @@ async function main() {
     await page.click('#details-label');
     assert.ok(network > 0);
     await page.screenshot({path: path.join(stage, 'unkernel-packages.png')});
+    assert.ok(await page.locator('#install').isHidden());
+    assert.ok(await page.locator('#done').isVisible());
     const beforeUpgrade = network;
+    await page.click('#done');
+    assert.ok(await page.locator('#manager').isHidden());
+    await page.click('#packages');
+    await page.click('#another');
+    assert.equal(await page.locator('#name').inputValue(), '');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'name');
+    assert.equal(network, beforeUpgrade);
     const confirm = page.getByRole('dialog', {name: 'Upgrade all packages?'});
     await page.click('#upgrade');
     assert.ok(await confirm.isVisible());
@@ -163,7 +172,7 @@ async function main() {
     for (const width of [300, 320, 338, 360, 376, 411]) {
       await page.setViewportSize({width, height: 420});
       assert.ok(await page.locator('footer').evaluate(el => el.scrollWidth <= el.clientWidth));
-      for (const id of ['esc', 'tab', 'ctrl', 'left', 'up', 'down', 'right']) {
+      for (const id of ['esc', 'tab', 'ctrl', 'left', 'up', 'down', 'right', 'enter']) {
         const key = await page.locator('#' + id).boundingBox();
         assert.ok(key && key.x >= 0 && key.x + key.width <= width + 0.01 && key.width >= 40, 'visible key: ' + id);
       }

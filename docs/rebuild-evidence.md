@@ -37,7 +37,7 @@ exclude startup, network, gesture/IME, rendering and device storage latency.
 | 70k package rows, 1 choice, eligibility | 3.010 ms | 0.509 ms | 5.92× |
 | Same, 10 choices | 16.715 ms | 0.629 ms | 26.59× |
 | Same, 100 choices | 173.123 ms | 0.893 ms | 193.88× |
-| Queue 20k one-byte callbacks during a stalled write | 11.613 ms | 1.418 ms | 8.19× |
+| Queue 20k one-byte callbacks during a stalled write | 16.610 ms | 0.641 ms | 25.91× |
 | Parse 32k APT records | 87.97 ms | 60.27 ms | 1.46× |
 | Rank 32k search results | 42.93 ms | 25.91 ms | 1.66× |
 | Export 1,000 small files | 16.33 ms | 7.30 ms | 2.24× |
@@ -61,9 +61,14 @@ Host resources were shared; these medians are observations, not performance guar
   and new selector process identical deterministic package identities, alternating execution
   order for six warmups and nine measured pairs. This does not measure package installation.
 - [Input queue](../tests/native/TerminalInputBenchmark.kt): follow the source header.
-  Six warmups then median of nine pairs. With the writer blocked, the original channel had
+  Five separate JVMs (384 MiB heap, two active processors), six warmups then nine measurement
+  pairs alternating order in each. Median of the five per-process medians, not the best run.
+  Main: 14,758 / 17,111 / 16,610 / 15,886 / 22,670 µs. Rebuild: 668 / 642 / 641 / 570 / 467 µs.
+  With the writer blocked, the original channel had
   19,936 suspended senders vs none in the bounded queue. Both drained 20,000 bytes. This
-  does not model typical interactive typing.
+  does not model typical interactive typing. The rebuilt writer received two batches rather
+  than 20,000 after the stall. Full 16 KiB pages change hands without another copy. A new byte
+  wakes the writer immediately rather than waiting for the page to fill.
 - [Storage](../tests/native/StorageBenchmark.kt): build the same harness against a clean
   base and candidate using XZ 1.10, `-Xmx512m -XX:ActiveProcessorCount=2`.
   Median of three alternating base/candidate run pairs. Per process: three warmups + seven

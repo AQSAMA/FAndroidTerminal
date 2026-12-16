@@ -33,6 +33,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal fun runtimeError(error: Exception): Int = when (error) {
+    is UnkernelImage.IntegrityFailure -> R.string.unkernel_integrity_failed
+    is UnkernelImage.TransferFailure -> R.string.unkernel_transfer_failed
+    is java.io.IOException -> R.string.unkernel_storage_failed
+    else -> R.string.unkernel_install_failed
+}
+
 internal enum class UnkernelStopDialog { Stop, Recover, Force }
 
 /** A WebView holds a live VM, not just a document. Retain across rotation, but never the old Activity. */
@@ -59,9 +66,9 @@ internal class UnkernelOwner : ViewModel() {
                 state = UnkernelImage.state(withContext(Dispatchers.IO) { context.noBackupFilesDir })
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 state = UnkernelImage.State.Repair
-                error = R.string.unkernel_install_failed
+                error = runtimeError(e)
             }
         }
     }
@@ -70,6 +77,7 @@ internal class UnkernelOwner : ViewModel() {
         if (installing || state == null || guest != null) return
         progress = 0f
         error = 0
+        phase = ""
         installing = true
         job = viewModelScope.launch {
             try {
@@ -77,7 +85,10 @@ internal class UnkernelOwner : ViewModel() {
                 // An offline Start never silently downloads a missing/corrupt image.
                 val dir = if (state == UnkernelImage.State.Ready) {
                     state = UnkernelImage.state(root)
-                    if (state != UnkernelImage.State.Ready) return@launch
+                    if (state != UnkernelImage.State.Ready) {
+                        if (state == UnkernelImage.State.Repair) error = R.string.unkernel_integrity_failed
+                        return@launch
+                    }
                     UnkernelImage.directory(root)
                 } else UnkernelImage.install(root) { progress = it }
                 state = UnkernelImage.State.Ready
@@ -88,8 +99,8 @@ internal class UnkernelOwner : ViewModel() {
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                error = if (phase == "boot") R.string.unkernel_webview else R.string.unkernel_install_failed
+            } catch (e: Exception) {
+                error = if (phase == "boot") R.string.unkernel_webview else runtimeError(e)
             } finally {
                 installing = false
             }
@@ -320,7 +331,14 @@ internal fun UnkernelLaunch(owner: UnkernelOwner, start: () -> Unit) {
                     Text(stringResource(R.string.unkernel_summary), color = colors.onSurfaceVariant)
                     Text(stringResource(R.string.unkernel_backup_notice), style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant)
-                    Text(ltr("aarch64  ·  unkernel " + UnkernelImage.version),
+                    var showDetails by remember { mutableStateOf(false) }
+                    TextButton(onClick = { showDetails = !showDetails }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                        Text(stringResource(R.string.pick_runtime_details))
+                        Spacer(Modifier.width(6.dp))
+                        Icon(painterResource(if (showDetails) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down),
+                            null, Modifier.size(16.dp))
+                    }
+                    if (showDetails) Text(ltr("aarch64  ·  unkernel " + UnkernelImage.version),
                         style = MaterialTheme.typography.labelMedium, color = colors.primary)
                 }
             }

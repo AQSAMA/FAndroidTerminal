@@ -51,6 +51,25 @@ class TerminalInputTest {
         assertFalse(queue.offer(byteArrayOf(6)))
     }
 
+    @Test fun fullPageAndPartialTailTransferOwnershipWithoutAliasing() = runBlocking {
+        val page = 16384
+        for (size in listOf(1, 63, 64, 65, page - 1, page, page + 1, 2 * page, 2 * page + 1)) {
+            val bytes = ByteArray(size) { (it * 17).toByte() }
+            val queue = TerminalInput(size)
+            val expected = bytes.copyOf()
+            assertTrue(queue.offer(bytes))
+            assertFalse(queue.offer(byteArrayOf(-1)))
+            bytes.fill(0)
+            val result = ByteArrayOutputStream()
+            queue.drain { batch ->
+                result.write(batch)
+                batch.fill(0)
+                if (result.size() == size) queue.close()
+            }
+            assertArrayEquals(expected, result.toByteArray())
+        }
+    }
+
     @Test fun noLostWakeupsAcrossConcurrentBursts() = runBlocking {
         withTimeout(5000) {
             val queue = TerminalInput()

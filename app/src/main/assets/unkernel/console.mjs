@@ -13,6 +13,7 @@ if (ar) {
   document.documentElement.lang = 'ar';
   for (const [id, text] of Object.entries({
     packages: 'الحزم', title: 'حزم ألباين', label: 'اسم الحزمة',
+    done: 'تم', another: 'تثبيت حزمة أخرى',
     install: 'تثبيت', update: 'تحديث الفهرس', upgrade: 'مراجعة الترقية',
     'maintenance-title': 'الحزم المثبّتة', 'maintenance-copy': 'حدّث الأدوات المثبّتة على هذا الجهاز الافتراضي.',
     'upgrade-title': 'هل تريد ترقية جميع الحزم؟',
@@ -141,6 +142,18 @@ byId('about').textContent = mirror
 if (!mirror) {
   for (const id of ['add', 'index-actions', 'maintenance']) byId(id).hidden = true;
 }
+const newPackageForm = () => {
+  byId('after-add').hidden = true;
+  byId('add').hidden = !mirror;
+  byId('index-actions').hidden = !mirror;
+};
+byId('another').onclick = () => {
+  newPackageForm();
+  // A pending save warning must not disappear just because another tool is selected.
+  if (byId('save-status').hidden) panel.hidden = true;
+  byId('name').focus();
+};
+byId('done').onclick = () => manager.close();
 byId('packages').onclick = () => manager.showModal();
 byId('close').onclick = () => manager.close();
 window.closeManager = () => {
@@ -176,6 +189,8 @@ function summaryFor([operation, name], transcript) {
 async function apk(args) {
   if (!active || !vm || !mirror || busy || stopping) return;
   busy = true;
+  newPackageForm();
+  byId('name').disabled = true;
   packButtons.forEach(id => { byId(id).disabled = true; });
   const action = ({
     add: t('Installing package…', 'جارٍ تثبيت الحزمة…'),
@@ -196,6 +211,13 @@ async function apk(args) {
       savePending: !saved,
       tone: ok ? '' : 'error'
     });
+    if (ok && args[0] === 'add') {
+      byId('name').value = '';
+      byId('add').hidden = true;
+      byId('index-actions').hidden = true;
+      byId('after-add').hidden = false;
+      if (manager.open) byId('done').focus();
+    }
   } catch (e) {
     report(t('Package action interrupted', 'انقطعت العملية على الحزم'), {
       log: [command, String(e?.message ?? '').slice(-1200)].join('\n'),
@@ -203,6 +225,7 @@ async function apk(args) {
     });
   } finally {
     busy = false;
+    byId('name').disabled = false;
     packButtons.forEach(id => { byId(id).disabled = false; });
     if (vm) { status(runningLabel); phase('active'); }
   }

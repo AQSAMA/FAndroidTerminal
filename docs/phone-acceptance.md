@@ -29,6 +29,11 @@ verify this APK on the phone. This is a checklist, not a record of completed tes
 - Open the navigator from the leading half of the terminal or its button. Vertical
   scroll, pinch, swipes on the dock, title, settings and keyboard must not open it.
   Confirm Back/Esc and scrim dismiss without hidden input leaking into the terminal.
+- At 320–360dp, check the stock Esc/Tab/Ctrl and four arrow hit areas before
+  and after opening the IME. Enter and direction keys in the guest stay in LTR
+  order. In the Files preview, try a disposable filename with spaces and an
+  apostrophe. Confirm Copy path never sends anything and Return to terminal
+  does not start a new shell or revive an archived one.
 - Repeat the core journeys at narrow width, in landscape, with larger text,
   TalkBack, dark/light appearance and Arabic. Confirm navigation and labels
   mirror while ANSI cells, code and paths stay readable.

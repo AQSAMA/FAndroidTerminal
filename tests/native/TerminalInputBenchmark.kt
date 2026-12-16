@@ -11,7 +11,10 @@ import kotlinx.coroutines.channels.Channel
  * Build from the repository root with Kotlin/JVM and the pinned coroutines-core-jvm jar:
  * kotlinc -cp "$COROUTINES" core/sessions/src/main/java/io/github/aqsama/fandroidterminal/sessions/TerminalInput.kt \
  *   tests/native/TerminalInputBenchmark.kt -d "$TMPDIR/queue.jar"
- * kotlin -cp "$COROUTINES:$TMPDIR/queue.jar" io.github.aqsama.fandroidterminal.sessions.TerminalInputBenchmarkKt
+ * for run in 1 2 3 4 5; do
+ *   kotlin -J-Xmx384m -J-XX:ActiveProcessorCount=2 -cp "$COROUTINES:$TMPDIR/queue.jar" \
+ *     io.github.aqsama.fandroidterminal.sessions.TerminalInputBenchmarkKt
+ * done
  */
 private fun burst(rebuilt: Boolean): Long {
     val count = 20_000
@@ -42,7 +45,10 @@ private fun burst(rebuilt: Boolean): Long {
 
 fun main() {
     repeat(6) { burst(false); burst(true) }
-    val samples = List(9) { burst(false) to burst(true) }
+    val samples = List(9) { round ->
+        if (round % 2 == 0) burst(false) to burst(true)
+        else (burst(true) to burst(false)).let { it.second to it.first }
+    }
     println("Blocked 20,000-byte burst, median enqueue µs (9 rounds after 6 warmups): " +
         "old=${samples.map { it.first }.sorted()[4]} new=${samples.map { it.second }.sorted()[4]}")
     println("Pending sender jobs: 19936 -> 0; drain batches: 20000 -> 2; drained bytes: 20000 each")

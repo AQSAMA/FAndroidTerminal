@@ -45,7 +45,7 @@ import io.github.aqsama.fandroidterminal.sessions.TerminalSession
 internal fun WorkspaceSidebar(
     screen: Screen, busy: Set<String>, sessions: List<TerminalSession>, environments: List<LinuxEnvironment>, selectedId: String?,
     navigate: (Screen) -> Unit, select: (TerminalSession) -> Unit, action: (TerminalSession, String) -> Unit, newSession: (String?) -> Unit,
-    launchers: List<CliLauncher> = emptyList(), launchTool: (CliLauncher) -> Unit = {},
+    launchers: List<CliLauncher> = emptyList(), launchTool: (CliLauncher) -> Unit = {}, commands: () -> Unit,
 ) {
     val entries = sessions.map { session -> key(session.id) { session.listEntry() } }
     WorkspaceSidebarContent(
@@ -60,6 +60,7 @@ internal fun WorkspaceSidebar(
         newSession = newSession,
         launchers = launchers,
         launchTool = launchTool,
+        commands = commands,
     )
 }
 
@@ -83,10 +84,10 @@ internal fun WorkspaceSidebarContent(
     launchers: List<CliLauncher> = emptyList(),
     launchTool: (CliLauncher) -> Unit = {},
     archivedInitiallyExpanded: Boolean = false,
+    commands: () -> Unit = {}, toolsInitiallyOpen: Boolean = false,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    var tools by rememberSaveable { mutableStateOf(false) }
-    var toolQuery by rememberSaveable { mutableStateOf("") }
+    var tools by rememberSaveable { mutableStateOf(toolsInitiallyOpen) }
     var collapsedIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var archivedExpanded by rememberSaveable { mutableStateOf(archivedInitiallyExpanded) }
 
@@ -94,22 +95,11 @@ internal fun WorkspaceSidebarContent(
     val envById = remember(environments) { environments.associateBy { it.id } }
     fun contextName(envId: String?): String = envId?.let { envById[it]?.name } ?: androidName
 
-    val activeSessions = remember(sessions) { sessions.filterNot { it.archived } }
-    val archivedSessions = remember(sessions) { sessions.filter { it.archived } }
     val selectedSession = remember(sessions, selectedId) { sessions.firstOrNull { it.id == selectedId } }
-
-    val trimmedQuery = query.trim()
-    val searching = trimmedQuery.isNotEmpty()
-    fun matches(text: String) = text.contains(trimmedQuery, ignoreCase = true)
-
-    val groups: List<Pair<String?, LinuxEnvironment?>> = remember(environments) {
-        listOf(null to null) + environments.map { it.id to it }
+    val index = remember(sessions, environments, launchers, androidName, query) {
+        sidebarIndex(sessions, environments, launchers, androidName, query)
     }
-
-    val archivedMatches = remember(archivedSessions, trimmedQuery, envById, androidName) {
-        if (!searching) archivedSessions
-        else archivedSessions.filter { matches(it.title) || matches(contextName(it.environmentId)) }
-    }
+    val searching = query.isNotBlank()
 
     Column(Modifier.fillMaxSize()) {
         SidebarHeader(
@@ -138,18 +128,12 @@ internal fun WorkspaceSidebarContent(
             }
         }
         if (tools) {
-            val destinations = studioTools(selectedSession?.environmentId).map { it to stringResource(it.titleRes) }
-                .filter { (_, label) -> matchesTool(toolQuery, label) }
-            SearchBox(stringResource(R.string.jump_hint), toolQuery, { toolQuery = it }, Modifier.padding(horizontal = 12.dp))
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp)) {
-                if (destinations.isEmpty()) item { Text(stringResource(R.string.no_matching_actions)) }
-                destinations.forEach { (target, label) ->
-                    item(key = target.encode()) {
-                        StudioAction(target.iconRes, label, screen == target) {
-                            toolQuery = ""; tools = false; navigate(target)
-                        }
-                    }
-                }
+            // The same tools, target, command entry points and search vocabulary as Jump to.
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Switchboard(sessions, selectedId, selectedSession?.environmentId, select, {
+                    tools = false
+                    navigate(it)
+                }, { tools = false; commands() }, environments, toolsPage = screen)
             }
             return@Column
         }
@@ -160,50 +144,26 @@ internal fun WorkspaceSidebarContent(
             contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            var visibleGroupCount = 0
-            groups.forEach { (id, env) ->
-                val name = env?.name ?: androidName
-                val nameMatched = searching && matches(name)
-                val groupSessions = activeSessions.filter { session ->
-                    session.environmentId == id && (!searching || nameMatched || matches(session.title))
-                }
-                val groupLaunchers = if (id == null) emptyList() else launchers.filter { launcher ->
-                    launcher.environmentId == id && (!searching || nameMatched || matches(launcher.name))
-                }
+            index.sections.forEach { group ->
+                val env = group.environment
+                val id = env?.id
+                val sectionKey = id ?: "__android__"
                 val isBusy = id != null && id in busy
-                val isAttention = env != null && !env.ready && !isBusy
-                val shouldShow = if (!searching) true else (nameMatched || groupSessions.isNotEmpty() || groupLaunchers.isNotEmpty())
-
-                if (shouldShow) {
-                    visibleGroupCount++
-                    val sectionKey = id ?: "__android__"
-                    val isCollapsed = !searching && sectionKey in collapsedIds
-                    val canAdd = sessions.size < SESSION_LIMIT && (id == null || (!isBusy && env?.ready == true))
-
-                    item(key = "section-$sectionKey") {
-                        ContextSection(
-                            name = name,
-                            environment = env,
-                            sessions = groupSessions,
-                            launchers = groupLaunchers,
-                            selectedId = selectedId,
-                            collapsed = isCollapsed,
-                            isBusy = isBusy,
-                            isAttention = isAttention,
-                            canAdd = canAdd,
-                            onToggleCollapse = {
-                                collapsedIds = if (sectionKey in collapsedIds) collapsedIds - sectionKey else collapsedIds + sectionKey
-                            },
-                            onNewSession = { newSession(id) },
-                            onSelectSession = select,
-                            onSessionAction = action,
-                            onLaunchTool = launchTool,
-                            onNavigate = navigate,
-                        )
-                    }
+                item(key = "section-$sectionKey") {
+                    ContextSection(
+                        name = group.name, environment = env, sessions = group.sessions, launchers = group.launchers,
+                        selectedId = selectedId, collapsed = !searching && sectionKey in collapsedIds,
+                        isBusy = isBusy, isAttention = env != null && !env.ready && !isBusy,
+                        canAdd = sessions.size < SESSION_LIMIT && (env == null || (!isBusy && env.ready)),
+                        onToggleCollapse = {
+                            collapsedIds = if (sectionKey in collapsedIds) collapsedIds - sectionKey else collapsedIds + sectionKey
+                        },
+                        onNewSession = { newSession(id) }, onSelectSession = select,
+                        onSessionAction = action, onLaunchTool = launchTool, onNavigate = navigate,
+                    )
                 }
             }
-
+            val archivedMatches = index.archived
             if (archivedMatches.isNotEmpty()) {
                 item(key = "section-archived") {
                     val expanded = searching || archivedExpanded
@@ -220,7 +180,7 @@ internal fun WorkspaceSidebarContent(
                 }
             }
 
-            if (searching && visibleGroupCount == 0 && archivedMatches.isEmpty()) {
+            if (searching && index.sections.isEmpty() && archivedMatches.isEmpty()) {
                 item(key = "empty-search") {
                     Text(
                         text = stringResource(R.string.no_matching_sessions),

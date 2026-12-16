@@ -13,7 +13,11 @@ process death. Choose a startup destination in **Settings → Terminal & tools**
 never runs it; explicit confirmation sends it to the named session. Multiline
 paste shows a preview. **Settings → Quick keys** edits two rows; the Termux
 layout is optional and never replaces a saved layout automatically. Pinch changes
-the native text size; Appearance provides an alternative.
+the native text size; Appearance provides an alternative. With the stock layout on
+a narrow phone, Esc, Tab, Ctrl and four arrows stay in place when typing. Expand
+the dock for the keyboard toggle and additional keys. **Tools** and **Jump to…**
+both show **Saved commands** for this terminal and **CLI launchers** for new ones.
+A change of active session cannot silently retarget a command you’re reviewing.
 
 ## Work in a native Linux environment
 
@@ -22,7 +26,10 @@ the native text size; Appearance provides an alternative.
    is Ready only after the guest verification. Cancel or retry from the same card;
    other environments are not removed.
 2. Open a terminal. During regular PRoot sessions, **Files** can show a
-   read-only folder listing or small text preview when safe. For writes, package
+   read-only folder listing or small text preview when safe. **Copy path** puts a
+   single shell-quoted guest path on the clipboard. **Return to terminal** prefers a
+   visible running PRoot session in that environment. Check the destination and
+   choose your editor; nothing is pasted or run automatically. For app edits, package
    changes and guest ownership operations use **Review sessions**. Archiving alone
    does not release a lock. **Keep working and return later** pins a shortcut,
    not a queued operation. Confirm every change yourself.
@@ -46,7 +53,10 @@ the native text size; Appearance provides an alternative.
 
 Open **Linux VM** from Environments or **Jump to…**. First launch downloads
 17.4 MB from the pinned unkernel release and verifies the kernel and Alpine image.
-Update Android System WebView if the JSPI support check fails. Alpine VM package
+A transfer failure can be retried without downloading files that passed verification.
+An integrity failure rejects the file before activation, leaving the VM disk alone.
+For a storage error, check free space and retry. Update Android System WebView if
+the JSPI support check fails. Alpine VM package
 downloads are off by default: enable them for a session only when you need tools.
 Inside the guest, **Packages** installs a tool, refreshes the index or upgrades
 packages; expand **Command output** for details. It cannot install Android APKs.

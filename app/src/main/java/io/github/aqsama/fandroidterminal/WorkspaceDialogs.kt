@@ -80,15 +80,23 @@ internal fun Overlays(controller: WorkspaceController, workspace: WorkspaceState
             selected?.let(controller::identity) ?: stringResource(R.string.no_selected_session), dismiss) {
             Switchboard(sessions.map { key(it.id) { it.listEntry() } }, selected?.id,
                 selected?.environmentId, { id -> sessions.firstOrNull { it.id == id }?.let { dismiss(); controller.select(it) } },
-                { screen -> dismiss(); controller.navigator.push(screen) }, { controller.overlay = Overlay.Commands }, environments)
+                { screen -> dismiss(); controller.navigator.push(screen) }, { controller.overlay = Overlay.Commands(selected?.id) }, environments)
         }
-        Overlay.Commands -> CommandBrowser(selected?.let(controller::identity) ?: stringResource(R.string.no_selected_session),
-            controller.preferences.snippetList, selected?.status?.collectAsStateWithLifecycle()?.value == SessionStatus.Running, dismiss,
-            { controller.overlay = Overlay.ComposeCommand }, { controller.overlay = null; controller.navigator.push(Screen.TerminalBehavior) },
-            { command -> selected?.let { controller.overlay = Overlay.Send(it.id, command, run = true, fromDraft = false) } })
-        Overlay.ComposeCommand -> if (selected != null) CommandDraftSheet(workspace.command(selected.id), controller.identity(selected),
-            selected.status.collectAsStateWithLifecycle().value == SessionStatus.Running, dismiss) { command ->
-            controller.overlay = Overlay.Send(selected.id, command, run = true, fromDraft = true)
+        is Overlay.Commands -> key(overlay.sessionId) {
+            // A launch completion or reconnection must never re-target a command being edited.
+            val owner = selected?.takeIf { it.id == overlay.sessionId }
+            CommandBrowser(owner?.let(controller::identity) ?: stringResource(R.string.no_selected_session),
+                controller.preferences.snippetList, owner?.status?.collectAsStateWithLifecycle()?.value == SessionStatus.Running, dismiss,
+                { owner?.let { controller.overlay = Overlay.ComposeCommand(it.id) } },
+                { dismiss(); controller.navigator.push(Screen.TerminalBehavior) },
+                { command -> owner?.let { controller.overlay = Overlay.Send(it.id, command, run = true, fromDraft = false) } },
+                launchers = { dismiss(); controller.navigator.push(Screen.Launchers) })
+        }
+        is Overlay.ComposeCommand -> if (selected != null && overlay.sessionId == selected.id) {
+            CommandDraftSheet(workspace.command(selected.id), controller.identity(selected),
+                selected.status.collectAsStateWithLifecycle().value == SessionStatus.Running, dismiss) { command ->
+                controller.overlay = Overlay.Send(selected.id, command, run = true, fromDraft = true)
+            }
         } else LaunchedEffect(overlay) { dismiss() }
         Overlay.Licenses -> {
             val notices by produceState("") { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { context.assets.open("open-source-notices.txt").bufferedReader().use { it.readText() } } }

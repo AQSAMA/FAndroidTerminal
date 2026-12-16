@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pick_android">صلاحيات التطبيق · بلا تنزيل</string>
+    <string name="pick_vm">جهاز افتراضي منفصل</string>
+    <string name="pick_vm_summary">نواة مستقلة وقرص خاص وحزم منفصلة</string>
+    <string name="pick_manage">تثبيت لينكس أو تغيير الإعدادات أو استعادة نسخة احتياطية</string>
+    <string name="pick_switch_session">تبديل الجلسة</string>
+    <string name="pick_execute">الأوامر</string>
+    <string name="pick_runtime_details">تفاصيل بيئة التشغيل</string>
+    <string name="pick_first_add">تحتاج أدوات لينكس؟</string>
+    <string name="pick_first_help">قارن لينكس المتكامل بجهاز ألباين الافتراضي المنفصل.</string>
+    <string name="pick_first_compare">استكشاف</string>
+    <string name="find_tools_only">ابحث عن أمر أو أداة</string>
+</resources>

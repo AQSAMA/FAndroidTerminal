@@ -314,9 +314,10 @@ internal fun TerminalPreview(
     val outline = if (scheme.dark || edgeToEdge) Modifier else Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Box(modifier.clip(shape).background(Color(scheme.background)).then(outline)
-            .horizontalScroll(rememberScrollState()).padding(if (edgeToEdge) 5.dp else 14.dp)) {
+            .then(if (edgeToEdge) Modifier else Modifier.horizontalScroll(rememberScrollState()))
+            .padding(if (edgeToEdge) 5.dp else 14.dp)) {
             Text(text, color = Color(scheme.foreground), fontFamily = TerminalFonts.get(fontId).composeFamily(),
-                fontSize = size.sp, lineHeight = (size * 1.3f).sp, softWrap = false,
+                fontSize = size.sp, lineHeight = (size * 1.3f).sp, softWrap = edgeToEdge,
                 style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr))
         }
     }
@@ -408,7 +409,7 @@ private fun HomeDirectories(androidHome: String) {
     val context = LocalContext.current
     var copyResult by remember(androidHome) { mutableStateOf<Int?>(null) }
     SettingsGroup(stringResource(R.string.home_directories)) {
-        SettingsRow(stringResource(R.string.android_shell), ltr(androidHome), R.drawable.ic_android) {
+        SettingsRow(stringResource(R.string.android_shell), summary = ltr(androidHome), icon = R.drawable.ic_android) {
             IconButton(onClick = {
                 copyResult = try {
                     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("HOME", androidHome))
@@ -421,7 +422,7 @@ private fun HomeDirectories(androidHome: String) {
         copyResult?.let {
             SettingsHint(stringResource(it), Modifier.padding(12.dp).semantics { liveRegion = LiveRegionMode.Polite })
         }
-        SettingsRow(stringResource(R.string.linux_home_title), stringResource(R.string.guest_home_help), R.drawable.ic_debian)
+        SettingsRow(stringResource(R.string.linux_home_title), summary = stringResource(R.string.guest_home_help), icon = R.drawable.ic_debian)
     }
 }
 
@@ -544,7 +545,7 @@ internal fun AboutSettings(licenses: () -> Unit) {
             }
         }
         SettingsGroup {
-            SettingsRow(stringResource(R.string.settings_capabilities), stringResource(R.string.settings_capabilities_help))
+            SettingsRow(stringResource(R.string.settings_capabilities), summary = stringResource(R.string.settings_capabilities_help))
             NavigationRow(R.drawable.ic_info, stringResource(R.string.licenses_label), ltr("GPL-3.0-only"), licenses)
         }
     }

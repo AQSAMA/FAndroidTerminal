@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_review_edit">Review to edit</string>
+    <string name="live_context_text_limit">Preview UTF-8 text up to 64 KiB.</string>
+    <plurals name="live_context_blocker_count">
+        <item quantity="one">%1$d session to close</item>
+        <item quantity="other">%1$d sessions to close</item>
+    </plurals>
+    <string name="live_context_edit_files">Edit files</string>
+    <string name="live_context_manage_packages">Manage packages</string>
+    <string name="live_context_save_guest">Save guest settings</string>
+    <string name="live_context_guest_settings">Guest settings</string>
+    <string name="live_context_blocker_location">%1$s in %2$s</string>
+    <string name="live_context_stop_warning">Stopping a session ends its jobs and clears its terminal history.</string>
+    <string name="live_context_archive_status">Archived · %1$s</string>
+    <string name="live_context_return_shortcut">Keeps a shortcut to %1$s in the terminal.</string>
+    <string name="live_context_copy_path">Copy path</string>
+    <string name="live_context_clip_label">Guest shell path</string>
+    <string name="live_context_return_terminal">Return to terminal</string>
+    <string name="live_context_path_help">Edit in this environment’s terminal without stopping sessions.</string>
+    <string name="live_context_copied">Copied as one shell argument.</string>
+    <string name="live_context_copy_failed">Could not copy the path.</string>
+    <string name="live_context_edit_lock">The app editor needs exclusive access to avoid conflicting changes.</string>
+</resources>

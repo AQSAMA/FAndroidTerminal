@@ -22,7 +22,7 @@ class UnkernelImageTest {
         assertTrue(image.valid(root))
         for (body in listOf("a", "abd", "abcd")) {
             val result = runCatching { image.stage(root, body.byteInputStream()) {} }
-            assertTrue(result.exceptionOrNull() is IOException)
+            assertTrue(result.exceptionOrNull() is UnkernelImage.IntegrityFailure)
             assertTrue(image.valid(root))
             assertFalse(root.resolve("sample.part").exists())
         }
@@ -32,6 +32,24 @@ class UnkernelImageTest {
         assertFalse(root.resolve("sample.part").exists())
         root.resolve("sample").writeText("abd")
         assertFalse(image.valid(root))
+    }
+
+    @Test fun interruptionAndStorageHaveDistinctRemediesWithoutTouchingTheWorkingFile() = runBlocking {
+        val dir = folder.root
+        image.stage(dir, "abc".byteInputStream()) {}
+        val brokenSource = object : java.io.InputStream() {
+            override fun read(): Int = throw IOException("network reset")
+        }
+        val socketFailure = runCatching { image.stage(dir, brokenSource) {} }.exceptionOrNull() as Exception
+        assertEquals(R.string.unkernel_transfer_failed, runtimeError(socketFailure))
+        assertTrue(image.valid(dir))
+        assertFalse(dir.resolve("sample.part").exists())
+
+        val blockedDir = dir.resolve("regular-file").apply { writeText("not a folder") }
+        val diskFailure = runCatching { image.stage(blockedDir, "abc".byteInputStream()) {} }.exceptionOrNull() as Exception
+        assertEquals(R.string.unkernel_storage_failed, runtimeError(diskFailure))
+        assertEquals(R.string.unkernel_integrity_failed, runtimeError(UnkernelImage.IntegrityFailure()))
+        assertTrue(image.valid(dir))
     }
 
     @Test fun interruptedVersionIsNotAnInstalledRuntime() = runBlocking {

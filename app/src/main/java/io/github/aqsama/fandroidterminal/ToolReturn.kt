@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -38,19 +39,28 @@ internal fun OwnerSheetContent(
     dismiss: () -> Unit, select: (String) -> Unit, action: (String, String) -> Unit,
     postpone: () -> Unit, requestClose: () -> Unit,
 ) {
+    val title = if (entries.isEmpty()) null else when (target?.screen) {
+        is Screen.Files -> stringResource(R.string.live_context_edit_files)
+        is Screen.Packages -> stringResource(R.string.live_context_manage_packages)
+        is Screen.Environment -> stringResource(R.string.live_context_save_guest)
+        else -> null
+    }
+    val blocker = title?.let {
+        stringResource(R.string.live_context_blocker_location, closeCount(entries.size), guest)
+    }
     Column(Modifier.fillMaxWidth().heightIn(max = 640.dp)) {
         SessionRecoveryList(guest, entries, selected, dismiss, select, action,
-            Modifier.weight(1f, fill = false))
+            Modifier.weight(1f, fill = false), title = title, blocker = blocker)
         if (entries.isNotEmpty()) {
             HorizontalDivider()
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (target != null) {
-                    Text(stringResource(R.string.studio_keep_help, stringResource(target.screen.titleRes)),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Button(onClick = postpone, Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.studio_keep_running))
                     }
+                    Text(stringResource(R.string.live_context_return_shortcut, target.destinationLabel()),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (entries.size > 1) TextButton(onClick = requestClose, Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
@@ -70,9 +80,9 @@ internal fun ToolReturnBanner(
     if (WindowInsets.isImeVisible) return
     val ready = blockers == 0 && !operation
     val detail = when {
-        blockers > 0 -> stringResource(R.string.studio_blocking_count, guest, blockers)
+        blockers > 0 -> stringResource(R.string.live_context_blocker_location, closeCount(blockers), guest)
         operation -> stringResource(R.string.studio_pending_work, guest)
-        else -> stringResource(R.string.studio_ready, guest)
+        else -> stringResource(R.string.studio_ready)
     }
     val scheme = MaterialTheme.colorScheme
     Surface(color = if (ready) scheme.secondaryContainer else scheme.surfaceContainer) {
@@ -81,7 +91,8 @@ internal fun ToolReturnBanner(
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(painterResource(target.screen.iconRes), null, Modifier.size(20.dp))
                 Column(Modifier.weight(1f).padding(vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
-                    Text(stringResource(R.string.studio_return, stringResource(target.screen.titleRes)),
+                    Text(if (ready) stringResource(R.string.studio_open_destination, guest, target.destinationLabel())
+                        else stringResource(R.string.studio_return, target.destinationLabel()),
                         style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(detail, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
@@ -93,3 +104,11 @@ internal fun ToolReturnBanner(
         }
     }
 }
+
+@Composable
+private fun closeCount(count: Int) = pluralStringResource(R.plurals.live_context_blocker_count, count, count)
+
+@Composable
+private fun ToolReturn.destinationLabel() = stringResource(
+    if (screen is Screen.Environment) R.string.live_context_guest_settings else screen.titleRes,
+)

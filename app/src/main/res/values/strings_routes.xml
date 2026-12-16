@@ -2,7 +2,7 @@
 <resources>
     <string name="routes_recommended">Recommended</string>
     <string name="routes_integrated_linux">Integrated Linux</string>
-    <string name="routes_integrated_intro">Install Debian, Ubuntu, or Alpine to use Files, Packages, and workspace backups in this app.</string>
+    <string name="routes_integrated_intro">Debian, Ubuntu or Alpine with built-in Files, Packages and workspace backups.</string>
     <string name="routes_integrated_dialog">This installs an integrated environment with Files, Packages, and workspace backups. It does not create a VM.</string>
     <string name="routes_android_shell">Opens immediately. No Linux download; runs with app permissions.</string>
     <string name="routes_optional_vm">Alpine Linux VM</string>
@@ -24,10 +24,6 @@
     <string name="routes_vm_package_choice">Choose Packages inside the VM.</string>
     <string name="routes_open_alpine_vm">Open Alpine Linux VM</string>
     <string name="routes_sessions_label">sessions</string>
-    <plurals name="routes_settings_save_lock">
-        <item quantity="one">Close %1$d session to save settings. Archived sessions count too.</item>
-        <item quantity="other">Close %1$d sessions to save settings. Archived sessions count too.</item>
-    </plurals>
     <string name="routes_all_integrated">All integrated environments</string>
     <string name="routes_blocker_with_archived">%1$s, including %2$s</string>
     <string name="routes_guest_draft_note">You can edit now. Your draft stays here until you save or discard it.</string>
@@ -46,4 +42,5 @@
     <string name="routes_guest_replace_values">Replace edited values</string>
     <string name="routes_keep_guest_draft">Keep draft</string>
     <string name="routes_guest_changed_again">Saved settings changed again. Review them before saving.</string>
+    <string name="routes_compare_vm">Separate kernel and private disk. Optional Alpine package downloads only. No workspace backups.</string>
 </resources>

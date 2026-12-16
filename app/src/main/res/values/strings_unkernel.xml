@@ -12,7 +12,10 @@
     <string name="unkernel_update">Update runtime and start</string>
     <string name="unkernel_installing">Downloading and verifying…</string>
     <string name="unkernel_verifying">Verifying runtime…</string>
-    <string name="unkernel_install_failed">Could not download or verify the runtime. Check your connection and free space, then try again.</string>
+    <string name="unkernel_integrity_failed">Runtime verification failed. The rejected file won’t run. Retry with a trusted connection. Your VM disk is unchanged.</string>
+    <string name="unkernel_transfer_failed">The runtime download stopped. Check your connection and try again. Verified files will be reused.</string>
+    <string name="unkernel_storage_failed">Couldn’t read or save the runtime. Free up space on this device and retry. Your VM disk is unchanged.</string>
+    <string name="unkernel_install_failed">Couldn’t prepare the Linux runtime. Try again or check for an app update.</string>
     <string name="unkernel_webview">Linux could not start. Update Android System WebView and try again.</string>
     <string name="unkernel_crashed">The Linux screen stopped unexpectedly. Restart to reopen the last saved disk.</string>
     <string name="unkernel_stop_title">Stop Linux?</string>

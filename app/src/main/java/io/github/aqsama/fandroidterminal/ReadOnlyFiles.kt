@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.aqsama.fandroidterminal
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.os.PersistableBundle
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
@@ -17,8 +20,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -94,6 +103,7 @@ internal fun ReadOnlyFilesPage(
         ::open, { revision++ }, manageSessions, returnToTerminal)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ReadOnlyFilesContent(
     environmentName: String,
@@ -118,20 +128,19 @@ internal fun ReadOnlyFilesContent(
         directory?.entries.orEmpty().filter { (hidden || !it.name.startsWith('.')) && it.name.contains(search, true) }
     }
     val context = LocalContext.current
+    val resources = LocalResources.current
+    var copyFeedback by remember(path, snapshot) { mutableStateOf<Int?>(null) }
     Page(environmentName, showTitle = false) {
         key(path) {
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 item {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(painterResource(R.drawable.ic_shield), null, Modifier.size(18.dp),
                             tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.live_read_only), Modifier.weight(1f),
                             style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                        TextButton(onClick = manageSessions, modifier = Modifier.widthIn(max = 164.dp)) {
-                            Text(reviewSessionLabel(owners), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
                     }
                     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -144,10 +153,8 @@ internal fun ReadOnlyFilesContent(
                                     if (scroll.maxValue != Int.MAX_VALUE) scroll.scrollTo(scroll.maxValue)
                                 }
                                 Box(Modifier.weight(1f).horizontalScroll(scroll)) {
-                                    SelectionContainer {
-                                        Text(path, fontFamily = FontFamily.Monospace, maxLines = 1,
-                                            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr))
-                                    }
+                                    Text(path, fontFamily = FontFamily.Monospace, maxLines = 1,
+                                        style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr))
                                 }
                             }
                             IconButton(onClick = refresh, enabled = !loading) {
@@ -165,15 +172,46 @@ internal fun ReadOnlyFilesContent(
                                     ActionMenuItem(stringResource(R.string.live_guest_root), R.drawable.ic_files) {
                                         menu = false; onOpen("/", false)
                                     }
-                                    ActionMenuItem(stringResource(R.string.return_to_terminal), R.drawable.ic_terminal) {
-                                        menu = false; returnToTerminal()
-                                    }
                                 }
                             }
                         }
                     }
-                    Text(stringResource(if (preview) R.string.live_snapshot else R.string.live_limits),
-                        Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall,
+                    FlowRow(Modifier.fillMaxWidth().padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilledTonalButton(enabled = snapshot != null,
+                            modifier = Modifier.heightIn(min = 48.dp), onClick = {
+                                copyFeedback = try {
+                                    val clip = ClipData.newPlainText(resources.getString(R.string.live_context_clip_label),
+                                        quoteLiveGuestPath(path))
+                                    // Same key as ClipDescription.EXTRA_IS_SENSITIVE (API 33).
+                                    // Keep the quoted value out of Android's clipboard preview.
+                                    clip.description.extras = PersistableBundle().apply {
+                                        putBoolean("android.content.extra.IS_SENSITIVE", true)
+                                    }
+                                    checkNotNull(context.getSystemService(ClipboardManager::class.java)).setPrimaryClip(clip)
+                                    R.string.live_context_copied
+                                } catch (_: IllegalArgumentException) {
+                                    R.string.live_context_copy_failed
+                                } catch (_: IllegalStateException) {
+                                    R.string.live_context_copy_failed
+                                } catch (_: SecurityException) {
+                                    R.string.live_context_copy_failed
+                                }
+                            }) {
+                            Icon(painterResource(R.drawable.ic_copy), null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.live_context_copy_path))
+                        }
+                        TextButton(onClick = returnToTerminal, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text(stringResource(R.string.live_context_return_terminal))
+                        }
+                    }
+                    Text(stringResource(copyFeedback ?: R.string.live_context_path_help),
+                        Modifier.padding(top = 2.dp, bottom = 10.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    ReviewToEdit(owners, manageSessions)
+                    if (snapshot != null) Text(stringResource(if (preview) R.string.live_snapshot else R.string.live_context_text_limit),
+                        Modifier.padding(top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 when {
@@ -182,7 +220,6 @@ internal fun ReadOnlyFilesContent(
                         FeatureEmptyState(R.drawable.ic_shield, stringResource(R.string.live_unavailable),
                             stringResource(if (preview) R.string.live_text_error else R.string.live_folder_error))
                         TextButton(onClick = refresh) { Text(stringResource(R.string.retry_label)) }
-                        TextButton(onClick = returnToTerminal) { Text(stringResource(R.string.return_to_terminal)) }
                     }
                     snapshot is ReadOnlyGuestFiles.Text -> {
                         if (snapshot.text.isEmpty()) item { Text(stringResource(R.string.live_empty_text)) }
@@ -241,4 +278,32 @@ internal fun ReadOnlyFilesContent(
             }
         }
     }
+}
+
+/** This action only opens session review. Stopping anything requires a further confirmation. */
+@Composable
+private fun ReviewToEdit(owners: Int, review: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        HorizontalDivider()
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = review)
+            .padding(horizontal = 2.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(stringResource(R.string.live_review_edit), Modifier.weight(1f),
+                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text(pluralStringResource(R.plurals.live_context_blocker_count, owners, owners),
+                Modifier.widthIn(max = 128.dp), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(16.dp))
+        }
+        Text(stringResource(R.string.live_context_edit_lock), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Produce one POSIX shell argument, not a command. Only offer paths from a checked guest snapshot. */
+internal fun quoteLiveGuestPath(path: String): String {
+    require(path.startsWith('/') && path.none(Char::isISOControl))
+    return "'" + path.replace("'", "'\\''") + "'"
 }

@@ -101,24 +101,49 @@ private val arrows = mapOf(
 )
 private val defaultRow = QuickKeyLayout.parse(QuickKeyLayout.DEFAULT).always
 
-/** Fold side arrows ahead of vertical history navigation. Unplaced keys stay in the second row. */
-internal fun historyStrip(width: Dp, widths: Map<String, Dp>): List<String> {
-    val order = listOf("Up", "Down", "Ctrl", "Esc", "Tab")
-    var budget = width
-    val visible = order.filter {
-        val size = widths.getValue(it)
-        (budget >= size).also { fits -> if (fits) budget -= size }
-    }
-    return defaultRow.filter(visible::contains)
-}
-
 private val keySlot = 44.dp
+private val compactStockSlot = 38.dp
 private val control = 48.dp
 private val line = 52.dp
 private val divider = 1.dp
 
 private fun List<String>.keyWidth(widths: Map<String, Dp>): Dp =
     fold(0.dp) { width, key -> width + widths.getValue(key) }
+
+internal data class DockRows(
+    val primary: List<String>,
+    val arrows: List<String>,
+    val expanded: List<String>,
+    val primaryWidth: Dp,
+    val keyboardInExpanded: Boolean,
+    val compactStockKeys: Boolean,
+) {
+    fun primaryWidths(measured: Map<String, Dp>): Map<String, Dp> =
+        if (compactStockKeys) measured + primary.associateWith { compactStockSlot } else measured
+}
+
+/** Physical key placement depends on width, not on whether the keyboard is shown. */
+internal fun planDockRows(
+    layout: QuickKeyLayout, width: Dp, height: Dp, widths: Map<String, Dp>,
+    hasKeyboard: Boolean,
+): DockRows {
+    val stock = layout.always == defaultRow
+    val reserveExpand = (width - divider - control).coerceAtLeast(0.dp)
+    val reserveBoth = if (hasKeyboard) (reserveExpand - control).coerceAtLeast(0.dp) else reserveExpand
+    val minCompact = compactStockSlot * defaultRow.size
+    val regular = keySlot * defaultRow.size
+    val keyboardInExpanded = stock && hasKeyboard && reserveBoth < regular && reserveExpand >= minCompact
+    val available = if (keyboardInExpanded) reserveExpand else reserveBoth
+    val total = layout.always.keyWidth(widths)
+    val compact = stock && available >= minCompact && total > available
+    val suffix = layout.always.takeLast(4)
+    val split = !compact && height >= 400.dp && layout.always.size > 4 &&
+        total > available && suffix.toSet() == arrows.keys
+    return DockRows(
+        if (split) layout.always.dropLast(4) else layout.always,
+        if (split) suffix else emptyList(), layout.expanded, available, keyboardInExpanded, compact,
+    )
+}
 
 /** If overflow needs a pager, account for its pinned button before placing the first key. */
 internal fun dockKeyPages(row: List<String>, width: Dp, widths: Map<String, Dp>): List<List<String>> {
@@ -177,51 +202,44 @@ internal fun TerminalKeyControls(
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val hasKeyboard = actions?.toggleKeyboard != null
-                val width = (maxWidth - divider - control * (if (hasKeyboard) 2 else 1)).coerceAtLeast(0.dp)
-                val suffix = layout.always.takeLast(4)
-                // Keep arrows together when the pane is tall; when short, page as one strip.
-                val split = minOf(maxHeight, screenHeight) >= 400.dp && layout.always.size > 4 &&
-                    layout.always.keyWidth(widths) > width && suffix.toSet() == arrows.keys
-                val compact = !split && layout.always == defaultRow && layout.always.keyWidth(widths) > width
-                val first = when {
-                    split -> layout.always.dropLast(4)
-                    compact -> historyStrip(width, widths)
-                    else -> layout.always
-                }
-                // Preserve user-customized layouts verbatim. Only the stock row folds side arrows.
-                val extras = if (compact) layout.always.filterNot(first::contains) + layout.expanded else layout.expanded
-                var spare = width - first.keyWidth(widths)
-                val additional = if (!expanded && !split && !compact && maxWidth >= 570.dp) layout.expanded.takeWhile {
-                    spare -= widths.getValue(it)
-                    spare >= 0.dp
+                val rows = planDockRows(layout, maxWidth, minOf(maxHeight, screenHeight), widths,
+                    hasKeyboard = actions?.toggleKeyboard != null)
+                val primaryWidths = rows.primaryWidths(widths)
+                var spare = rows.primaryWidth - rows.primary.keyWidth(primaryWidths)
+                val additional = if (!expanded && rows.arrows.isEmpty() && !rows.compactStockKeys && maxWidth >= 570.dp) {
+                    layout.expanded.takeWhile {
+                        spare -= widths.getValue(it)
+                        spare >= 0.dp
+                    }
                 } else emptyList()
+                val extraControls = if (rows.keyboardInExpanded) 4 else 3
                 val compactActions = actions != null &&
-                    extras.keyWidth(widths) > maxWidth - (control * 3 + divider * 2)
+                    rows.expanded.keyWidth(widths) > maxWidth - (control * extraControls + divider * 2)
+                val keyboardLabel = stringResource(if (actions?.imeVisible == true) R.string.hide_keyboard else R.string.show_keyboard)
                 Column(Modifier.fillMaxWidth()) {
                     Row(Modifier.fillMaxWidth().height(line), verticalAlignment = Alignment.CenterVertically) {
                         AnimatedContent(selecting, Modifier.weight(1f), label = "dock row",
                             transitionSpec = { fadeIn() togetherWith fadeOut() }) { selectionBar ->
                             if (selectionBar && selection != null) SelectionBar(selection, actions, enabled)
-                            else KeyRow(first + additional, widths, primaryTitle, enabled, modifiers, press)
+                            else KeyRow(rows.primary + additional, primaryWidths, primaryTitle, enabled, modifiers, press,
+                                denseStockKeys = rows.compactStockKeys)
                         }
                         DockDivider()
-                        actions?.toggleKeyboard?.let { toggle ->
-                            IconButton(toggle, Modifier.size(control), enabled = enabled) {
-                                Icon(painterResource(if (actions.imeVisible) R.drawable.ic_keyboard_hide else R.drawable.ic_keyboard),
-                                    stringResource(if (actions.imeVisible) R.string.hide_keyboard else R.string.show_keyboard),
-                                    Modifier.size(20.dp),
-                                    tint = if (actions.imeVisible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
+                        if (actions != null && !rows.keyboardInExpanded) DockKeyboard(actions, enabled)
                         val state = stringResource(if (expanded) R.string.keys_row_expanded_state else R.string.keys_row_collapsed_state)
-                        IconButton({ expanded = !expanded }, Modifier.size(control).semantics { stateDescription = state }) {
+                        IconButton({ expanded = !expanded }, Modifier.size(control).semantics {
+                            stateDescription = state
+                            val toggle = actions?.toggleKeyboard
+                            if (rows.keyboardInExpanded && toggle != null && enabled && !expanded) {
+                                customActions = listOf(CustomAccessibilityAction(keyboardLabel) { toggle(); true })
+                            }
+                        }) {
                             Icon(painterResource(if (expanded) R.drawable.ic_chevron_down else R.drawable.ic_chevron_up),
                                 stringResource(if (expanded) R.string.hide_extra_keys else R.string.show_extra_keys))
                         }
                     }
-                    if (split && !selecting) Box(Modifier.fillMaxWidth().height(line)) {
-                        KeyRow(suffix, widths, stringResource(R.string.boundary_dock_arrows), enabled, modifiers, press)
+                    if (rows.arrows.isNotEmpty() && !selecting) Box(Modifier.fillMaxWidth().height(line)) {
+                        KeyRow(rows.arrows, widths, stringResource(R.string.boundary_dock_arrows), enabled, modifiers, press)
                     }
                     AnimatedVisibility(expanded, enter = expandVertically(), exit = shrinkVertically()) {
                         Row(Modifier.fillMaxWidth().height(line).semantics {
@@ -232,9 +250,10 @@ internal fun TerminalKeyControls(
                                 DockIcon(R.drawable.ic_commands, stringResource(R.string.commands_title), true, actions.commands)
                                 DockDivider()
                             }
-                            KeyRow(extras, widths, expandedTitle, enabled, modifiers, press, Modifier.weight(1f))
+                            KeyRow(rows.expanded, widths, expandedTitle, enabled, modifiers, press, Modifier.weight(1f))
                             if (actions != null) {
                                 DockDivider()
+                                if (rows.keyboardInExpanded) DockKeyboard(actions, enabled)
                                 DockMenu(enabled, selection, actions, compactActions)
                             }
                         }
@@ -246,16 +265,28 @@ internal fun TerminalKeyControls(
 }
 
 @Composable
+private fun DockKeyboard(actions: DockActions, enabled: Boolean) {
+    val toggle = actions.toggleKeyboard ?: return
+    IconButton(toggle, Modifier.size(control), enabled = enabled) {
+        Icon(painterResource(if (actions.imeVisible) R.drawable.ic_keyboard_hide else R.drawable.ic_keyboard),
+            stringResource(if (actions.imeVisible) R.string.hide_keyboard else R.string.show_keyboard),
+            Modifier.size(20.dp),
+            tint = if (actions.imeVisible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
 private fun KeyRow(
     row: List<String>, widths: Map<String, Dp>, title: String, enabled: Boolean,
     modifiers: TerminalModifiers, press: (String) -> Unit, modifier: Modifier = Modifier,
+    denseStockKeys: Boolean = false,
 ) {
     BoxWithConstraints(modifier.fillMaxHeight().fillMaxWidth().semantics { contentDescription = title },
         contentAlignment = Alignment.CenterStart) {
         val width = maxWidth
         val pages = remember(row, width, widths) { dockKeyPages(row, width, widths) }
         if (pages.size == 1) {
-            KeyPage(row, widths, width, enabled, modifiers, press)
+            KeyPage(row, widths, width, enabled, modifiers, press, denseStockKeys)
         } else {
             val pager = rememberPagerState { pages.size }
             val scope = rememberCoroutineScope()
@@ -270,7 +301,7 @@ private fun KeyRow(
             }
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 HorizontalPager(pager, Modifier.weight(1f).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) { page ->
-                    KeyPage(pages[page], widths, pageWidth, enabled, modifiers, press)
+                    KeyPage(pages[page], widths, pageWidth, enabled, modifiers, press, denseStockKeys)
                 }
                 Box(Modifier.size(control).clip(MaterialTheme.shapes.small)
                     .combinedClickable(role = Role.Button, onClickLabel = more, onLongClickLabel = previous,
@@ -295,7 +326,7 @@ private fun KeyRow(
 @Composable
 private fun KeyPage(
     keys: List<String>, widths: Map<String, Dp>, width: Dp, enabled: Boolean,
-    modifiers: TerminalModifiers, press: (String) -> Unit,
+    modifiers: TerminalModifiers, press: (String) -> Unit, denseStockKeys: Boolean,
 ) {
     if (keys.isEmpty()) return
     val spare = (width - keys.keyWidth(widths)).coerceAtLeast(0.dp) / keys.size
@@ -303,14 +334,15 @@ private fun KeyPage(
         for (label in keys) {
             key(label) {
                 QuickKey(label, enabled, modifiers, press,
-                    Modifier.width((widths.getValue(label) + spare).coerceAtMost(width)))
+                    Modifier.width((widths.getValue(label) + spare).coerceAtMost(width)), denseStockKeys)
             }
         }
     }
 }
 
 @Composable
-private fun QuickKey(label: String, enabled: Boolean, modifiers: TerminalModifiers, press: (String) -> Unit, modifier: Modifier) {
+private fun QuickKey(label: String, enabled: Boolean, modifiers: TerminalModifiers, press: (String) -> Unit,
+    modifier: Modifier, denseStockKeys: Boolean) {
     val state = when (label) { "Ctrl" -> modifiers.ctrl; "Alt" -> modifiers.alt; else -> null }
     val container by animateColorAsState(when (state) {
         TerminalModifiers.KeyState.Armed -> MaterialTheme.colorScheme.secondaryContainer
@@ -324,13 +356,22 @@ private fun QuickKey(label: String, enabled: Boolean, modifiers: TerminalModifie
     Box(modifier.height(control).clip(MaterialTheme.shapes.small)
         .combinedClickable(enabled = enabled, role = Role.Button, onClick = { press(label) })
         .semantics { contentDescription = description; stateText?.let { stateDescription = it } }
-        .padding(horizontal = 2.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.fillMaxSize().background(container, MaterialTheme.shapes.small).padding(horizontal = 3.dp),
+        .padding(horizontal = if (denseStockKeys) 1.dp else 2.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().background(container, MaterialTheme.shapes.small)
+            .padding(horizontal = if (denseStockKeys) 1.dp else 3.dp),
             contentAlignment = Alignment.Center) {
             if (arrow != null) Icon(painterResource(arrow), null, Modifier.size(20.dp), tint = content.copy(alpha = if (enabled) 1f else .38f))
-            else Text(label, color = content.copy(alpha = if (enabled) 1f else .38f), maxLines = 1, softWrap = false,
-                fontFamily = FontFamily.Monospace, fontWeight = if (state != null) FontWeight.SemiBold else FontWeight.Medium,
-                style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Ltr))
+            else {
+                // Fixed physical keys retain readable Esc/Tab/Ctrl labels at large system
+                // font scales; the surrounding shell and accessibility names stay unchanged.
+                val density = LocalDensity.current
+                val labelStyle = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Ltr)
+                val labelSize = if (denseStockKeys && density.fontScale > 1f)
+                    with(density) { labelStyle.fontSize.value.dp.toSp() } else labelStyle.fontSize
+                Text(label, color = content.copy(alpha = if (enabled) 1f else .38f), maxLines = 1, softWrap = false,
+                    fontFamily = FontFamily.Monospace, fontWeight = if (state != null) FontWeight.SemiBold else FontWeight.Medium,
+                    style = labelStyle, fontSize = labelSize)
+            }
         }
     }
 }

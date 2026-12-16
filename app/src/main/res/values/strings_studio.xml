@@ -7,10 +7,8 @@
     <string name="jump_shortcut">Quick switcher</string>
     <string name="studio_terminal">Terminal</string>
     <string name="studio_system">Linux &amp; device</string>
-    <string name="studio_host">On this device</string>
-    <string name="studio_new_linux">Linux workspaces</string>
     <string name="studio_other_modes">Other execution modes</string>
-    <string name="studio_session_modes">Choose where to run</string>
+    <string name="studio_session_modes">Start a new session</string>
     <string name="remove_saved_command">Remove saved command?</string>
     <string name="studio_vm_summary">Alpine · unkernel · private disk</string>
     <string name="studio_backup_failed">Backup operation failed. Check available storage and try again.</string>
@@ -38,11 +36,10 @@
     <string name="studio_run_tool">Run %1$s</string>
     <string name="studio_close_selected">Stop sessions in %1$s?</string>
     <string name="studio_close_consequence">Stop these sessions and their running jobs? Terminal history will be lost. Environment files stay on disk.\n\n%1$s</string>
-    <string name="studio_keep_help">Keep a shortcut to %1$s in your terminal. You decide when to return. No changes run automatically.</string>
     <string name="studio_keep_running">Keep working and return later</string>
-    <string name="studio_blocking_count">%1$s · Sessions to close: %2$d</string>
     <string name="studio_pending_work">%1$s · Operation in progress</string>
-    <string name="studio_ready">%1$s · Ready to continue</string>
+    <string name="studio_ready">Ready to continue</string>
+    <string name="studio_open_destination">Open %1$s · %2$s</string>
     <string name="studio_return">Return to %1$s</string>
     <string name="studio_clear_return">Dismiss return shortcut</string>
 </resources>

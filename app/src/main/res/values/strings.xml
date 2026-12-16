@@ -31,7 +31,6 @@
     <string name="status_exited">Exited · %1$d</string>
     <string name="status_failed">Failed · %1$s</string>
     <string name="owned_sessions_title">Sessions in %1$s</string>
-    <string name="owned_sessions_help">Tap a session to resume it. Stopping ends its jobs and clears its history. Archived sessions can still run.</string>
     <string name="no_owned_sessions">No sessions for this environment</string>
     <string name="follow_link">Follow link</string>
     <string name="copy_link">Copy link</string>
@@ -181,7 +180,6 @@
     <string name="find_saved_command">Find a saved command</string>
     <string name="manage_saved_commands">Manage</string>
     <string name="saved_commands_empty">Save commands you use often in Settings, or write a command now. Nothing runs without your confirmation.</string>
-    <string name="linux_first_use_compact">Linux packages on this device</string>
     <string name="view_operation">View operation</string>
     <string name="find_sessions_short">Find sessions</string>
     <string name="open_terminal">Open terminal</string>
@@ -220,8 +218,6 @@
     <string name="all_environments">All environments</string>
     <string name="search_packages">Search packages</string>
     <string name="import_package_names">Import package names</string>
-    <string name="package_freshness">Read: %1$s
-Repositories refreshed: %2$s. Cached metadata can be stale or offline.</string>
     <string name="package_read">Read cache</string>
     <string name="package_refresh">Refresh repositories</string>
     <string name="package_repair">Repair interrupted operation</string>

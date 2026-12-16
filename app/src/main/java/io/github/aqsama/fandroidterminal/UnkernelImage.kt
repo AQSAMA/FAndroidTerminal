@@ -28,6 +28,18 @@ internal object UnkernelImage {
     )
 
     enum class State { Missing, Update, Repair, Ready }
+
+    /** UI recovery is based on the failed operation, never on an exception string or signed URL. */
+    internal class TransferFailure(cause: IOException) : IOException("Runtime download failed", cause)
+    internal class IntegrityFailure : IOException("Runtime verification failed")
+
+    private inline fun <T> transfer(block: () -> T): T = try {
+        block()
+    } catch (e: IntegrityFailure) {
+        throw e
+    } catch (e: IOException) {
+        throw TransferFailure(e)
+    }
     fun directory(root: File) = File(root, "unkernel/$version")
 
     suspend fun state(root: File) = withContext(Dispatchers.IO) {
@@ -48,9 +60,9 @@ internal object UnkernelImage {
             var done = 0
             for (image in images) {
                 if (!image.valid(dir)) {
-                    val conn = download(URL(release + image.name))
+                    val conn = transfer { download(URL(release + image.name)) }
                     try {
-                        conn.inputStream.use { input ->
+                        transfer { conn.inputStream }.use { input ->
                             image.stage(dir, input) { bytes -> progress((done + bytes) / total) }
                         }
                     } finally {
@@ -70,7 +82,7 @@ internal object UnkernelImage {
             currentCoroutineContext().ensureActive()
             if (url.protocol != "https" || url.host !in hosts || url.userInfo != null ||
                 (url.port != -1 && url.port != 443)
-            ) throw IOException("Untrusted image host")
+            ) throw IntegrityFailure()
             val conn = connect(url)
             var stream = false
             try {
@@ -108,11 +120,11 @@ internal object UnkernelImage {
             val tmp = File(dir, "$name.part")
             try {
                 tmp.outputStream().use { out ->
-                    val valid = read(input) { bytes, count, done ->
+                    val valid = read(input, remote = true) { bytes, count, done ->
                         out.write(bytes, 0, count)
                         progress(done)
                     }
-                    if (!valid) throw IOException("Image verification failed")
+                    if (!valid) throw IntegrityFailure()
                     out.fd.sync()
                 }
                 currentCoroutineContext().ensureActive()
@@ -122,13 +134,13 @@ internal object UnkernelImage {
             }
         }
 
-        private suspend fun read(input: InputStream, accept: (ByteArray, Int, Int) -> Unit): Boolean {
+        private suspend fun read(input: InputStream, remote: Boolean = false, accept: (ByteArray, Int, Int) -> Unit): Boolean {
             val hash = MessageDigest.getInstance("SHA-256")
             val bytes = ByteArray(64 * 1024)
             var done = 0
             while (true) {
                 currentCoroutineContext().ensureActive()
-                val count = input.read(bytes)
+                val count = if (remote) transfer { input.read(bytes) } else input.read(bytes)
                 if (count == -1) break
                 done += count
                 if (done > size) return false

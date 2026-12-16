@@ -72,12 +72,12 @@ class Screenshots {
     private val noActions = WorkspaceActions({}, { _, _ -> }, {}, { _, _ -> }, {}, {})
 
     @Composable
-    private fun Workspace(prefs: Preferences, expanded: Boolean = false, selected: String = "s2", typing: Boolean = false) {
+    private fun Workspace(prefs: Preferences, expanded: Boolean = false, selected: String = "s2", typing: Boolean = false, firstRun: Boolean = false) {
         val names = mapOf(null to "Android", "d1" to "Debian Work", "u1" to "Ubuntu Lab")
         val dist = mapOf(null to null, "d1" to "debian", "u1" to "ubuntu")
-        val tabs = sessions.filterNot { it.archived }.map { WorkspaceTab(it, names[it.environmentId]!!, dist[it.environmentId], if (it.environmentId == null) "Android · App UID" else "${names[it.environmentId]} · PRoot") }
-        WorkspaceChrome(tabs.first { it.entry.id == selected }, tabs, wide = false, canOpen = true, readyEnvironments = listOf(debian, ubuntu),
-            showLinuxHint = false, progress = null, actions = noActions, typing = typing) {
+        val tabs = sessions.filterNot { it.archived || (firstRun && it.id != selected) }.map { WorkspaceTab(it, names[it.environmentId]!!, dist[it.environmentId], if (it.environmentId == null) "Android · App UID" else "${names[it.environmentId]} · PRoot") }
+        WorkspaceChrome(tabs.first { it.entry.id == selected }, tabs, wide = false, canOpen = true, readyEnvironments = if (firstRun) emptyList() else listOf(debian, ubuntu),
+            showLinuxHint = firstRun, progress = null, actions = noActions, typing = typing) {
             Column(Modifier.fillMaxSize()) {
                 val scheme = TerminalSchemes.get(prefs.palette)
                 val entry = tabs.first { it.entry.id == selected }.entry
@@ -258,7 +258,7 @@ class Screenshots {
     @Test fun repairVm() = destination("30-vm-recovery", Screen.Unkernel) {
         UnkernelLaunch(remember { UnkernelOwner().apply {
             state = UnkernelImage.State.Repair
-            error = R.string.unkernel_install_failed
+            error = R.string.unkernel_integrity_failed
         } }, {})
     }
 
@@ -309,5 +309,28 @@ class Screenshots {
 
     @Test fun chooseSession() = shot("37-new-session") {
         SessionChooserContent(listOf(debian, ubuntu, alpine), noActions) {}
+    }
+
+    @Test fun freshInstall() = shot("38-first-shell") {
+        Workspace(it, selected = "s1", firstRun = true)
+    }
+
+    @Config(sdk = [35], qualifiers = "ar-ldrtl-w360dp-h432dp-xhdpi")
+    @Test fun rtlTyping() = shot("39-arabic-typing", rtl = true) { Workspace(it, typing = true) }
+
+    @Test fun scopedTools() = shot("40-drawer-tools") {
+        WorkspaceSidebarContent(Screen.Terminal, emptySet(), sessions, listOf(debian, ubuntu),
+            "s2", {}, {}, { _, _ -> }, {}, toolsInitiallyOpen = true)
+    }
+
+    @Config(sdk = [35], qualifiers = "w320dp-h684dp-xxhdpi")
+    @Test fun chooseAtNarrowWidth() = shot("41-narrow-linux-choice") {
+        Column {
+            ScreenBar(stringResource(R.string.environments_label), R.drawable.ic_environments, {})
+            EnvironmentList(emptyList(), emptyMap(), 0, emptyMap(),
+                supported = false, list = androidx.compose.foundation.lazy.rememberLazyListState(),
+                dismissError = {}, install = {}, restore = {}, restoreDetails = {}, open = {}, files = {},
+                settings = {}, manageSessions = {}, action = { _, _ -> }, cancel = {})
+        }
     }
 }

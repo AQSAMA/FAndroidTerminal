@@ -82,6 +82,8 @@ internal fun SessionRow(
     val renameActionLabel = stringResource(R.string.rename_label)
     val archiveActionLabel = stringResource(if (session.archived) R.string.restore_session else R.string.archive_session)
     val closeActionLabel = stringResource(R.string.close_session)
+    val recovery = directClose != null
+    val visibleState = if (recovery) recoveryStatus(session) else null
     var menu by remember(session.id) { mutableStateOf(false) }
     val shape = RoundedCornerShape(8.dp)
 
@@ -92,7 +94,7 @@ internal fun SessionRow(
                 .heightIn(min = 48.dp)
                 .clip(shape)
                 .combinedClickable(
-                    role = Role.Tab,
+                    role = if (recovery) Role.Button else Role.Tab,
                     onClickLabel = openLabel,
                     onLongClickLabel = menuLabel,
                     onClick = select,
@@ -136,9 +138,9 @@ internal fun SessionRow(
                         )
                         Spacer(Modifier.width(7.dp))
                     }
-                    SessionStatusMark(session.status, archived = session.archived)
+                    SessionStatusMark(session.status, archived = session.archived, announce = visibleState == null)
                     Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
+                    Column(Modifier.weight(1f).padding(vertical = if (recovery) 4.dp else 0.dp)) {
                         Text(
                             text = session.title,
                             style = MaterialTheme.typography.bodyMedium,
@@ -152,9 +154,13 @@ internal fun SessionRow(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (directClose != null && session.archived) {
-                            Text(stringResource(R.string.studio_is_archived), style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (visibleState != null) {
+                            Text(visibleState, style = MaterialTheme.typography.labelSmall, maxLines = 2,
+                                overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (recovery && session.mode.isNonDefault) {
+                            Spacer(Modifier.height(2.dp))
+                            ExecutionModePill(session.mode)
                         }
                     }
                     if (showEnvironmentTag) {
@@ -168,14 +174,20 @@ internal fun SessionRow(
                             modifier = Modifier.widthIn(max = 88.dp),
                         )
                     }
-                    if (session.mode.isNonDefault) {
-                        Spacer(Modifier.width(6.dp))
-                        ExecutionModePill(session.mode)
+                    if (!recovery) {
+                        if (session.mode.isNonDefault) {
+                            Spacer(Modifier.width(6.dp))
+                            ExecutionModePill(session.mode)
+                        }
+                        SessionStatusChip(session.status)
                     }
-                    SessionStatusChip(session.status)
                     if (directClose != null) {
                         val stop = stringResource(R.string.close_named_session, session.title, environmentName)
-                        TextButton(onClick = directClose, modifier = Modifier.semantics { contentDescription = stop },
+                        // Separate the destructive control from the resume target; both it
+                        // and the menu still route through the same confirmation snapshot.
+                        VerticalDivider(Modifier.height(24.dp).padding(start = 4.dp))
+                        TextButton(onClick = directClose,
+                            modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = stop },
                             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                             Text(stringResource(if (session.status is SessionStatus.Exited) R.string.close_label else R.string.tabs_end_session))
                         }
@@ -283,7 +295,9 @@ internal fun SessionRow(
 private val ExecutionMode.isNonDefault: Boolean get() = needsProvider
 
 @Composable
-internal fun SessionStatusMark(status: SessionStatus, modifier: Modifier = Modifier, archived: Boolean = false) {
+internal fun SessionStatusMark(
+    status: SessionStatus, modifier: Modifier = Modifier, archived: Boolean = false, announce: Boolean = true,
+) {
     val scheme = MaterialTheme.colorScheme
     val alpha = if (archived) .7f else 1f
     val tone = when (status) {
@@ -292,8 +306,10 @@ internal fun SessionStatusMark(status: SessionStatus, modifier: Modifier = Modif
         is SessionStatus.Exited -> scheme.outline
         is SessionStatus.Failed -> scheme.error
     }.copy(alpha = alpha)
-    val label = statusLabel(status)
-    val base = modifier.size(8.dp).semantics { contentDescription = label }
+    val label = if (announce) statusLabel(status) else null
+    val base = modifier.size(8.dp).then(
+        if (label == null) Modifier else Modifier.semantics { contentDescription = label },
+    )
     Box(if (status is SessionStatus.Exited) base.border(1.5.dp, tone, CircleShape)
         else base.background(tone, CircleShape))
 }
@@ -431,15 +447,29 @@ internal fun ColumnScope.SessionMenuItems(archived: Boolean, files: (() -> Unit)
 /** Scoped recovery includes archived sessions because they can still own live processes. */
 @Composable
 internal fun SessionRecoveryList(environmentName: String, sessions: List<SessionListEntry>, selectedId: String?,
-    dismiss: () -> Unit, select: (String) -> Unit, action: (String, String) -> Unit, modifier: Modifier = Modifier) {
-    LazyColumn(modifier.padding(horizontal = 16.dp), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SheetHeader(stringResource(R.string.owned_sessions_title, environmentName), dismiss)
-            Text(stringResource(R.string.owned_sessions_help), style = MaterialTheme.typography.bodyMedium)
+    dismiss: () -> Unit, select: (String) -> Unit, action: (String, String) -> Unit, modifier: Modifier = Modifier,
+    title: String? = null, blocker: String? = null,
+) {
+    LazyColumn(modifier.padding(horizontal = 16.dp), contentPadding = PaddingValues(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            SheetHeader(title ?: stringResource(R.string.owned_sessions_title, environmentName), dismiss)
+            if (blocker != null) Text(blocker, style = MaterialTheme.typography.titleSmall)
+            if (sessions.isNotEmpty()) Text(stringResource(R.string.live_context_stop_warning),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } }
         if (sessions.isEmpty()) item { Text(stringResource(R.string.no_owned_sessions)); TextButton(onClick = dismiss) { Text(stringResource(R.string.continue_label)) } }
         items(sessions, key = { it.id }) { session ->
             SessionRow(session, environmentName, session.id == selectedId, { select(session.id) }, directClose = { action(session.id, "Close") }) { action(session.id, it) }
         }
     }
+}
+
+@Composable
+private fun recoveryStatus(session: SessionListEntry): String? {
+    val status = when (session.status) {
+        is SessionStatus.Failed -> stringResource(R.string.sidebar_failed_short)
+        SessionStatus.Running -> if (session.archived) stringResource(R.string.status_running) else return null
+        else -> statusLabel(session.status)
+    }
+    return if (session.archived) stringResource(R.string.live_context_archive_status, status) else status
 }

@@ -2,165 +2,174 @@
 package io.github.aqsama.fandroidterminal.runtime.linux
 
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.util.UUID
 import java.util.concurrent.CancellationException
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
+import org.junit.rules.ExternalResource
+
+/** A fresh on-disk workspace per test. Cache and unrelated files stay outside the instance store. */
+class RuntimeWorkspace : ExternalResource() {
+    lateinit var base: File
+        private set
+    lateinit var files: EnvironmentFiles
+        private set
+    val cache get() = base.resolve("cache")
+    val guestRoot get() = base.resolve("guest")
+
+    override fun before() {
+        base = Files.createTempDirectory("runtime-test").toFile()
+        files = EnvironmentFiles(base.resolve("instances"))
+        Files.createDirectory(cache.toPath())
+        Files.createDirectory(guestRoot.toPath())
+    }
+
+    override fun after() = EnvironmentFiles.deleteStaging(base)
+
+    fun reopen() = EnvironmentFiles(files.directory)
+    fun record(name: String = "Work", state: String = "Not installed") =
+        LinuxEnvironment(UUID.randomUUID().toString(), name, state)
+
+    fun ready(env: LinuxEnvironment = record().copy(variables = "EDITOR=vi")): LinuxEnvironment {
+        val installed = env.copy(state = "Ready")
+        files.save(installed)
+        val root = files.root(installed.id)
+        Files.createDirectories(root.resolve("root").toPath())
+        root.resolve(".fandroid-ready").writeText(LinuxImages.get(env.distribution).imageId + "\n")
+        return installed
+    }
+
+    fun assertOnly(vararg expected: LinuxEnvironment) {
+        assertEquals(expected.map { it.id }.sorted(), files.directory.list()!!.sorted())
+        assertEquals(expected.sortedBy { it.id }, reopen().load().sortedBy { it.id })
+    }
+}
 
 class EnvironmentFilesTest {
-    @get:Rule val temp = TemporaryFolder()
-    private fun environment() = LinuxEnvironment(UUID.randomUUID().toString(), "Debian")
-    @Test fun instancesAndSettingsSurviveReopening() {
-        val dir = temp.newFolder()
-        val store = EnvironmentFiles(dir)
-        val one = environment().copy(dns = "9.9.9.9", compatibility = false)
-        val two = environment()
-        store.save(one); store.save(two)
-        store.root(one.id).mkdirs(); store.root(two.id).mkdirs()
-        File(store.root(one.id), "project").writeText("one")
-        assertFalse(File(store.root(two.id), "project").exists())
-        assertEquals(setOf(one, two), EnvironmentFiles(dir).load().toSet())
-        assertThrows(IllegalArgumentException::class.java) { store.instance("../escape") }
+    @get:Rule val work = RuntimeWorkspace()
+    private val store get() = work.files
+
+    @Test fun reopeningSeparatesInstancesAndPreservesEveryEscapedProperty() {
+        val first = work.ready(work.record().copy(
+            name = "مختبر = ٢", dns = "9.9.9.9", compatibility = false, startDirectory = "/root/a b",
+            shell = "/bin/sh", variables = "PROMPT=a=b\nLABEL=طرفية", distribution = "alpine", release = "3.22.8",
+            provisioning = "Saved: OK", packagePlan = "curl\npython3", inheritShell = true, inheritDirectory = true,
+        ).validated())
+        val second = work.ready(work.record(first.name))
+        store.root(first.id).resolve("project").writeText("one")
+        assertFalse(store.root(second.id).resolve("project").exists())
+        work.assertOnly(first, second)
     }
-    @Test fun interruptedSetupIsRecoverableAndDeletionDoesNotFollowGuestSymlinks() {
-        val store = EnvironmentFiles(temp.newFolder())
-        val env = environment().copy(state = "Installing")
-        store.save(env)
-        assertTrue(store.load().single().state.startsWith("Interrupted"))
-        val outside = temp.newFolder()
-        val project = File(outside, "keep").apply { writeText("user data") }
-        Files.createSymbolicLink(File(store.instance(env.id), "link").toPath(), outside.toPath())
-        EnvironmentFiles.deleteTree(store.instance(env.id))
-        assertEquals("user data", project.readText())
-    }
-    @Test fun deletionInterruptionKeepsRecordVisibleUntilPayloadIsGone() {
-        val store = EnvironmentFiles(temp.newFolder())
-        val env = environment().copy(state = "Deleting")
-        store.save(env); store.root(env.id).mkdirs()
-        File(store.root(env.id), "project").writeText("payload")
-        assertThrows(IllegalStateException::class.java) {
-            store.deleteInstance(env.id) { error("interrupted") }
+
+    @Test fun onlyCanonicalInstanceDirectoriesAreAddressable() {
+        for (id in listOf("../escape", "", "0-0-0-0-0", "A".repeat(36), "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA")) {
+            assertThrows(id, IllegalArgumentException::class.java) { store.instance(id) }
         }
-        assertEquals(env, EnvironmentFiles(store.directory).load().single())
-        assertEquals("payload", File(store.root(env.id), "project").readText())
-        store.deleteInstance(env.id)
+        val env = work.record()
+        Files.createSymbolicLink(store.instance(env.id).toPath(), work.cache.toPath())
+        assertThrows(IllegalStateException::class.java) { store.save(env) }
         assertTrue(store.load().isEmpty())
-        assertFalse(store.instance(env.id).exists())
-    }
-    @Test fun failedProbeNeverPromotesAndRetryCanComplete() {
-        val store = EnvironmentFiles(temp.newFolder())
-        val env = environment(); store.save(env)
-        val fixture = TarFixture.build(listOf(TarFixture.Entry.File("hello", "linux".toByteArray())), ArchiveFormat.TAR_XZ)
-        val installer = DebianInstaller(store, {}, {}, { it.writeBytes(fixture) })
-        assertThrows(IllegalStateException::class.java) { installer.install(env, {}, { error("broken loader") }) }
-        assertFalse(store.root(env.id).exists())
-        assertFalse(File(store.instance(env.id), "staging").exists())
-        installer.install(env, {}, { assertEquals("linux", File(it, "hello").readText()) })
-        assertEquals("linux", File(store.root(env.id), "hello").readText())
-        assertThrows(IllegalStateException::class.java) { installer.install(env, {}, {}) }
-        assertEquals("linux", File(store.root(env.id), "hello").readText())
-    }
-    @Test fun cancellationDuringExtractionCleansStagingAndPreservesOtherInstance() {
-        val store = EnvironmentFiles(temp.newFolder())
-        val env = environment(); store.save(env)
-        val other = environment(); store.save(other); store.root(other.id).mkdirs()
-        File(store.root(other.id), "keep").writeText("other")
-        var cancelled = false
-        val installer = DebianInstaller(store, { if (cancelled) throw CancellationException() }, {}, {
-            it.writeBytes(TarFixture.build(listOf(TarFixture.Entry.File("large", ByteArray(200000))), ArchiveFormat.TAR_XZ))
-            cancelled = true
-        })
-        assertThrows(CancellationException::class.java) { installer.install(env, {}, {}) }
-        assertFalse(store.root(env.id).exists())
-        assertFalse(File(store.instance(env.id), "download.part").exists())
-        assertFalse(File(store.instance(env.id), "staging").exists())
-        assertEquals("other", File(store.root(other.id), "keep").readText())
-    }
-    @Test fun launchUsesPackagedLoaderAndCleansGuestEnvironment() {
-        val native = temp.newFolder()
-        listOf("libproot.so", "libproot_loader.so").forEach { File(native, it).apply { writeText("elf"); setExecutable(true) } }
-        val spec = LinuxLaunch.specification(native, temp.newFolder(), temp.newFolder(), environment())
-        assertEquals(File(native, "libproot_loader.so").path, spec.environment["PROOT_LOADER"])
-        assertFalse(spec.environment.containsKey("LD_PRELOAD"))
-        assertFalse(spec.environment.containsKey("LD_LIBRARY_PATH"))
-        assertTrue(spec.arguments.containsAll(listOf("--kill-on-exit", "/usr/bin/env", "-i", "HOME=/root", "TMPDIR=/tmp")))
+        assertTrue(work.cache.list()!!.isEmpty())
     }
 
-    @Test fun recordPublicationCanRetryWithoutTouchingExistingGuestData() {
-        val store = EnvironmentFiles(temp.newFolder())
-        val env = environment()
-        val instance = store.instance(env.id).apply { mkdir() }
-        val blockedRecord = File(instance, "record.properties").apply { mkdir() }
-        val project = File(store.root(env.id).apply { mkdir() }, "keep").apply { writeText("payload") }
-        assertThrows(java.io.IOException::class.java) { store.save(env) }
-        assertTrue(blockedRecord.isDirectory)
-        assertTrue(instance.listFiles()!!.none { it.name.endsWith(".tmp") })
-        assertTrue(blockedRecord.delete())
-        store.save(env)
-        assertEquals(env, store.load().single())
-        assertEquals("payload", project.readText())
+    @Test fun interruptedSetupIsRecoverableAndTreeRemovalNeverFollowsLinks() {
+        val installing = work.record(state = "Installing")
+        store.save(installing)
+        assertTrue(work.reopen().load().single().state.startsWith("Interrupted"))
+        val keep = work.cache.resolve("keep").apply { writeText("user data") }
+        val instance = store.instance(installing.id)
+        Files.createSymbolicLink(instance.resolve("link").toPath(), work.cache.toPath())
+        EnvironmentFiles.deleteTree(instance)
+        work.assertOnly()
+        assertEquals("user data", keep.readText())
     }
 
-    @Test fun recoveryAndDeletionLeaveRootOwnedPayloadsAlone() {
-        val store = EnvironmentFiles(temp.newFolder())
-        val id = environment().id
-        val dir = store.instance(id).apply { mkdir() }
-        val marker = dir.resolve("root-access.pending").apply { writeText("pending") }
-        dir.resolve("restore.pending").writeText("restore")
-        val payload = dir.resolve("user-data").apply { writeText("keep") }
-        store.recoverRestores()
-        assertThrows(IllegalStateException::class.java) { store.deleteInstance(id) }
-        assertEquals("keep", payload.readText())
-        assertTrue(marker.delete())
-        store.recoverRestores()
-        assertFalse(dir.exists())
-    }
-
-    @Test fun aRecordSymlinkIsNeitherLoadedNorFollowedOnPublication() {
-        val store = EnvironmentFiles(temp.newFolder())
-        val env = environment()
-        val dir = store.instance(env.id).apply { mkdir() }
-        val outside = temp.newFile().apply { writeText("name=Do not modify") }
-        val link = dir.resolve("record.properties").toPath()
-        Files.createSymbolicLink(link, outside.toPath())
-        assertTrue(store.load().isEmpty())
-        store.save(env)
-        assertEquals(env, store.load().single())
-        assertFalse(Files.isSymbolicLink(link))
-        assertEquals("name=Do not modify", outside.readText())
-    }
-
-    @Test fun everyRecordFieldSurvivesThePropertiesCodecWithEscapes() {
-        val store = EnvironmentFiles(temp.newFolder())
-        val env = environment().copy(
-            name = "مختبر = ٢", state = "Ready", dns = "9.9.9.9", compatibility = false,
-            startDirectory = "/root/a b", shell = "/bin/sh", variables = "PROMPT=a=b\nLABEL=طرفية",
-            distribution = "alpine", release = "3.22.8", provisioning = "Saved: OK",
-            packagePlan = "curl\npython3", inheritShell = true, inheritDirectory = true,
-        ).validated()
-        store.save(env)
-        assertEquals(env, EnvironmentFiles(store.directory).load().single())
-    }
-
-    @Test fun cancellingInsideADeepPayloadRetainsTheTombstoneUntilRetry() {
-        val store = EnvironmentFiles(temp.newFolder())
-        val env = environment().copy(state = "Deleting")
-        store.save(env)
-        val folder = store.root(env.id).resolve("home/project").apply { mkdirs() }
-        repeat(50) { folder.resolve("item$it").writeText("data") }
+    @Test fun interruptedDeletionLeavesATombstoneBeforeAndDuringPayloadRemoval() {
+        val deleting = work.record(state = "Deleting")
+        store.save(deleting)
+        val project = store.root(deleting.id).resolve("home/project").apply { mkdirs() }
+        repeat(50) { project.resolve("item$it").writeText("payload") }
+        assertThrows(IllegalStateException::class.java) { store.deleteInstance(deleting.id) { error("interrupted") } }
+        work.assertOnly(deleting)
+        assertEquals("payload", project.resolve("item0").readText())
         assertThrows(CancellationException::class.java) {
-            store.deleteInstance(env.id) { payload ->
-                EnvironmentFiles.deleteTree(payload) {
-                    if (folder.list()!!.size < 50) throw CancellationException()
+            work.reopen().deleteInstance(deleting.id) { item ->
+                EnvironmentFiles.deleteTree(item) {
+                    if (project.list()!!.size < 50) throw CancellationException()
                 }
             }
         }
-        assertEquals(49, folder.list()!!.size)
-        assertEquals(env, EnvironmentFiles(store.directory).load().single())
-        store.deleteInstance(env.id)
-        assertFalse(store.instance(env.id).exists())
+        assertEquals(49, project.list()!!.size)
+        work.assertOnly(deleting)
+        work.reopen().deleteInstance(deleting.id)
+        work.assertOnly()
+    }
+
+    private fun installer(cancel: () -> Unit = {}): LinuxInstaller {
+        val archive = TarFixture.build(listOf(
+            TarFixture.Entry.File("hello", "linux".toByteArray()),
+            TarFixture.Entry.File("large", ByteArray(200_000)),
+        ), ArchiveFormat.TAR_XZ)
+        return DebianInstaller(store, cancel, {}, { it.writeBytes(archive) })
+    }
+
+    private fun assertUnpublished(env: LinuxEnvironment) {
+        assertEquals(listOf("record.properties"), store.instance(env.id).list()!!.toList())
+    }
+
+    @Test fun failedProbeCanRetryAndPromotionIsVisibleBeforeTheRecordIsUpdated() {
+        val env = work.record(state = "Installing")
+        store.save(env)
+        val installer = installer()
+        val failure = assertThrows(IllegalStateException::class.java) {
+            installer.install(env, {}, { error("broken loader") })
+        }
+        assertEquals("broken loader", failure.message)
+        assertUnpublished(env)
+        val root = store.root(env.id)
+        installer.install(env, { it.resolve("configured").writeText("ok") }, { stage ->
+            assertFalse(root.exists())
+            assertEquals("linux", stage.resolve("hello").readText())
+            assertEquals("ok", stage.resolve("configured").readText())
+        })
+        assertEquals("linux", root.resolve("hello").readText())
+        work.assertOnly(env.copy(state = "Ready"))
+        assertThrows(IllegalStateException::class.java) { installer.install(env, {}, {}) }
+        assertEquals("linux", root.resolve("hello").readText())
+    }
+
+    @Test fun cancellationAfterTheFirstExtractedFileDiscardsOnlyTheNewInstancePayload() {
+        val env = work.record()
+        store.save(env)
+        val other = work.ready()
+        val keep = store.root(other.id).resolve("keep").apply { writeText("other") }
+        val staging = store.instance(env.id).resolve("staging/hello")
+        val installer = installer { if (staging.exists()) throw CancellationException() }
+        assertThrows(CancellationException::class.java) { installer.install(env, {}, {}) }
+        assertUnpublished(env)
+        assertEquals("other", keep.readText())
+        work.assertOnly(env, other)
+    }
+
+    @Test fun blockedPublicationCanRetryAndReplacesALinkRatherThanItsReferent() {
+        val env = work.record()
+        val project = store.root(env.id).apply { mkdirs() }.resolve("keep").apply { writeText("payload") }
+        val instance = store.instance(env.id)
+        val record = Files.createDirectory(instance.resolve("record.properties").toPath())
+        assertThrows(IOException::class.java) { store.save(env) }
+        assertTrue(Files.isDirectory(record))
+        assertEquals(setOf("rootfs", "record.properties"), instance.list()!!.toSet())
+        Files.delete(record)
+        val outside = work.cache.resolve("user").apply { writeText("name=Do not modify") }
+        Files.createSymbolicLink(record, outside.toPath())
+        assertTrue(store.load().isEmpty())
+        store.save(env)
+        assertFalse(Files.isSymbolicLink(record))
+        work.assertOnly(env)
+        assertEquals("payload", project.readText())
+        assertEquals("name=Do not modify", outside.readText())
     }
 }

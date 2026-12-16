@@ -55,6 +55,7 @@ internal fun SearchBox(label: String, query: String, update: (String) -> Unit, m
 @Composable
 internal fun Switchboard(sessions: List<SessionListEntry>, selectedId: String?, environmentId: String?,
     select: (String) -> Unit, navigate: (Screen) -> Unit, commands: () -> Unit, environments: List<LinuxEnvironment>,
+    toolsPage: Screen? = null,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val scroll = rememberLazyListState()
@@ -64,34 +65,43 @@ internal fun Switchboard(sessions: List<SessionListEntry>, selectedId: String?, 
     val guests = environments.associateBy { it.id }
     val currentName = guests[environmentId]?.name
     val occupied = environmentId != null && sessions.any { it.environmentId == environmentId }
-    val matches = sessions.filter { !it.archived && matchesTool(query, it.title + " " + it.mode.identity + " " + guests[it.environmentId]?.name.orEmpty()) }
+    val matches = if (toolsPage != null) emptyList() else sessions.filter {
+        !it.archived && matchesTool(query, it.title + " " + it.mode.identity + " " + guests[it.environmentId]?.name.orEmpty())
+    }
     val commandLabel = stringResource(R.string.settings_saved_commands)
     val showCommands = matchesTool(query, commandLabel)
-    SearchBox(stringResource(R.string.jump_hint), query, { query = it })
+    SearchBox(stringResource(if (toolsPage == null) R.string.jump_hint else R.string.find_tools_only), query, { query = it.take(256) })
     // Do not push destinations off-screen by opening a software keyboard on first display.
     LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = 20.dp)) {
         if (matches.isNotEmpty()) {
-            item { StudioHeading(stringResource(R.string.sessions_label)) }
+            item { StudioHeading(stringResource(R.string.pick_switch_session)) }
             items(matches, key = { "session:" + it.id }) { entry ->
                 val guest = guests[entry.environmentId]
                 val mode = entry.mode.identity.substringAfter(" · ")
                 val name = guest?.name ?: stringResource(if (entry.environmentId == null) R.string.android_shell else R.string.linux_environments)
                 val status = if (entry.status == SessionStatus.Running) "" else " · " + statusLabel(entry.status)
-                StudioAction(contextIcon(guest?.distribution), entry.title, entry.id == selectedId, "$name · $mode$status") { select(entry.id) }
+                StudioAction(contextIcon(guest?.distribution), entry.title, entry.id == selectedId, "$name · $mode$status", tint = contextColor(guest?.distribution)) { select(entry.id) }
             }
         }
-        if (tools.isNotEmpty() || showCommands) item { StudioHeading(stringResource(R.string.tools_label)) }
+        val launchers = tools.firstOrNull { it.first == Screen.Launchers }
+        if (showCommands || launchers != null) item { StudioHeading(stringResource(R.string.pick_execute)) }
         if (showCommands) item { StudioAction(R.drawable.ic_commands, commandLabel, detail = stringResource(R.string.studio_open_commands), click = commands) }
-        items(tools.sortedByDescending { it.first == Screen.Launchers }, key = { it.first.encode() }) { (screen, label) ->
+        if (launchers != null) item {
+            StudioAction(Screen.Launchers.iconRes, launchers.second, detail = stringResource(R.string.studio_open_launchers)) {
+                navigate(Screen.Launchers)
+            }
+        }
+        val destinations = tools.filterNot { it.first == Screen.Launchers }
+        if (destinations.isNotEmpty()) item { StudioHeading(stringResource(R.string.tools_label)) }
+        items(destinations, key = { it.first.encode() }) { (screen, label) ->
             val scope = when (screen) {
                 is Screen.Files -> if (occupied) stringResource(R.string.studio_restricted_files, currentName.orEmpty()) else currentName
                 is Screen.Packages -> if (occupied) stringResource(R.string.studio_restricted_packages, currentName.orEmpty()) else currentName
-                Screen.Launchers -> stringResource(R.string.studio_open_launchers)
                 Screen.Unkernel -> stringResource(R.string.studio_vm_summary)
                 Screen.Device -> stringResource(R.string.device_tools_summary)
                 else -> null
             }
-            StudioAction(screen.iconRes, label, detail = scope) { navigate(screen) }
+            StudioAction(screen.iconRes, label, active = screen == toolsPage, detail = scope) { navigate(screen) }
         }
         if (tools.isEmpty() && matches.isEmpty() && !showCommands) item {
             Text(stringResource(R.string.no_matching_actions), Modifier.padding(vertical = 16.dp))
@@ -106,12 +116,13 @@ internal fun StudioHeading(title: String) {
 }
 
 @Composable
-internal fun StudioAction(icon: Int, title: String, active: Boolean = false, detail: String? = null, click: () -> Unit) {
+internal fun StudioAction(icon: Int, title: String, active: Boolean = false, detail: String? = null,
+    tint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.primary, click: () -> Unit) {
     Surface(shape = MaterialTheme.shapes.medium, color = if (active) MaterialTheme.colorScheme.secondaryContainer
         else androidx.compose.ui.graphics.Color.Transparent) {
         Row(Modifier.fillMaxWidth().clickable(onClick = click).heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(icon), null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.primary)
+            Icon(painterResource(icon), null, Modifier.size(21.dp), tint = tint)
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall,

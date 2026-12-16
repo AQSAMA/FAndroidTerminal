@@ -3,7 +3,6 @@
     <string name="live_read_only">PRoot · Read only</string>
     <string name="live_reading">Reading guest files…</string>
     <string name="live_snapshot">Snapshot only. Refresh to see changes from the terminal.</string>
-    <string name="live_limits">Preview UTF-8 text up to 64 KiB. Close this environment’s sessions to edit or export.</string>
     <string name="live_guest_root">Go to guest root /</string>
     <string name="live_unavailable">Preview unavailable</string>
     <string name="live_text_error">Only regular UTF-8 text files up to 64 KiB can be previewed. The file may have changed. Try refreshing or open it in the terminal.</string>

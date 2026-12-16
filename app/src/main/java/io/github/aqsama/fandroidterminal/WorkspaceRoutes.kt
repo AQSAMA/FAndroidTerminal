@@ -54,7 +54,7 @@ internal fun Destination(screen: Screen, controller: WorkspaceController, servic
                     controller.overlay = Overlay.Owners(guest.id)
                 }
                 is Screen.Files -> if (guest != null) FilesPage(service, guest.id, guest.name, preferences, workspace.draft(guest.id),
-                    { controller.overlay = Overlay.Owners(guest.id) }, { navigator.home() }) { id, dir -> controller.open(id, dir) }
+                    { controller.overlay = Overlay.Owners(guest.id) }, { controller.returnFromFiles(guest.id) }) { id, dir -> controller.open(id, dir) }
                 is Screen.Packages -> PackageScreen(service, screen.environmentId, screen.query, environmentsPage = { navigator.push(Screen.Environments) },
                     manageSessions = { controller.overlay = Overlay.Owners(it) }, vm = { navigator.push(Screen.Unkernel) })
                 Screen.Launchers -> LauncherScreen(preferences, environments, controller::launch, { launcher ->

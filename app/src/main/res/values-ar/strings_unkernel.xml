@@ -12,7 +12,10 @@
     <string name="unkernel_update">تحديث بيئة التشغيل وبدء الجلسة</string>
     <string name="unkernel_installing">جارٍ التنزيل والتحقق…</string>
     <string name="unkernel_verifying">جارٍ التحقق من بيئة التشغيل…</string>
-    <string name="unkernel_install_failed">تعذّر تنزيل بيئة التشغيل أو التحقق منها. تحقق من الاتصال والمساحة المتاحة ثم أعد المحاولة.</string>
+    <string name="unkernel_integrity_failed">فشل التحقق من ملفات التشغيل. لن يعمل الملف المرفوض. أعد المحاولة عبر اتصال موثوق. لم يتغيّر قرص الآلة الافتراضية.</string>
+    <string name="unkernel_transfer_failed">توقّف تنزيل ملفات التشغيل. تحقق من اتصالك وحاول مجددًا. سيُعاد استخدام الملفات التي تم التحقق منها.</string>
+    <string name="unkernel_storage_failed">تعذّرت قراءة ملفات التشغيل أو حفظها. وفّر مساحة على الجهاز ثم حاول مجددًا. لم يتغيّر قرص الآلة الافتراضية.</string>
+    <string name="unkernel_install_failed">تعذّر تجهيز بيئة لينكس. حاول مجددًا أو تحقق من وجود تحديث للتطبيق.</string>
     <string name="unkernel_webview">تعذّر تشغيل لينكس. حدّث ‎Android System WebView‎ ثم أعد المحاولة.</string>
     <string name="unkernel_crashed">توقفت شاشة لينكس فجأة. أعد التشغيل لفتح آخر نسخة محفوظة من القرص.</string>
     <string name="unkernel_stop_title">هل تريد إيقاف لينكس؟</string>

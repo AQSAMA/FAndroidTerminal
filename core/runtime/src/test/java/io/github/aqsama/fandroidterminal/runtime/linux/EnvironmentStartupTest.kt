@@ -1,35 +1,50 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.aqsama.fandroidterminal.runtime.linux
 
-import java.io.File
+import java.nio.file.Files
+import java.nio.file.Paths
+import java.util.concurrent.CancellationException
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 
 class EnvironmentStartupTest {
-    @get:Rule val temp = TemporaryFolder()
-    @Test fun displayedAndLaunchedDirectoryUseTheSameValidatedFallback() {
-        val root = temp.newFolder()
-        File(root, "root").mkdir(); File(root, "projects").mkdir()
+    @get:Rule val work = RuntimeWorkspace()
+    private val env = work.record(state = "Ready").copy(shell = "/bin/sh", inheritDirectory = true)
+
+    @Test fun explicitDirectoryWinsOtherwiseOnlyInheritedDirectoriesReplaceTheSavedPath() {
+        val root = work.guestRoot
+        listOf("root", "projects").forEach { root.resolve(it).mkdir() }
+        root.resolve("note").writeText("not a folder")
         val guest = GuestFiles(root)
-        val env = LinuxEnvironment("test", "Test", "Ready", startDirectory = "/root", inheritDirectory = true)
-        assertEquals("/projects", EnvironmentStartup.resolve(env, guest, null, "/projects").startDirectory)
-        assertEquals("/root", EnvironmentStartup.resolve(env, guest, null, "/missing").startDirectory)
-        assertEquals("/root", EnvironmentStartup.resolve(env, guest, null, "/projects", "/root").startDirectory)
+        val cases = mapOf("/projects" to "/projects", "/missing" to "/root", "/note" to "/root",
+            "/../projects" to "/root", "projects" to "/root", null to "/root")
+        for ((inherited, expected) in cases) {
+            val actual = EnvironmentStartup.resolve(env, guest, null, inherited)
+            assertEquals(env.copy(startDirectory = expected), actual)
+            assertEquals(env, EnvironmentStartup.resolve(env, guest, null, inherited, "/root"))
+        }
     }
 
-    @Test fun resolvesAnExecutableThroughGuestLinksWithoutSelectingExecutableDirectories() {
-        val root = temp.newFolder()
-        File(root, "bin").mkdir()
-        val executable = File(root, "bin/bash").apply { writeText("#!/bin/sh\n"); assertTrue(setExecutable(true)) }
-        val alias = File(root, "shell")
-        java.nio.file.Files.createSymbolicLink(alias.toPath(), java.nio.file.Paths.get("/bin/bash"))
+    @Test fun shellSelectionFollowsGuestLinksAndRechecksPermissions() {
+        val root = work.guestRoot
+        val bin = root.resolve("bin").apply { mkdir() }
+        val executable = bin.resolve("bash").apply { writeText("#!/bin/sh\n") }
+        Files.createSymbolicLink(root.resolve("shell").toPath(), Paths.get("/bin/bash"))
+        Files.createSymbolicLink(root.resolve("loop").toPath(), Paths.get("loop"))
         val guest = GuestFiles(root)
-        val env = LinuxEnvironment("test", "Test", shell = "/bin/sh")
-        assertEquals("/shell", EnvironmentStartup.resolve(env, guest, "/shell", null).shell)
-        assertEquals(env.shell, EnvironmentStartup.resolve(env, guest, "/bin", null).shell)
-        assertTrue(executable.setExecutable(false))
-        assertEquals(env.shell, EnvironmentStartup.resolve(env, guest, "/shell", null).shell)
+        assertTrue(executable.setExecutable(true))
+        for (path in listOf("/shell", "/bin/bash", "/bin", "/missing", "/loop", "/../shell")) {
+            val expected = if (path == "/shell" || path == "/bin/bash") path else env.shell
+            assertEquals(path, expected, EnvironmentStartup.resolve(env, guest, path, null).shell)
+        }
+        assertTrue(executable.setExecutable(false, false))
+        assertEquals(env, EnvironmentStartup.resolve(env, guest, "/shell", null))
+    }
+
+    @Test fun cancellationIsNeverTreatedAsAMissingPath() {
+        val guest = GuestFiles(work.guestRoot) { throw CancellationException() }
+        assertThrows(CancellationException::class.java) { EnvironmentStartup.resolve(env, guest, "/bin/sh", null) }
+        assertThrows(CancellationException::class.java) { EnvironmentStartup.resolve(env, guest, null, "/root") }
     }
 }

@@ -3,7 +3,6 @@
     <string name="live_read_only">للقراءة فقط · ⁦PRoot⁩</string>
     <string name="live_reading">جارٍ قراءة ملفات البيئة…</string>
     <string name="live_snapshot">هذه معاينة ثابتة. حدّثها لرؤية التغييرات التي أجريتها في الطرفية.</string>
-    <string name="live_limits">عاين نصوص ⁦UTF-8⁩ حتى ⁦64 KiB⁩. للتعديل أو التصدير، أغلق جلسات هذه البيئة.</string>
     <string name="live_guest_root">الانتقال إلى جذر البيئة ⁦/⁩</string>
     <string name="live_unavailable">المعاينة غير متاحة</string>
     <string name="live_text_error">يمكن معاينة ملفات ⁦UTF-8⁩ النصية العادية حتى ⁦64 KiB⁩ فقط. ربما تغيّر الملف. جرّب التحديث أو افتحه في الطرفية.</string>

@@ -12,8 +12,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
@@ -65,13 +63,12 @@ internal fun savedCommandError(text: String): Int? = when {
 @Composable
 internal fun CommandBrowser(
     identity: String, commands: List<String>, enabled: Boolean, dismiss: () -> Unit,
-    write: () -> Unit, manage: () -> Unit, run: (String) -> Unit,
+    write: () -> Unit, manage: () -> Unit, run: (String) -> Unit, launchers: (() -> Unit)? = null,
 ) {
     // Command text stays out of saved-instance-state bundles. Never retarget a picked command.
     var draft by remember(identity, commands) { mutableStateOf<String?>(null) }
     var query by remember(identity) { mutableStateOf("") }
     val scroll = rememberLazyListState()
-    val search = remember { FocusRequester() }
     val results = remember(query, commands) {
         commands.filter { it.isNotBlank() && it.contains(query.trim(), ignoreCase = true) }
     }
@@ -98,13 +95,17 @@ internal fun CommandBrowser(
                 }
             }
         } else {
-            SearchBox(stringResource(R.string.find_saved_command), query, { query = it.take(512) },
-                Modifier.focusRequester(search))
-            LaunchedEffect(Unit) { search.requestFocus() }
+            SearchBox(stringResource(R.string.find_saved_command), query, { query = it.take(512) })
+
             LaunchedEffect(query) { scroll.scrollToItem(0) }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = scroll, contentPadding = PaddingValues(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 item {
+                    if (launchers != null && query.isBlank()) {
+                        StudioAction(R.drawable.ic_prompt, stringResource(R.string.launchers_title),
+                            detail = stringResource(R.string.studio_open_launchers), click = launchers)
+                    }
+                    StudioHeading(stringResource(R.string.studio_open_commands))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = write, enabled = enabled) {
                             Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(18.dp))
