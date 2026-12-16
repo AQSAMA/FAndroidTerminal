@@ -38,4 +38,10 @@ class SidebarIndexTest {
         assertTrue(index("history").sections.isEmpty())
         assertTrue(index("Android").archived.isEmpty())
     }
+
+    @Test fun quickSwitchRanksRecentAlternativesButSearchIncludesTheCurrentTab() {
+        val recent = listOf("closed", "phone", "past", "two")
+        assertEquals(listOf("phone", "two"), orderedSessions(roster, "one", recent, true).map { it.id })
+        assertEquals(listOf("phone", "one", "two"), orderedSessions(roster, "one", recent, false).map { it.id })
+    }
 }

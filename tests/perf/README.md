@@ -1,0 +1,72 @@
+# Paired Android terminal measurements
+
+Only the opted-in **Android device integration** job runs this script. Keep its full
+checkout, normal bootstrap and Debug / DebugAndroidTest assembly before
+`bash tests/perf/paired.sh`. Do not point it at a workstation or a user's phone.
+The ordinary instrumentation suite skips the benchmark before launching an Activity.
+
+## Trial design
+
+One disposable API 35 x86_64 Pixel 6 AVD runs **base, head, head, base** in order.
+The base is `000253bcf89c83cb45772c82dde7eb41476d0d49`; the candidate is the
+checked-out PR head. A detached checkout builds the base offline with the exact
+same test file and only clean, matching, pinned dependency sources. The script
+refuses a preinstalled target, installs each pair of Debug APKs afresh, grants
+notifications, enables normal 1× platform animation scales and the software
+keyboard, then uninstalls and restores the AVD settings. No shell, Linux image,
+account or data is imported from outside the AVD.
+
+Each trial launches the real MainActivity, binds its service and uses only fresh
+App UID Android shells. Two distinct ANSI markers are painted by those shells,
+not by injecting renderer state. Target discovery reads Compose semantics without a
+test clock. Android receives real touch events at those bounds. All latencies start
+just before injection/dispatch, after control discovery. A window
+[frame-commit callback](https://developer.android.com/reference/android/view/ViewTreeObserver#registerFrameCommitCallback(java.lang.Runnable))
+gates [PixelCopy](https://developer.android.com/reference/android/view/PixelCopy).
+The endpoint is completion of the first readback that
+**contains the expected change**, not an arbitrary next frame or a running flag.
+Readback cost is included and reported separately for typing; do not subtract
+percentiles. No pixels, shell text or keyboard contents are exported.
+
+* **new_shell**: tap + in an already running app to the second shell's rendered
+  marker. Includes polling for Running and sending/executing the marker command.
+  Drop one warm-up, collect 10. Only the test-created second session is removed
+  between samples. This is not a launcher cold-start measurement.
+* **switch**: tap the alternate session to its rendered marker with the keyboard
+  closed. **ctrl_tab**: send Ctrl+Tab directly to the focused Android editor with
+  the keyboard up. Drop two warm-ups each, collect 20 and 10 respectively.
+  ctrl_tab_ime_reopens counts trials where the IME was no longer visible 450 ms
+  after the marker sample, including warmups. Reopen it before the next probe.
+* **hardware_key** / **ime_commit**: alternate injected X key events and the
+  focused editor's real InputConnection.commitText while the IME is visible.
+  Wait for each echo to extend the coloured terminal row. Drop the first four
+  strokes; retain 10 per path. This is not a tap on a particular keyboard app.
+* **FrameMetrics**: separate, unprobed windows for 20 on-screen switches, five
+  terminal-tap/system-Back IME cycles, and 120 single-character commits spaced
+  by 12 ms plus dispatch time. **burst_120** records that submission interval,
+  not key latency. After Enter the selected shell must confirm exactly 144
+  characters (24 isolated + 120 burst) or the run fails.
+* **Frame rows** are `[TOTAL_DURATION, DEADLINE, lostListenerReports]` in
+  nanoseconds for the first two fields. Count durations over the Android frame's
+  [own deadline](https://developer.android.com/reference/android/view/FrameMetrics#DEADLINE);
+  lost callbacks are a distinct observation gap, not dropped
+  frames. This covers the app window during IME transitions, not the IME process
+  or the compositor. It does not measure exact display drops or photon latency.
+
+## Reproduce the report offline
+
+In the **android-device-reports** artifact find `build/device-screenshots/paired/`.
+Each trial has raw nanosecond values and frame rows. Recalculate with:
+
+```sh
+python3 tests/perf/compare.py trial "$directory/1-base.json"
+python3 tests/perf/compare.py summary "$directory" 000253bcf89c83cb45772c82dde7eb41476d0d49 "$candidate_sha"
+```
+
+The summary pools both runs per revision, reports n, median and nearest-rank p95,
+and prints signed head-minus-base differences. Inspect both orders for drift.
+Only two burst intervals per revision exist; treat them as a pacing check.
+No absent, failed, mixed-refresh or empty series is scored as zero. A failed
+probe or an unsupported renderer means **not measured**, not a performance result.
+Debug builds, shared host load, virtual GPU, readback and small samples limit
+inference. Do not treat these numbers as physical phone or release-build evidence.

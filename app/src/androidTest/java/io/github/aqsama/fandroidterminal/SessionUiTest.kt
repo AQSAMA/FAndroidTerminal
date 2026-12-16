@@ -42,7 +42,24 @@ class SessionUiTest {
         rule.activity.startService(Intent(rule.activity, TerminalService::class.java).setAction("terminal.STOP"))
     }
 
+    private fun hideKeyboard() {
+        val hide = rule.activity.getString(R.string.hide_keyboard)
+        val expand = rule.activity.getString(R.string.show_extra_keys)
+        rule.waitUntil(10_000) {
+            rule.onAllNodes(hasContentDescription(hide) or hasContentDescription(expand))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        if (rule.onAllNodes(hasContentDescription(hide)).fetchSemanticsNodes().isEmpty()) {
+            rule.onNodeWithContentDescription(expand).performClick()
+        }
+        rule.onNodeWithContentDescription(hide).performClick()
+    }
+
     private fun openInputMenu() {
+        if (!imeVisible()) {
+            rule.onNodeWithContentDescription(rule.activity.getString(R.string.show_keyboard)).performClick()
+            rule.waitUntil(10_000) { imeVisible() }
+        }
         val expand = rule.activity.getString(R.string.show_extra_keys)
         if (rule.onAllNodes(hasContentDescription(expand)).fetchSemanticsNodes().isNotEmpty()) {
             rule.onNodeWithContentDescription(expand).performClick()
@@ -86,7 +103,7 @@ class SessionUiTest {
             repeat(2) {
                 rule.onNodeWithContentDescription(rule.activity.getString(R.string.show_keyboard)).performClick()
                 rule.waitUntil(10000) { imeVisible() && emulator.dimensions.rows < fullRows }
-                rule.onNodeWithContentDescription(rule.activity.getString(R.string.hide_keyboard)).performClick()
+                hideKeyboard()
                 rule.waitUntil(10000) { !imeVisible() && emulator.dimensions.rows >= fullRows && emulator.dimensions.heightPixels >= rule.onNodeWithTag("terminal-viewport").fetchSemanticsNode().boundsInRoot.height * .9f }
             }
             rule.runOnIdle { org.junit.Assert.assertSame(emulator, session.emulator) }
@@ -95,7 +112,6 @@ class SessionUiTest {
 
     @Test fun keyboardReopensAfterBackAndStaysVisibleWhenAddingSession() {
         val show = rule.activity.getString(R.string.show_keyboard)
-        val hide = rule.activity.getString(R.string.hide_keyboard)
         rule.waitUntil(10000) { rule.onAllNodes(hasContentDescription(show)).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithContentDescription(show).performClick()
         rule.waitUntil(10000) { imeVisible() }
@@ -103,10 +119,27 @@ class SessionUiTest {
         rule.waitUntil(10000) { !imeVisible() }
         rule.onNodeWithContentDescription(show).performClick()
         rule.waitUntil(10000) { imeVisible() }
-        rule.onNodeWithContentDescription(rule.activity.getString(R.string.new_session)).performClick()
-        rule.waitForIdle()
-        rule.waitUntil(10000) { imeVisible() }
-        rule.onNodeWithContentDescription(hide).performClick()
+        withRunningSession { service, first ->
+            val state = rule.runOnIdle { androidx.lifecycle.ViewModelProvider(rule.activity)[WorkspaceState::class.java] }
+            rule.onNodeWithTag("new-session").performClick()
+            rule.waitUntil(10_000) {
+                val next = service.sessions.sessions.value.singleOrNull { it !== first }
+                next != null && state.selectedSessionId == next.id && next.status.value == SessionStatus.Running &&
+                    rule.onAllNodes(hasTestTag("session-" + first.id)).fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.waitForIdle()
+            rule.waitUntil(10_000) { imeVisible() && rule.activity.window.decorView.findFocus()?.onCheckIsTextEditor() == true }
+            val next = service.sessions.sessions.value.single { it !== first }
+            rule.runOnIdle {
+                val target = requireNotNull(rule.activity.window.decorView.findFocus())
+                val connection = requireNotNull(target.onCreateInputConnection(android.view.inputmethod.EditorInfo()))
+                check(connection.commitText("printf '\\nhttps://next.invalid/%s\\n' shell", 1))
+            }
+            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_ENTER)
+            rule.waitUntil(10_000) { next.emulator.getUrls().any { it.url == "https://next.invalid/shell" } }
+            org.junit.Assert.assertFalse(first.emulator.getUrls().any { it.url == "https://next.invalid/shell" })
+        }
+        hideKeyboard()
         rule.waitUntil(10000) { !imeVisible() }
         rule.onNodeWithContentDescription(show).performClick()
         rule.waitUntil(10000) { imeVisible() }
@@ -223,7 +256,7 @@ class SessionUiTest {
 
     @Test fun backPopsSettingsOneLevelAtATime() {
         rule.onNodeWithContentDescription(rule.activity.getString(R.string.session_actions)).performClick()
-        rule.onNodeWithText(rule.activity.getString(R.string.settings_label)).performClick()
+        rule.onNodeWithText(rule.activity.getString(R.string.settings_label)).performScrollTo().performClick()
         rule.onNodeWithText(rule.activity.getString(R.string.settings_appearance)).performClick()
         rule.onNodeWithText(rule.activity.getString(R.string.terminal_color_scheme)).assertIsDisplayed()
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
@@ -235,7 +268,7 @@ class SessionUiTest {
     @Test fun sessionsSurviveActivityRecreationAndCanBeClosed() {
         withRunningSession { owner, first ->
             val actions = rule.activity.getString(R.string.session_actions)
-            rule.onNodeWithContentDescription(rule.activity.getString(R.string.new_session)).performClick()
+            rule.onNodeWithTag("new-session").performClick()
             rule.waitUntil(10_000) {
                 val current = owner.sessions.sessions.value
                 current.size == 2 && current.last().status.value == SessionStatus.Running
@@ -251,18 +284,21 @@ class SessionUiTest {
             val sidebar = rule.activity.getString(R.string.open_sidebar)
             if (rule.onAllNodes(hasContentDescription(sidebar)).fetchSemanticsNodes().isNotEmpty()) {
                 rule.onNodeWithContentDescription(sidebar).performClick()
+            } else {
+                rule.onNodeWithContentDescription(actions).performClick()
+                rule.onNodeWithText(rule.activity.getString(R.string.pick_manage_sessions)).performScrollTo().performClick()
             }
             rule.onNodeWithContentDescription(sessionLabel(first.title)).assertIsDisplayed()
             rule.onNodeWithContentDescription(sessionLabel(second.title)).assertIsDisplayed().assertIsSelected().performClick()
             rule.onNodeWithContentDescription(actions).performClick()
-            rule.onNodeWithText(rule.activity.getString(R.string.close_session_menu)).performClick()
+            rule.onNodeWithText(rule.activity.getString(R.string.close_session_menu)).performScrollTo().performClick()
             rule.onNodeWithText(rule.activity.getString(R.string.close_session)).performClick()
             rule.waitUntil(10_000) { owner.sessions.sessions.value.singleOrNull() === first }
             rule.onNodeWithTag("terminal-viewport").assertIsDisplayed()
             screenshot("terminal-tabs")
             rule.onNodeWithContentDescription(actions).performClick()
-            rule.onNodeWithText(rule.activity.getString(R.string.archive_session)).assertIsDisplayed()
-            rule.onNodeWithText(rule.activity.getString(R.string.close_session_menu)).assertIsDisplayed()
+            rule.onNodeWithText(rule.activity.getString(R.string.archive_session)).performScrollTo().assertIsDisplayed()
+            rule.onNodeWithText(rule.activity.getString(R.string.close_session_menu)).performScrollTo().assertIsDisplayed()
             screenshot("session-information")
         }
     }

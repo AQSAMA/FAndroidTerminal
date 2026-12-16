@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="folio_home">مساحة العمل</string>
+    <string name="folio_collapse_header">طيّ رأس مساحة العمل</string>
+    <string name="folio_restore_header">إظهار رأس مساحة العمل</string>
+    <string name="folio_return_terminal">العودة إلى الطرفية</string>
+    <string name="folio_choose_environment">اختيار البيئة</string>
+    <string name="folio_new_shell">طرفية جديدة</string>
+    <string name="folio_index">مساحات العمل</string>
+    <string name="folio_split">تصفّح الملفات بجانب هذه الطرفية</string>
+    <string name="folio_full_files">فتح متصفّح الملفات بالكامل</string>
+    <string name="folio_draft">مسودة</string>
+    <string name="folio_file_draft">غير محفوظ · %1$s</string>
+    <string name="folio_type">كتابة</string>
+    <string name="folio_device">الجهاز</string>
+    <string name="folio_archived">المؤرشفة · %1$d</string>
+    <string name="folio_new_regular">جلسة جديدة بصلاحيات عادية في %1$s</string>
+    <string name="folio_add_linux">إضافة لينكس</string>
+    <string name="folio_linux">لينكس</string>
+</resources>

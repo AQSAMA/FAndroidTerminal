@@ -64,7 +64,8 @@ internal fun Prompt(title: String, initial: String = "", label: String = stringR
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-internal fun FilesPage(service: TerminalService, id: String, environmentName: String, preferences: Preferences, draft: EditorDraft, manageSessions: () -> Unit, returnToTerminal: () -> Unit, terminal: (String, String?) -> Unit) {
+internal fun FilesPage(service: TerminalService, id: String, environmentName: String, preferences: Preferences, draft: EditorDraft, manageSessions: () -> Unit, returnToTerminal: () -> Unit,
+    editorLaunchPending: Boolean, launchEditor: (CliLauncher) -> Unit, terminal: (String, String?) -> Unit) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val progress by service.environments.progress.collectAsStateWithLifecycle()
@@ -234,8 +235,9 @@ internal fun FilesPage(service: TerminalService, id: String, environmentName: St
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.live_return_draft))
                 }
-                ReadOnlyFilesPage(service, id, environmentName, owners, sessions, path, progress.isEmpty(),
-                    manageSessions, returnToTerminal)
+                ReadOnlyFilesPage(service, id, environmentName, owners, sessions, draft.previewDirectory ?: path,
+                    progress.isEmpty(), manageSessions, returnToTerminal, editorLaunchPending, launchEditor,
+                    rememberDirectory = { draft.previewDirectory = it }, newShell = { terminal(id, it) })
             }
         } else {
             SettingsColumn {

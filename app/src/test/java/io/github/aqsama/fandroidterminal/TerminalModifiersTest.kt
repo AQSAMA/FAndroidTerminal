@@ -91,4 +91,17 @@ class TerminalModifiersTest {
     @Test fun rowWithNothingToShowNeedsNoPagingControl() {
         assertEquals(listOf(emptyList<String>()), dockKeyPages(emptyList(), 0.dp, emptyMap()))
     }
+
+    @Test fun hidingKeysClearsLockedAndArmedModifiers() {
+        val modifiers = TerminalModifiers()
+        modifiers.tap("Ctrl")
+        modifiers.tap("Ctrl")
+        modifiers.tap("Alt")
+        verify(modifiers, 6)
+        modifiers.disarm()
+        verify(modifiers, 0)
+        modifiers.tap("Alt")
+        modifiers.clearTransients()
+        verify(modifiers, 0)
+    }
 }

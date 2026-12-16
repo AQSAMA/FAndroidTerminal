@@ -13,7 +13,9 @@ verify this APK on the phone. This is a checklist, not a record of completed tes
 ## 1. Terminal, navigation and accessibility
 
 - Start a normal Android shell. Check `id` and the displayed execution context.
-  Create a second session, switch tabs and use **Jump to…** to find both. Archive
+  Create a second session, switch via the return arrow, and use **Workspaces**
+  and **Jump to…** to find both. Check that a shell in a different guest is
+  not offered by the return arrow. Archive
   and restore one while it runs; cancel a named Close before deliberately closing
   the disposable session.
 - Open and dismiss the keyboard twice, including via Android Back. Print numbered
@@ -26,11 +28,19 @@ verify this APK on the phone. This is a checklist, not a record of completed tes
   Verify pinching changes terminal size without sending input. Check selection,
   copy, multiline paste review, and draft Review/Cancel; Confirm sends only to
   the displayed session.
-- Open the navigator from the leading half of the terminal or its button. Vertical
-  scroll, pinch, swipes on the dock, title, settings and keyboard must not open it.
-  Confirm Back/Esc and scrim dismiss without hidden input leaking into the terminal.
-- At 320–360dp, check the stock Esc/Tab/Ctrl and four arrow hit areas before
-  and after opening the IME. Enter and direction keys in the guest stay in LTR
+- Open the workspace index by name, then the session manager. Terminal
+  scroll, pinch and horizontal gestures must not open the manager. Confirm Back
+  and scrim dismiss it without hidden input leaking into the terminal. Test
+  collapse and restore by button and a vertical drag on the session strip;
+  reopen the activity to check the manual header choice survives.
+- Open **Files** above a live PRoot terminal. Switch to landscape, confirm the
+  same session remains beside the folder, and try **New shell here** followed by
+  **Edit in terminal** on a disposable text file. Confirm the command is not
+  typed into the original process. Cancel once, then verify Editor, path and
+  guest before opening. While previewing, change to another guest and check that
+  no path, review or pending launch transfers.
+- At 320–360dp, check the stock Esc/Tab/Ctrl and four arrow hit areas with
+  the keyboard open and in manually collapsed mode. Enter and direction keys in the guest stay in LTR
   order. In the Files preview, try a disposable filename with spaces and an
   apostrophe. Confirm Copy path never sends anything and Return to terminal
   does not start a new shell or revive an archived one.

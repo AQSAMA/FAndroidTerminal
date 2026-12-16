@@ -50,7 +50,8 @@ internal fun OwnerSheetContent(
     }
     Column(Modifier.fillMaxWidth().heightIn(max = 640.dp)) {
         SessionRecoveryList(guest, entries, selected, dismiss, select, action,
-            Modifier.weight(1f, fill = false), title = title, blocker = blocker)
+            Modifier.weight(1f, fill = false), title = title, blocker = blocker,
+            explanation = if (target?.screen is Screen.Files) stringResource(R.string.owner_edit_why) else null)
         if (entries.isNotEmpty()) {
             HorizontalDivider()
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp),

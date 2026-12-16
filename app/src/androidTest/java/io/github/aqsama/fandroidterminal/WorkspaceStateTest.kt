@@ -199,4 +199,17 @@ class WorkspaceStateTest {
             store.clear()
         }
     }
+
+    @Test fun sessionRanksAreScopedToTheBoundRosterAndServiceGeneration() {
+        val state = WorkspaceState()
+        val ids = setOf("first", "second", "third")
+        state.bindServiceGeneration("a", ids)
+        listOf("first", "second", "first", "third").forEach { state.selectedSessionId = it }
+        assertEquals(listOf("third", "first", "second"), state.recentSessionIds)
+        state.retainSessions(setOf("first", "third"))
+        assertEquals(listOf("third", "first"), state.recentSessionIds)
+        state.bindServiceGeneration("b", ids)
+        assertTrue(state.recentSessionIds.isEmpty())
+        assertNull(state.selectedSessionId)
+    }
 }

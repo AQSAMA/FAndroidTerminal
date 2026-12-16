@@ -100,6 +100,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+          fetch-depth: 0  # Same-run, immutable baseline for the opt-in emulator comparison
       - name: Fetch only the compiled source dependency
         run: bash scripts/bootstrap.sh
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
@@ -122,10 +123,13 @@ jobs:
           profile: pixel_6
           disable-animations: true
           script: |
+            ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --console=plain
+            bash tests/perf/paired.sh || touch build/paired-incomplete
             ./gradlew :core:runtime:connectedDebugAndroidTest :app:connectedDebugAndroidTest --console=plain
             mkdir -p build/device-screenshots
             adb pull /sdcard/Download/FAndroidTerminal-terminal-tabs.png build/device-screenshots/
             adb pull /sdcard/Download/FAndroidTerminal-session-information.png build/device-screenshots/
+            test ! -f build/paired-incomplete
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

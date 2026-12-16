@@ -22,7 +22,7 @@ const mime = {mjs: 'application/javascript', wasm: 'application/wasm', html: 'te
 async function main() {
   const browser = await chromium.launch({headless: true, executablePath: process.argv[3], args: ['--disable-gpu']});
   try {
-    const page = await browser.newPage({viewport: {width: 394, height: 697}, deviceScaleFactor: 2});
+    const page = await browser.newPage({viewport: {width: 394, height: 697}, deviceScaleFactor: 2, hasTouch: true});
     page.on('pageerror', console.error);
     page.on('console', message => { if (message.type() === 'error') console.error(message.text()); });
     let online = true;
@@ -58,12 +58,16 @@ async function main() {
           .replace('openGuest().catch(async e => {', 'openGuest().catch(async e => {console.error(e.stack);')
           .replace('const current = vm;', [
             'const current = vm;',
-            'const realWrite = vm.write.bind(vm), realSync = vm.sync.bind(vm);',
+            'const realWrite = vm.write.bind(vm), realSync = vm.sync.bind(vm), realExec = vm.exec.bind(vm);',
             'window.bootAcceptedInput = false;',
             'vm.write = () => { window.bootAcceptedInput = true; };',
-            'input("x"); vm.write = realWrite;',
+            'input("x");',
+            'window.ptyWrites = [];',
+            'vm.write = data => { window.ptyWrites.push(data); return realWrite(data); };',
             'window.stallSync = () => { vm.sync = () => new Promise(() => {}); };',
-            'window.restoreSync = () => { vm.sync = realSync; };'
+            'window.restoreSync = () => { vm.sync = realSync; };',
+            'window.failNextSync = () => { vm.sync = () => { vm.sync = realSync; return Promise.resolve(false); }; };',
+            'window.rejectNextApk = () => { vm.exec = (cmd, ...args) => { if (cmd !== "/sbin/apk") return realExec(cmd, ...args); vm.exec = realExec; return Promise.reject(new Error("fixture: package command rejected")); }; };'
           ].join('\n')) +
           '\nwindow.screenText=()=>Array.from({length:term.buffer.active.length},(_,i)=>term.buffer.active.getLine(i).translateToString(true)).join("\\n");';
       }
@@ -82,6 +86,111 @@ async function main() {
       await page.waitForFunction(s => window.screenText().includes(s), expected);
       console.log(await page.evaluate(() => window.screenText().trim().slice(-200)));
     }
+    const dockIds = ['esc', 'tab', 'ctrl', 'left', 'up', 'down', 'right', 'extra-keys'];
+    const inputFocused = () => page.locator('.xterm-helper-textarea').evaluate(el => document.activeElement === el);
+    const sent = () => page.evaluate(() => window.ptyWrites.length);
+    async function dockGeometry(width) {
+      const boxes = [];
+      for (const id of dockIds) {
+        const key = await page.locator('#' + id).boundingBox();
+        assert.ok(key && key.x >= 0 && key.x + key.width <= width + 0.02 &&
+          key.width >= 40 && key.height >= 48, 'visible and directly tappable: ' + id);
+        boxes.push(key);
+      }
+      for (let i = 1; i < boxes.length; i++) {
+        assert.ok(boxes[i].y > boxes[i - 1].y || boxes[i].x > boxes[i - 1].x,
+          'left-to-right physical key positions at width ' + width);
+      }
+      return boxes;
+    }
+    async function verifyDisclosureAndEnter() {
+      const expand = page.getByRole('button', {name: 'Show extra keys', exact: true});
+      const collapse = page.getByRole('button', {name: 'Hide extra keys', exact: true});
+      const toggle = page.locator('#extra-keys');
+      const enter = page.getByRole('button', {name: 'Enter', exact: true});
+      const ctrl = page.locator('#ctrl');
+      const width = page.viewportSize().width;
+      assert.deepEqual(await page.locator('#keys-primary button').evaluateAll(keys => keys.map(key => key.id)), dockIds);
+      assert.ok(await enter.isHidden());
+      const positions = await dockGeometry(width);
+      const terminal = page.locator('.xterm-helper-textarea');
+      await terminal.focus();
+      await page.keyboard.type('echo $((53 * 53))');
+      await page.click('#ctrl');
+      assert.equal(await ctrl.getAttribute('aria-pressed'), 'true');
+      const drafted = await sent();
+      const executed = () => page.evaluate(() => window.screenText().split('\n').some(line => line.trim() === '2809'));
+      assert.equal(await executed(), false);
+
+      await expand.tap();
+      assert.ok(await enter.isVisible());
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+      assert.equal(await ctrl.getAttribute('aria-pressed'), 'true');
+      assert.deepEqual(await dockGeometry(width), positions);
+      assert.ok(await inputFocused());
+      await collapse.click();
+      assert.ok(await enter.isHidden());
+      assert.ok(await inputFocused());
+      await page.locator('#enter').evaluate(button => button.click());
+      assert.equal(await sent(), drafted, 'Touch/mouse disclosure and hidden Enter must not reach vm.write');
+      assert.equal(await executed(), false, 'Opening extras must not execute the in-progress line');
+      await page.click('#ctrl'); // leave the drafted line unmodified, clear the one-shot modifier
+      assert.equal(await ctrl.getAttribute('aria-pressed'), 'false');
+
+      await toggle.focus();
+      await toggle.press('Enter');
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+      assert.ok(await toggle.evaluate(button => document.activeElement === button));
+      assert.equal(await sent(), drafted, 'Keyboard activation of disclosure is not terminal Enter');
+      assert.equal(await executed(), false);
+      await enter.click();
+      assert.equal(await sent(), drafted + 1);
+      assert.equal(await page.evaluate(() => window.ptyWrites.at(-1)), '\r');
+      assert.ok(await inputFocused());
+      await page.waitForFunction(() => window.screenText().split('\n').some(line => line.trim() === '2809'));
+      // The new prompt performs its normal xterm status exchange after command output.
+      await page.waitForFunction(() => window.screenText().trim().endsWith('⇒'));
+      const afterCommand = await sent();
+      await page.screenshot({path: path.join(stage, 'unkernel-dock-expanded.png')});
+      await collapse.click();
+      assert.equal(await sent(), afterCommand, 'Closing extras must not write to the guest');
+      console.log('PASS: disclosure preserves focus, physical geometry, draft and modifier; explicit Enter alone sends CR');
+    }
+    async function verifyVeryShortDock() {
+      const original = page.viewportSize();
+      const toggle = page.locator('#extra-keys');
+      const enter = page.locator('#enter');
+      for (const size of [{width: 320, height: 180}, {width: 300, height: 250}]) {
+        await page.setViewportSize(size);
+        await page.locator('.xterm-helper-textarea').focus();
+        const main = page.locator('#surface');
+        const before = await main.boundingBox();
+        const dock = await page.locator('footer').boundingBox();
+        const anchor = await toggle.boundingBox();
+        const written = await sent();
+        assert.ok(dock.height <= 60 && before.height >= 38, 'one row leaves the terminal usable at ' + JSON.stringify(size));
+        assert.ok(dock.y + dock.height <= size.height + 0.02);
+        assert.ok(await enter.isHidden());
+        assert.ok(await page.locator('#tab').isVisible());
+        await toggle.tap();
+        assert.ok(await enter.isVisible());
+        assert.ok(await page.locator('#tab').isHidden());
+        assert.deepEqual(await toggle.boundingBox(), anchor);
+        assert.deepEqual(await main.boundingBox(), before);
+        const sendKey = await enter.boundingBox();
+        assert.ok(sendKey.x < anchor.x && sendKey.y === anchor.y);
+        const pageKeys = await page.locator('#keys-extra button').evaluateAll(keys =>
+          keys.map(key => { const r = key.getBoundingClientRect(); return {x: r.x, y: r.y, r: r.right, h: r.height}; }));
+        assert.equal(pageKeys.length, 7);
+        assert.ok(pageKeys.every(key => key.x >= 0 && key.r <= anchor.x + 0.02 && key.y === anchor.y && key.h >= 48));
+        assert.ok(await inputFocused());
+        await toggle.tap();
+        assert.ok(await enter.isHidden());
+        assert.equal(await sent(), written, 'short dock disclosure must not write guest input');
+      }
+      await page.setViewportSize(original);
+      console.log('PASS: 320×180 and 300×250 viewports preserve terminal height and anchored disclosure');
+    }
     async function stop() {
       await page.evaluate(() => window.requestSyncAndStop());
       assert.equal(await page.title(), 'off');
@@ -89,7 +198,8 @@ async function main() {
     await boot();
     assert.equal(await page.locator('#status').innerText(), 'Alpine VM');
     assert.equal(await page.locator('#network').innerText(), 'Package downloads allowed');
-    assert.deepEqual(await page.locator('footer button').allTextContents(), ['Esc', 'Tab', 'Ctrl', '←', '↑', '↓', '→', '↵']);
+    await verifyDisclosureAndEnter();
+    await verifyVeryShortDock();
     await command('echo $((37 * 37)) > ~/persist; cat ~/persist', '1369');
     await page.click('#packages');
     await page.click('#update');
@@ -97,11 +207,14 @@ async function main() {
     console.log(await page.locator('#response').innerText());
     assert.equal(await page.locator('#response').innerText(), 'Package index refreshed');
     await page.fill('#name', 'tree');
+    await page.evaluate(() => window.failNextSync());
     await page.click('#install');
     await page.waitForFunction(() => !document.getElementById('install').disabled, null, {timeout: 185000});
     const result = await page.locator('#response').innerText();
     console.log(result);
     assert.match(result, /^Installed tree \S+$/);
+    assert.match(await page.locator('#save-status').innerText(), /Disk save not confirmed/);
+    assert.ok(await page.locator('#save-status').isVisible());
     assert.ok(await page.locator('#command-output').isHidden());
     await page.click('#details-label');
     assert.match(await page.locator('#command-output').innerText(), /Installing tree/);
@@ -118,6 +231,18 @@ async function main() {
     assert.equal(await page.locator('#name').inputValue(), '');
     assert.equal(await page.evaluate(() => document.activeElement.id), 'name');
     assert.equal(network, beforeUpgrade);
+    assert.ok(await page.locator('#package-result').isHidden());
+    assert.ok(await page.locator('#save-status').isVisible(), 'Install another preserves an existing save warning');
+    await page.evaluate(() => window.rejectNextApk());
+    await page.fill('#name', 'tree');
+    await page.click('#install');
+    await page.waitForFunction(() => !document.getElementById('install').disabled);
+    const interrupted = await page.locator('#response').innerText();
+    assert.equal(interrupted, 'Package action interrupted');
+    assert.ok(await page.locator('#save-status').isVisible(), 'An interrupted package command does not confirm a disk save');
+    assert.ok(await page.evaluate(() => window.syncDisk()));
+    assert.ok(await page.locator('#save-status').isHidden(), 'A confirmed sync clears the previous warning');
+    console.log('PASS: failed save warning survives Install another and rejected package command until a confirmed sync');
     const confirm = page.getByRole('dialog', {name: 'Upgrade all packages?'});
     await page.click('#upgrade');
     assert.ok(await confirm.isVisible());
@@ -126,7 +251,7 @@ async function main() {
     await confirm.getByRole('button', {name: 'Cancel', exact: true}).click();
     assert.ok(await confirm.isHidden());
     assert.equal(network, beforeUpgrade);
-    assert.equal(await page.locator('#response').innerText(), result);
+    assert.equal(await page.locator('#response').innerText(), interrupted);
     await page.click('#upgrade');
     assert.ok(await page.evaluate(() => window.closeManager()));
     assert.ok(await confirm.isHidden());
@@ -169,17 +294,32 @@ async function main() {
     assert.equal(await page.locator('main').getAttribute('dir'), 'ltr');
     assert.equal(await page.locator('#status').innerText(), 'ألباين الافتراضي');
     assert.equal(await page.locator('#network').innerText(), 'بلا شبكة');
+    const arabicExpand = page.getByRole('button', {name: 'إظهار المفاتيح الإضافية', exact: true});
+    const arabicCollapse = page.getByRole('button', {name: 'إخفاء المفاتيح الإضافية', exact: true});
+    const arabicEnter = page.getByRole('button', {name: 'إدخال', exact: true});
+    assert.equal(await page.locator('footer').getAttribute('dir'), 'ltr');
+    await page.waitForFunction(() => window.screenText().trim().endsWith('⇒'));
+    const beforeArabicDock = await sent();
     for (const width of [300, 320, 338, 360, 376, 411]) {
       await page.setViewportSize({width, height: 420});
       assert.ok(await page.locator('footer').evaluate(el => el.scrollWidth <= el.clientWidth));
-      for (const id of ['esc', 'tab', 'ctrl', 'left', 'up', 'down', 'right', 'enter']) {
-        const key = await page.locator('#' + id).boundingBox();
-        assert.ok(key && key.x >= 0 && key.x + key.width <= width + 0.01 && key.width >= 40, 'visible key: ' + id);
-      }
+      const positions = await dockGeometry(width);
+      await arabicExpand.click();
+      assert.ok(await arabicEnter.isVisible());
+      assert.deepEqual(await dockGeometry(width), positions);
+      assert.ok(await page.locator('footer').evaluate(el => el.scrollWidth <= el.clientWidth));
+      const enter = await arabicEnter.boundingBox();
+      assert.ok(enter.x < positions.at(-1).x && enter.y < positions.at(-1).y);
+      await arabicCollapse.click();
+      assert.ok(await arabicEnter.isHidden());
     }
+    assert.equal(await sent(), beforeArabicDock, 'Arabic disclosure does not write to the guest');
     await page.setViewportSize({width: 338, height: 420});
     await command('cat notes/persist', '1369');
     await page.screenshot({path: path.join(stage, 'unkernel-ar.png')});
+    await arabicExpand.tap();
+    await page.screenshot({path: path.join(stage, 'unkernel-dock-expanded-ar.png')});
+    await arabicCollapse.tap();
     await page.evaluate(() => window.stallSync());
     await page.evaluate(() => window.requestSyncAndStop());
     assert.equal(await page.title(), 'unsaved');

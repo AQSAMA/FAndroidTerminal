@@ -52,21 +52,33 @@ internal fun SearchBox(label: String, query: String, update: (String) -> Unit, m
         modifier = modifier.fillMaxWidth().semantics { contentDescription = label })
 }
 
+/** Default picker lists alternatives only: the current target already appears above search. */
+internal fun orderedSessions(
+    sessions: List<SessionListEntry>, selectedId: String?, recent: List<String>, quick: Boolean,
+): List<SessionListEntry> {
+    val live = sessions.filterNot { it.archived || quick && it.id == selectedId }
+    if (!quick) return live
+    val priority = recent.withIndex().associate { it.value to it.index }
+    return live.asReversed().sortedBy { priority[it.id] ?: Int.MAX_VALUE }
+}
+
 @Composable
 internal fun Switchboard(sessions: List<SessionListEntry>, selectedId: String?, environmentId: String?,
     select: (String) -> Unit, navigate: (Screen) -> Unit, commands: () -> Unit, environments: List<LinuxEnvironment>,
-    toolsPage: Screen? = null,
+    toolsPage: Screen? = null, recent: List<String> = emptyList(), manageSessions: () -> Unit = {},
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val scroll = rememberLazyListState()
     LaunchedEffect(query) { scroll.scrollToItem(0) }
-    val tools = studioTools(environmentId).map { it to stringResource(it.titleRes) }
+    val quick = toolsPage == null && query.isBlank()
+    val tools = if (quick) emptyList() else studioTools(environmentId).map { it to stringResource(it.titleRes) }
         .filter { (screen, label) -> matchesTool(query, label + " " + screen.encode().substringBefore('\u0000') + if (screen == Screen.Unkernel) " Alpine Linux VM" else "") }
     val guests = environments.associateBy { it.id }
     val currentName = guests[environmentId]?.name
     val occupied = environmentId != null && sessions.any { it.environmentId == environmentId }
-    val matches = if (toolsPage != null) emptyList() else sessions.filter {
-        !it.archived && matchesTool(query, it.title + " " + it.mode.identity + " " + guests[it.environmentId]?.name.orEmpty())
+    val ordered = if (toolsPage != null) emptyList() else orderedSessions(sessions, selectedId, recent, quick)
+    val matches = if (quick) ordered else ordered.filter {
+        matchesTool(query, it.title + " " + it.mode.identity + " " + guests[it.environmentId]?.name.orEmpty())
     }
     val commandLabel = stringResource(R.string.settings_saved_commands)
     val showCommands = matchesTool(query, commandLabel)
@@ -74,7 +86,7 @@ internal fun Switchboard(sessions: List<SessionListEntry>, selectedId: String?, 
     // Do not push destinations off-screen by opening a software keyboard on first display.
     LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = 20.dp)) {
         if (matches.isNotEmpty()) {
-            item { StudioHeading(stringResource(R.string.pick_switch_session)) }
+            item { StudioHeading(stringResource(if (quick) R.string.pick_recent else R.string.pick_switch_session)) }
             items(matches, key = { "session:" + it.id }) { entry ->
                 val guest = guests[entry.environmentId]
                 val mode = entry.mode.identity.substringAfter(" · ")
@@ -83,8 +95,14 @@ internal fun Switchboard(sessions: List<SessionListEntry>, selectedId: String?, 
                 StudioAction(contextIcon(guest?.distribution), entry.title, entry.id == selectedId, "$name · $mode$status", tint = contextColor(guest?.distribution)) { select(entry.id) }
             }
         }
+        if (quick) item {
+            HorizontalDivider(Modifier.padding(vertical = 10.dp))
+            StudioAction(R.drawable.ic_list, stringResource(R.string.pick_manage_sessions),
+                detail = stringResource(R.string.sidebar_session_capacity, sessions.size, SESSION_LIMIT),
+                click = manageSessions)
+        }
         val launchers = tools.firstOrNull { it.first == Screen.Launchers }
-        if (showCommands || launchers != null) item { StudioHeading(stringResource(R.string.pick_execute)) }
+        if (!quick && (showCommands || launchers != null)) item { StudioHeading(stringResource(R.string.pick_execute)) }
         if (showCommands) item { StudioAction(R.drawable.ic_commands, commandLabel, detail = stringResource(R.string.studio_open_commands), click = commands) }
         if (launchers != null) item {
             StudioAction(Screen.Launchers.iconRes, launchers.second, detail = stringResource(R.string.studio_open_launchers)) {

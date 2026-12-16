@@ -146,7 +146,7 @@
     <string name="env_delete">حذف البيئة…</string>
     <string name="env_retry">إعادة محاولة التثبيت</string>
     <string name="env_name">اسم البيئة</string>
-    <string name="env_arm64">يتطلب تثبيت Linux جهاز أندرويد بمعمارية ARM64. صدفة أندرويد متاحة على هذا الجهاز.</string>
+    <string name="env_arm64">يتطلب لينكس المدمج معمارية ARM64. يمكنك استخدام الآلة الافتراضية أو صدفة أندرويد على هذا الجهاز.</string>
     <string name="env_backup_lock">أغلق جلسات هذه البيئة، بما فيها المؤرشفة، قبل النسخ الاحتياطي.</string>
     <string name="env_delete_confirm">هل تريد حذف جميع ملفات وحزم %1$s نهائيًا؟ أغلق جلساتها أولًا. لا يمكن التراجع عن ذلك.</string>
     <string name="env_clone_confirm">إنشاء نسخة مستقلة من %1$s. أغلق جلساتها أولًا؛ لن تُنهى أي جلسة تلقائيًا.</string>

@@ -11,4 +11,15 @@
     <string name="pick_first_help">قارن لينكس المتكامل بجهاز ألباين الافتراضي المنفصل.</string>
     <string name="pick_first_compare">استكشاف</string>
     <string name="find_tools_only">ابحث عن أمر أو أداة</string>
+    <string name="owner_edit_why">يحتاج محرر التطبيق إلى وصول حصري لمنع تعارض التعديلات. للحفاظ على عمل مهامك، حرّر الملف في الطرفية.</string>
+    <string name="pick_tabs_count">التبويبات: %1$d</string>
+    <string name="pick_archived_count">قيد التشغيل في الأرشيف: %1$d</string>
+    <string name="pick_current">العودة إلى %1$s</string>
+    <string name="pick_manage_sessions">إدارة الجلسات</string>
+    <string name="pick_recent">الجلسات الأخيرة</string>
+    <string name="pick_current_session">الجلسة الحالية</string>
+    <string name="pick_columns">عرض المعاينة: نحو %1$d عمودًا</string>
+    <string name="pick_owner_gone">لا توجد جلسة طرفية عادية قيد التشغيل في هذه البيئة. لم تتغير جلساتك الأخرى.</string>
+    <string name="pick_resume_archived">استعادة جلسة PRoot هذه وهي قيد التشغيل</string>
+    <string name="new_shell_here">صدفة جديدة هنا</string>
 </resources>

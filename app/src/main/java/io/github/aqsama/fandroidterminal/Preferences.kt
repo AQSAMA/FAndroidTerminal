@@ -46,6 +46,7 @@ class Preferences(context: Context) {
     var snippets by mutableStateOf(""); private set
     var launchers by mutableStateOf(emptyList<CliLauncher>()); private set
     var linuxHintDismissed by mutableStateOf(false); private set
+    var preferFocus by mutableStateOf(false); private set
     var recent by mutableStateOf("/root\n/"); private set
     val snippetList get() = snippets.lines().filter { it.isNotBlank() }
 
@@ -83,6 +84,7 @@ class Preferences(context: Context) {
         recent = text("recent")?.lines()?.filter(::validDirectory)?.distinct()?.take(8)
             ?.takeIf { it.isNotEmpty() }?.joinToString("\n") ?: "/root\n/"
         linuxHintDismissed = flag("linuxHintDismissed")
+        preferFocus = flag("folioFocus")
     }
 
     @JvmName("updateAppTheme") fun setAppTheme(value: AppTheme) {
@@ -164,6 +166,14 @@ class Preferences(context: Context) {
         require(value.length <= 16384) { "Saved commands exceed 16,384 characters" }
         snippets = value
         edit { putString("snippets", value) }
+    }
+
+    // Per-device layout, not a portable shell preference. A phone and a tablet need not share it.
+    fun rememberFocus(value: Boolean) {
+        if (preferFocus != value) {
+            preferFocus = value
+            edit { putBoolean("folioFocus", value) }
+        }
     }
 
     fun dismissLinuxHint() { linuxHintDismissed = true; edit { putBoolean("linuxHintDismissed", true) } }

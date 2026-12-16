@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,10 +23,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -33,9 +32,17 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import io.github.aqsama.fandroidterminal.runtime.linux.CliLauncher
 import io.github.aqsama.fandroidterminal.runtime.linux.ReadOnlyGuestFiles
 import io.github.aqsama.fandroidterminal.sessions.TerminalService
 import io.github.aqsama.fandroidterminal.sessions.TerminalSession
+import io.github.aqsama.fandroidterminal.sessions.canBrowseLive
+import java.util.UUID
+import kotlin.coroutines.resume
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 private fun parentFolder(path: String) = path.trimEnd('/').substringBeforeLast('/', "").ifEmpty { "/" }
 
@@ -73,6 +80,10 @@ internal fun ReadOnlyFilesPage(
     idle: Boolean,
     manageSessions: () -> Unit,
     returnToTerminal: () -> Unit,
+    editorLaunchPending: Boolean,
+    launchEditor: (CliLauncher) -> Unit,
+    rememberDirectory: (String) -> Unit,
+    newShell: (String) -> Unit,
 ) {
     // Never persist text previews, nor pass a live path back to the writable browser.
     var path by rememberSaveable(id) { mutableStateOf(initialPath.takeIf { it.length < 4096 } ?: "/root") }
@@ -99,11 +110,36 @@ internal fun ReadOnlyFilesPage(
         preview = asText
     }
     BackHandler(path != "/") { open(parentFolder(path), false) }
+    var showingReview by remember(request, environmentName) { mutableStateOf(false) }
+    var editorUnavailable by remember(request) { mutableStateOf<Int?>(null) }
+    val folder = request.snapshot as? ReadOnlyGuestFiles.Directory
+    LaunchedEffect(folder, path) {
+        // Only a successful confined read may update the workbench location.
+        if (folder != null && !preview) rememberDirectory(path)
+    }
+    val text = request.snapshot as? ReadOnlyGuestFiles.Text
+    val editorBlock = when {
+        text == null -> null
+        sessions.size >= SESSION_LIMIT -> R.string.live_context_session_cap
+        (!idle && !showingReview) || editorLaunchPending -> R.string.live_context_launch_busy
+        else -> editorUnavailable
+    }
+    val onEdit = if (text != null && editorBlock == null) ({ showingReview = true }) else null
     ReadOnlyFilesContent(environmentName, owners, path, request.snapshot, preview, request.loading,
-        ::open, { revision++ }, manageSessions, returnToTerminal)
+        ::open, { revision++ }, manageSessions, returnToTerminal, onEditInTerminal = onEdit, editBlockedReason = editorBlock,
+        onNewShell = if (folder != null && idle && !editorLaunchPending && sessions.size < SESSION_LIMIT)
+            ({ newShell(path) }) else null)
+    if (showingReview && text != null) {
+        LiveEditorReview(service, id, environmentName, path, text, editorLaunchPending,
+            dismiss = { showingReview = false },
+            unavailable = { editorUnavailable = it },
+            launch = { launcher ->
+                showingReview = false
+                launchEditor(launcher)
+            })
+    }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ReadOnlyFilesContent(
     environmentName: String,
@@ -116,6 +152,9 @@ internal fun ReadOnlyFilesContent(
     refresh: () -> Unit,
     manageSessions: () -> Unit,
     returnToTerminal: () -> Unit,
+    onNewShell: (() -> Unit)? = null,
+    onEditInTerminal: (() -> Unit)? = null,
+    editBlockedReason: Int? = null,
 ) {
     val directory = snapshot as? ReadOnlyGuestFiles.Directory
     val blocks = remember(snapshot) {
@@ -130,18 +169,33 @@ internal fun ReadOnlyFilesContent(
     val context = LocalContext.current
     val resources = LocalResources.current
     var copyFeedback by remember(path, snapshot) { mutableStateOf<Int?>(null) }
+    fun copyPath() {
+        if (snapshot == null) return
+        copyFeedback = try {
+            val clip = ClipData.newPlainText(resources.getString(R.string.live_context_clip_label), quoteLiveGuestPath(path))
+            // Same key as ClipDescription.EXTRA_IS_SENSITIVE (API 33).
+            clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+            checkNotNull(context.getSystemService(ClipboardManager::class.java)).setPrimaryClip(clip)
+            R.string.live_context_copied
+        } catch (_: IllegalArgumentException) {
+            R.string.live_context_copy_failed
+        } catch (_: IllegalStateException) {
+            R.string.live_context_copy_failed
+        } catch (_: SecurityException) {
+            R.string.live_context_copy_failed
+        }
+    }
+    LaunchedEffect(copyFeedback) {
+        if (copyFeedback != null) {
+            kotlinx.coroutines.delay(3000)
+            copyFeedback = null
+        }
+    }
     Page(environmentName, showTitle = false) {
         key(path) {
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 item {
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(painterResource(R.drawable.ic_shield), null, Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.live_read_only), Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                    }
                     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = { onOpen(parentFolder(path), false) }, enabled = path != "/") {
@@ -172,47 +226,50 @@ internal fun ReadOnlyFilesContent(
                                     ActionMenuItem(stringResource(R.string.live_guest_root), R.drawable.ic_files) {
                                         menu = false; onOpen("/", false)
                                     }
+                                    ActionMenuItem(stringResource(R.string.live_context_copy_path), R.drawable.ic_copy, snapshot != null) {
+                                        menu = false; copyPath()
+                                    }
+                                    ActionMenuItem(stringResource(R.string.live_context_return_terminal), R.drawable.ic_terminal) {
+                                        menu = false; returnToTerminal()
+                                    }
+                                    HorizontalDivider()
+                                    ActionMenuItem(stringResource(R.string.live_context_review_app, reviewSessionLabel(owners)), R.drawable.ic_edit) {
+                                        menu = false; manageSessions()
+                                    }
                                 }
                             }
                         }
                     }
-                    FlowRow(Modifier.fillMaxWidth().padding(top = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilledTonalButton(enabled = snapshot != null,
-                            modifier = Modifier.heightIn(min = 48.dp), onClick = {
-                                copyFeedback = try {
-                                    val clip = ClipData.newPlainText(resources.getString(R.string.live_context_clip_label),
-                                        quoteLiveGuestPath(path))
-                                    // Same key as ClipDescription.EXTRA_IS_SENSITIVE (API 33).
-                                    // Keep the quoted value out of Android's clipboard preview.
-                                    clip.description.extras = PersistableBundle().apply {
-                                        putBoolean("android.content.extra.IS_SENSITIVE", true)
-                                    }
-                                    checkNotNull(context.getSystemService(ClipboardManager::class.java)).setPrimaryClip(clip)
-                                    R.string.live_context_copied
-                                } catch (_: IllegalArgumentException) {
-                                    R.string.live_context_copy_failed
-                                } catch (_: IllegalStateException) {
-                                    R.string.live_context_copy_failed
-                                } catch (_: SecurityException) {
-                                    R.string.live_context_copy_failed
-                                }
-                            }) {
-                            Icon(painterResource(R.drawable.ic_copy), null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.live_context_copy_path))
-                        }
-                        TextButton(onClick = returnToTerminal, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Text(stringResource(R.string.live_context_return_terminal))
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(painterResource(R.drawable.ic_shield), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(copyFeedback ?: R.string.live_read_only), Modifier.weight(1f)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (onEditInTerminal != null) {
+                            TextButton(onClick = onEditInTerminal, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(stringResource(R.string.live_context_edit_terminal))
+                            }
+                        } else if (onNewShell != null) {
+                            TextButton(onClick = onNewShell, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Icon(painterResource(R.drawable.ic_add), null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(R.string.new_shell_here))
+                            }
+                        } else {
+                            IconButton(onClick = ::copyPath, enabled = snapshot != null) {
+                                Icon(painterResource(R.drawable.ic_copy), stringResource(R.string.live_context_copy_path))
+                            }
+                            IconButton(onClick = returnToTerminal) {
+                                Icon(painterResource(R.drawable.ic_terminal), stringResource(R.string.live_context_return_terminal))
+                            }
                         }
                     }
-                    Text(stringResource(copyFeedback ?: R.string.live_context_path_help),
-                        Modifier.padding(top = 2.dp, bottom = 10.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    ReviewToEdit(owners, manageSessions)
-                    if (snapshot != null) Text(stringResource(if (preview) R.string.live_snapshot else R.string.live_context_text_limit),
-                        Modifier.padding(top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    editBlockedReason?.let {
+                        Text(if (it == R.string.live_context_session_cap) stringResource(it, SESSION_LIMIT) else stringResource(it),
+                            Modifier.padding(bottom = 4.dp), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 when {
                     loading -> item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
@@ -280,30 +337,184 @@ internal fun ReadOnlyFilesContent(
     }
 }
 
-/** This action only opens session review. Stopping anything requires a further confirmation. */
-@Composable
-private fun ReviewToEdit(owners: Int, review: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        HorizontalDivider()
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = review)
-            .padding(horizontal = 2.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(stringResource(R.string.live_review_edit), Modifier.weight(1f),
-                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            Text(pluralStringResource(R.plurals.live_context_blocker_count, owners, owners),
-                Modifier.widthIn(max = 128.dp), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(16.dp))
-        }
-        Text(stringResource(R.string.live_context_edit_lock), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
 /** Produce one POSIX shell argument, not a command. Only offer paths from a checked guest snapshot. */
 internal fun quoteLiveGuestPath(path: String): String {
     require(path.startsWith('/') && path.none(Char::isISOControl))
     return "'" + path.replace("'", "'\\''") + "'"
+}
+
+/** Only these known guest editors may be offered. Never expand $EDITOR, a shell command, or file contents. */
+internal enum class LiveGuestEditor(val executable: String, private val switches: List<String>) {
+    Nano("/usr/bin/nano", listOf("--ignorercfiles", "--")),
+    Vim("/usr/bin/vim", vimFlags()),
+    VimBasic("/usr/bin/vim.basic", vimFlags()),
+    VimTiny("/usr/bin/vim.tiny", vimFlags()),
+    BusyBox("/bin/busybox", listOf("vi")),
+    UsrBusyBox("/usr/bin/busybox", listOf("vi"));
+
+    val display: String get() = if (this == BusyBox || this == UsrBusyBox) "$executable vi" else executable
+
+    fun launcher(environmentId: String, name: String, path: String): CliLauncher {
+        require(path.startsWith('/') && path.length < 4096 && path.none(Char::isISOControl) &&
+            path.drop(1).split('/').none { it in listOf("", ".", "..") })
+        // The path is always the last *single* argument, not parsed or pasted.
+        // BusyBox vi needs an absolute path, so it cannot become an option.
+        return CliLauncher(UUID.randomUUID().toString(), name, environmentId, "/",
+            listOf(executable) + switches + path).validated()
+    }
+
+    companion object {
+        fun findIn(directory: String, snapshot: ReadOnlyGuestFiles.Directory?): LiveGuestEditor? {
+            val names = snapshot?.entries.orEmpty().asSequence().filterNot { it.directory }.map { it.name }.toSet()
+            return entries.firstOrNull { editor ->
+                editor.executable.substringBeforeLast('/') == directory && editor.executable.substringAfterLast('/') in names
+            }
+        }
+    }
+}
+
+// Vim receives one fixed early command to disable modelines before the file loads. No guest data
+// is interpolated. Disable vimrc, plugins, viminfo and automatic swap files.
+private fun vimFlags() = listOf("-u", "NONE", "-i", "NONE", "-n", "--noplugin", "--cmd", "set nomodeline", "--")
+
+@Composable
+private fun LiveEditorReview(
+    service: TerminalService,
+    id: String,
+    environmentName: String,
+    path: String,
+    expected: ReadOnlyGuestFiles.Text,
+    launchPending: Boolean,
+    dismiss: () -> Unit,
+    unavailable: (Int) -> Unit,
+    launch: (CliLauncher) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val label = stringResource(R.string.live_context_check_editor)
+    val sessionName = stringResource(R.string.live_context_edit_terminal)
+    var candidate by remember { mutableStateOf<LiveGuestEditor?>(null) }
+    var checking by remember { mutableStateOf(true) }
+    var failure by remember { mutableStateOf<Int?>(null) }
+    var closed by remember { mutableStateOf(false) }
+    val stillPending by rememberUpdatedState(launchPending)
+
+    fun abandon() {
+        // Suppress late I/O callbacks immediately, not just after recomposition.
+        closed = true
+        dismiss()
+    }
+    fun block(reason: Int) {
+        if (closed) return
+        failure = reason
+        unavailable(reason)
+    }
+    LaunchedEffect(service, id, path) {
+        // Probe from the same restricted directory reader. Do not resolve a
+        // symlink or prepare any guest integration until a launch is approved.
+        var foundDirectory = false
+        for (directory in listOf("/usr/bin", "/bin")) {
+            val listing = service.readEditorPath(id, directory, label) as? ReadOnlyGuestFiles.Directory
+            if (listing != null) foundDirectory = true
+            LiveGuestEditor.findIn(directory, listing)?.let { candidate = it }
+            if (candidate != null) break
+        }
+        if (candidate == null) block(if (foundDirectory) R.string.live_context_no_editor else R.string.live_context_editor_unchecked)
+        checking = false
+    }
+    AlertDialog(
+        onDismissRequest = ::abandon,
+        title = { Text(stringResource(R.string.live_context_edit_terminal)) },
+        text = {
+            val problem = failure
+            when {
+                problem != null -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (problem == R.string.live_context_session_cap) stringResource(problem, SESSION_LIMIT) else stringResource(problem))
+                    Text(stringResource(R.string.live_context_editor_fallback))
+                }
+                candidate == null -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(stringResource(R.string.live_context_check_editor))
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+                else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TerminalEditorReviewContent(environmentName, path, requireNotNull(candidate).display)
+                    if (checking) LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+            }
+        },
+        confirmButton = {
+            if (failure != null) TextButton(onClick = ::abandon) { Text(stringResource(R.string.close_label)) }
+            else TextButton(enabled = !checking && candidate != null && !launchPending, onClick = {
+                if (closed || checking) return@TextButton
+                val editor = candidate ?: return@TextButton
+                checking = true
+                scope.launch verify@ {
+                    try {
+                        if (service.sessions.sessions.value.size >= SESSION_LIMIT) {
+                            block(R.string.live_context_session_cap)
+                            return@verify
+                        }
+                        if (stillPending || !service.environments.canLaunch(id)) {
+                            block(R.string.live_context_launch_busy)
+                            return@verify
+                        }
+                        // Recheck the path's confinement and contents on the live lease.
+                        // Its fd never crosses into the new guest editor process.
+                        if (service.readEditorPath(id, path, label, preview = true) != expected) {
+                            block(R.string.live_context_editor_stale)
+                            return@verify
+                        }
+                        val roster = service.sessions.sessions.value
+                        if (roster.size >= SESSION_LIMIT) {
+                            block(R.string.live_context_session_cap)
+                            return@verify
+                        }
+                        if (stillPending || !service.environments.canLaunch(id) ||
+                            !canBrowseLive(id, roster.map { it.environmentId to it.mode })) {
+                            block(R.string.live_context_launch_busy)
+                            return@verify
+                        }
+                        val shortcut = editor.launcher(id, sessionName, path)
+                        currentCoroutineContext().ensureActive()
+                        if (!closed) {
+                            closed = true
+                            launch(shortcut)
+                        }
+                    } finally {
+                        checking = false
+                    }
+                }
+            }) { Text(stringResource(R.string.live_context_open_editor)) }
+        },
+        dismissButton = if (failure == null) ({ TextButton(onClick = ::abandon) { Text(stringResource(R.string.cancel_label)) } }) else null,
+    )
+}
+
+@Composable
+internal fun TerminalEditorReviewContent(environmentName: String, path: String, editor: String) {
+    Column(
+        Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(stringResource(R.string.live_context_editor_guest, "\u2068$environmentName\u2069"), style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.live_context_editor_mode), style = MaterialTheme.typography.bodyMedium)
+        Column {
+            Text(stringResource(R.string.live_context_editor_program), style = MaterialTheme.typography.labelMedium)
+            Text(editor, fontFamily = FontFamily.Monospace, style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr))
+        }
+        Column {
+            Text(stringResource(R.string.full_path), style = MaterialTheme.typography.labelMedium)
+            Text(path, fontFamily = FontFamily.Monospace, style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr))
+        }
+    }
+}
+
+/** Back/dismiss abandons the request even if the service's bounded read finishes later. */
+private suspend fun TerminalService.readEditorPath(
+    id: String, path: String, label: String, preview: Boolean = false,
+): ReadOnlyGuestFiles.Snapshot? = suspendCancellableCoroutine { result ->
+    try {
+        environments.browseLive(id, sessions, label, path, preview) { result.resume(it.getOrNull()) }
+    } catch (_: IllegalStateException) {
+        result.resume(null)
+    }
 }

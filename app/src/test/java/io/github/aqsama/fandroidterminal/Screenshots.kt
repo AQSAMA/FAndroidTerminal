@@ -72,20 +72,33 @@ class Screenshots {
     private val noActions = WorkspaceActions({}, { _, _ -> }, {}, { _, _ -> }, {}, {})
 
     @Composable
-    private fun Workspace(prefs: Preferences, expanded: Boolean = false, selected: String = "s2", typing: Boolean = false, firstRun: Boolean = false) {
+    private fun Workspace(prefs: Preferences, expanded: Boolean = false, selected: String = "s2", typing: Boolean = false, firstRun: Boolean = false, mode: StudioMode = StudioMode.Default) {
         val names = mapOf(null to "Android", "d1" to "Debian Work", "u1" to "Ubuntu Lab")
         val dist = mapOf(null to null, "d1" to "debian", "u1" to "ubuntu")
         val tabs = sessions.filterNot { it.archived || (firstRun && it.id != selected) }.map { WorkspaceTab(it, names[it.environmentId]!!, dist[it.environmentId], if (it.environmentId == null) "Android · App UID" else "${names[it.environmentId]} · PRoot") }
-        WorkspaceChrome(tabs.first { it.entry.id == selected }, tabs, wide = false, canOpen = true, readyEnvironments = if (firstRun) emptyList() else listOf(debian, ubuntu),
-            showLinuxHint = firstRun, progress = null, actions = noActions, typing = typing) {
+        val scheme = TerminalSchemes.get(prefs.palette)
+        val current = tabs.first { it.entry.id == selected }
+        val model = StudioModel(current, tabs, if (firstRun) emptyList() else listOf(debian, ubuntu), if (firstRun) 0 else 1,
+            null, true, typing, if (current.entry.environmentId == null) null else "/root/app", null, firstRun,
+            Color(scheme.background), Color(scheme.foreground))
+        val acts = StudioActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+        val files: @Composable (() -> Unit) -> Unit = {
+            val directory = ReadOnlyGuestFiles.Directory(listOf(
+                ReadOnlyGuestFiles.Entry("src", true, 0),
+                ReadOnlyGuestFiles.Entry("assets", true, 0),
+                ReadOnlyGuestFiles.Entry("README.md", false, 374),
+                ReadOnlyGuestFiles.Entry("main.kt", false, 1953),
+            ))
+            ReadOnlyFilesContent(debian.name, 3, "/root/app", directory, false, false, { _, _ -> }, {}, {}, {}, onNewShell = {})
+        }
+        FolioWorkspace(model, acts, initial = if (typing || expanded) StudioMode.Focus else mode, files = files) { showKeys, _ ->
             Column(Modifier.fillMaxSize()) {
-                val scheme = TerminalSchemes.get(prefs.palette)
-                val entry = tabs.first { it.entry.id == selected }.entry
+                val entry = current.entry
                 val shellSample = if (entry.environmentId == null) androidx.compose.ui.text.AnnotatedString(
                     "$ pwd\n/data/user/0/io.github.aqsama.fandroidterminal/files\n$ ls\nprojects   notes.txt\n$ "
                 ) else sampleSession(scheme)
                 TerminalPreview(scheme, prefs.terminalFont, prefs.font, Modifier.weight(1f).fillMaxWidth(), shellSample, edgeToEdge = true)
-                TerminalKeyControls(QuickKeyLayout.parse(prefs.keys), true, remember { TerminalModifiers() }, null,
+                if (showKeys) TerminalKeyControls(QuickKeyLayout.parse(prefs.keys), true, remember { TerminalModifiers() }, null,
                     DockActions({}, {}, {}, {}, {}, toggleKeyboard = {}, imeVisible = typing), initiallyExpanded = expanded)
             }
         }
@@ -155,11 +168,11 @@ class Screenshots {
             )
         }
     }
-    @Test fun settingsHome() = shot("06-settings-home") { prefs -> Column { ScreenBar("Settings", R.drawable.ic_settings, {}); SettingsHome(prefs, 3) {} } }
-    @Test fun appearance() = shot("07-appearance", scheme = "Catppuccin") { prefs -> Column { ScreenBar("Appearance", R.drawable.ic_palette, {}); AppearanceSettings(prefs) } }
-    @Test fun appearanceLight() = shot("08-appearance-light", dark = false, scheme = "Paper") { prefs -> Column { ScreenBar("Appearance", R.drawable.ic_palette, {}); AppearanceSettings(prefs) } }
-    @Test fun keyboard() = shot("09-keyboard") { prefs -> Column { ScreenBar("Quick keys", R.drawable.ic_keyboard, {}); KeyboardSettings(prefs) } }
-    @Test fun terminalBehavior() = shot("10-terminal-settings") { prefs -> Column { ScreenBar(stringResource(R.string.terminal_tools), R.drawable.ic_terminal, {}); TerminalBehaviorSettings(prefs, listOf(debian), "/data/user/0/io.github.aqsama.fandroidterminal/files") } }
+    @Test fun settingsHome() = shot("06-settings-home") { prefs -> Column { ScreenBar("Settings", R.drawable.ic_settings, {}, stringResource(R.string.terminal_label)); SettingsHome(prefs, 3) {} } }
+    @Test fun appearance() = shot("07-appearance", scheme = "Catppuccin") { prefs -> Column { ScreenBar("Appearance", R.drawable.ic_palette, {}, stringResource(R.string.settings_label)); AppearanceSettings(prefs) } }
+    @Test fun appearanceLight() = shot("08-appearance-light", dark = false, scheme = "Paper") { prefs -> Column { ScreenBar("Appearance", R.drawable.ic_palette, {}, stringResource(R.string.settings_label)); AppearanceSettings(prefs) } }
+    @Test fun keyboard() = shot("09-keyboard") { prefs -> Column { ScreenBar("Quick keys", R.drawable.ic_keyboard, {}, stringResource(R.string.settings_label)); KeyboardSettings(prefs) } }
+    @Test fun terminalBehavior() = shot("10-terminal-settings") { prefs -> Column { ScreenBar(stringResource(R.string.terminal_tools), R.drawable.ic_terminal, {}, stringResource(R.string.settings_label)); TerminalBehaviorSettings(prefs, listOf(debian), "/data/user/0/io.github.aqsama.fandroidterminal/files") } }
     @Test fun environments() = shot("11-environments") {
         Column {
             ScreenBar("Environments", R.drawable.ic_environments, {})
@@ -168,7 +181,7 @@ class Screenshots {
         }
     }
     @Config(sdk = [35], qualifiers = "ar-ldrtl-w411dp-h891dp-xxhdpi")
-    @Test fun settingsRtl() = shot("12-settings-rtl", rtl = true) { prefs -> Column { ScreenBar(androidx.compose.ui.res.stringResource(R.string.settings_label), R.drawable.ic_settings, {}); SettingsHome(prefs, 3) {} } }
+    @Test fun settingsRtl() = shot("12-settings-rtl", rtl = true) { prefs -> Column { ScreenBar(androidx.compose.ui.res.stringResource(R.string.settings_label), R.drawable.ic_settings, {}, stringResource(R.string.terminal_label)); SettingsHome(prefs, 3) {} } }
 
     private fun destination(name: String, screen: Screen, dark: Boolean = true, rtl: Boolean = false, scale: Float = 1f,
         content: @Composable (Preferences) -> Unit) = shot(name, dark, rtl) { prefs ->
@@ -176,16 +189,15 @@ class Screenshots {
         CompositionLocalProvider(LocalDensity provides Density(current.density, scale)) {
             Column(Modifier.fillMaxSize()) {
                 ScreenBar(if (screen is Screen.Files) stringResource(R.string.files_in, debian.name)
-                    else stringResource(screen.titleRes), screen.iconRes, {})
+                    else stringResource(screen.titleRes), screen.iconRes, {}, stringResource(R.string.terminal_label))
                 Box(Modifier.weight(1f)) { content(prefs) }
             }
         }
     }
 
     @Test fun switcher() = shot("13-switcher") {
-        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-            StudioHeading(stringResource(R.string.jump_title))
-            Switchboard(sessions, "s2", "d1", {}, {}, {}, listOf(debian, ubuntu))
+        CommandSurfaceBody(stringResource(R.string.jump_title), "Terminal 1 · Debian Work", {}) {
+            Switchboard(sessions, "s2", "d1", {}, {}, {}, listOf(debian, ubuntu), recent = listOf("s2", "s3", "s1"))
         }
     }
 
@@ -299,12 +311,12 @@ class Screenshots {
             ReadOnlyGuestFiles.Entry("README.md", false, 374),
             ReadOnlyGuestFiles.Entry("main.kt", false, 1953),
         ))
-        ReadOnlyFilesContent(debian.name, 3, "/root/app", directory, false, false, { _, _ -> }, {}, {}, {})
+        ReadOnlyFilesContent(debian.name, 3, "/root/app", directory, false, false, { _, _ -> }, {}, {}, {}, onNewShell = {})
     }
 
     @Test fun livePreview() = destination("36-live-preview", Screen.Files("d1"), dark = false) {
         val text = ReadOnlyGuestFiles.Text("# App notes\n\n- Test the new parser.\n- Keep the original data.\n")
-        ReadOnlyFilesContent(debian.name, 3, "/root/app/README.md", text, true, false, { _, _ -> }, {}, {}, {})
+        ReadOnlyFilesContent(debian.name, 3, "/root/app/README.md", text, true, false, { _, _ -> }, {}, {}, {}, onEditInTerminal = {})
     }
 
     @Test fun chooseSession() = shot("37-new-session") {
@@ -333,4 +345,34 @@ class Screenshots {
                 settings = {}, manageSessions = {}, action = { _, _ -> }, cancel = {})
         }
     }
+
+    @Test fun editorConfirmationBody() = shot("42-terminal-editor-details") {
+        Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    androidx.compose.material3.Text(stringResource(R.string.live_context_edit_terminal),
+                        style = MaterialTheme.typography.headlineSmall)
+                    TerminalEditorReviewContent(debian.name, "/root/app/README.md", LiveGuestEditor.Vim.display)
+                }
+            }
+        }
+    }
+
+    @Config(sdk = [35], qualifiers = "w320dp-h680dp-xxhdpi")
+    @Test fun largeTextSwitch() = shot("43-switch-large-text", dark = false) {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
+            CommandSurfaceBody(stringResource(R.string.jump_title), "Terminal 1 · Debian Work", {}) {
+                Switchboard(sessions, "s2", "d1", {}, {}, {}, listOf(debian, ubuntu), recent = listOf("s2", "s3", "s1"))
+            }
+        }
+    }
+
+    @Test fun index() = shot("44-session-index") { Workspace(it, mode = StudioMode.Sessions) }
+    @Test fun split() = shot("45-files-in-place") { Workspace(it, mode = StudioMode.Files) }
+    @Config(sdk = [35], qualifiers = "w930dp-h568dp-xhdpi")
+    @Test fun landscapeFiles() = shot("46-files-wide") { Workspace(it, mode = StudioMode.Files) }
+    @Config(sdk = [35], qualifiers = "w930dp-h568dp-xhdpi")
+    @Test fun landscapeIndex() = shot("47-index-wide", dark = false, scheme = "Paper") { Workspace(it) }
+    @Config(sdk = [35], qualifiers = "ar-ldrtl-w320dp-h640dp-xhdpi")
+    @Test fun compactFiles() = shot("48-compact-rtl-files", rtl = true) { Workspace(it, mode = StudioMode.Files) }
 }

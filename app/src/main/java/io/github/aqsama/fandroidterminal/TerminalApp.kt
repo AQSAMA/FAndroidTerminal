@@ -95,7 +95,7 @@ fun TerminalApp(service: TerminalService?, workspace: WorkspaceState, preference
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             // The VM owns Back while its disk is mounted. A persistent rail must not bypass
             // its confirmation and sync path, even when a foldable changes width.
-            val wide = maxWidth >= 840.dp && screen != Screen.Unkernel
+            val wide = maxWidth >= 1080.dp && screen != Screen.Unkernel && screen != Screen.Terminal
             val drawer = remember { SessionNavigatorState() }
             fun closeDrawer() { scope.launch { drawer.close() } }
             LaunchedEffect(controller.drawerRequests) { if (controller.drawerRequests > 0 && !wide) drawer.open() }
@@ -139,8 +139,8 @@ fun TerminalApp(service: TerminalService?, workspace: WorkspaceState, preference
                             (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { it / 12 }) togetherWith fadeOut(tween(90))
                         }) { destination ->
                         if (service == null) Box(Modifier.fillMaxSize()) { CircularProgressIndicator(Modifier.align(Alignment.Center)) }
-                        else if (destination == Screen.Terminal) TerminalWorkspace(controller, service, workspace, selected, sessions, environments, wide,
-                            openDrawer = { scope.launch { drawer.open() } }, drawerBlocksInput = !wide && drawer.inputBlocked,
+                        else if (destination == Screen.Terminal) TerminalWorkspace(controller, service, workspace, selected, sessions, environments,
+                            openDrawer = { scope.launch { drawer.open() } }, drawerBlocksInput = screen != Screen.Terminal || (!wide && drawer.inputBlocked),
                             terminalBounds = { drawer.openingBounds = it }, onSelection = { selection = it })
                         else pageState.SaveableStateProvider(destination.encode()) {
                             Destination(destination, controller, service, workspace, preferences, display)
@@ -149,7 +149,7 @@ fun TerminalApp(service: TerminalService?, workspace: WorkspaceState, preference
                 }
             }
             if (wide) PermanentNavigationDrawer(drawerContent = { PermanentDrawerSheet(Modifier.width(320.dp)) { sidebar() } }, content = content)
-            else SessionNavigator(drawer, gesturesEnabled = screen == Screen.Terminal && controller.overlay == null && selection?.isSelectionActive != true,
+            else SessionNavigator(drawer, gesturesEnabled = false,
                 sidebar = { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLow) { sidebar() } }, content = content)
         }
     }

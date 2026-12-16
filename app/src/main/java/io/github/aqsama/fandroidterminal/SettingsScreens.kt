@@ -140,7 +140,21 @@ internal fun AppearanceSettings(preferences: Preferences) {
     var size by remember(preferences.font) { mutableFloatStateOf(preferences.font.toFloat()) }
     var reset by rememberSaveable { mutableStateOf(false) }
     SettingsColumn {
-        TerminalPreview(scheme, font.id, size.roundToInt(), Modifier.fillMaxWidth().heightIn(min = 132.dp))
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val density = LocalDensity.current
+            val face = font.composeFamily()
+            val style = LocalTextStyle.current.copy(fontFamily = face, fontSize = size.roundToInt().sp,
+                letterSpacing = 0.sp)
+            val measure = androidx.compose.ui.text.rememberTextMeasurer()
+            val cell = measure.measure("0000000000", style = style, maxLines = 1).size.width / 10f
+            val available = with(density) { (maxWidth - 28.dp).toPx() }
+            val columns = (available / cell.coerceAtLeast(1f)).toInt().coerceAtLeast(1)
+            Column {
+                TerminalPreview(scheme, font.id, size.roundToInt(), Modifier.fillMaxWidth().heightIn(min = 132.dp))
+                Text(stringResource(R.string.pick_columns, columns), Modifier.padding(top = 4.dp, start = 4.dp),
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         SchemePicker(scheme, font.composeFamily(), preferences::setTerminalScheme)
         SettingsGroup(stringResource(R.string.terminal_font_title)) {
             Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -318,7 +332,7 @@ internal fun TerminalPreview(
             .padding(if (edgeToEdge) 5.dp else 14.dp)) {
             Text(text, color = Color(scheme.foreground), fontFamily = TerminalFonts.get(fontId).composeFamily(),
                 fontSize = size.sp, lineHeight = (size * 1.3f).sp, softWrap = edgeToEdge,
-                style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr))
+                style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr, letterSpacing = 0.sp))
         }
     }
 }

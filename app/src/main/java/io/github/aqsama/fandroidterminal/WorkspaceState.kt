@@ -29,7 +29,18 @@ class WorkspaceState : ViewModel() {
     internal val launchSlot = LaunchSlot()
     internal fun ownsGeneration(generation: String) = serviceGeneration == generation
     var startupHandled: String? = null
-    var selectedSessionId by mutableStateOf<String?>(null)
+    // Ephemeral ranking only. IDs are scoped to one service generation and never persisted.
+    internal var recentSessionIds by mutableStateOf<List<String>>(emptyList())
+        private set
+    private var activeId by mutableStateOf<String?>(null)
+    var selectedSessionId: String?
+        get() = activeId
+        set(value) {
+            activeId = value
+            if (value != null && recentSessionIds.firstOrNull() != value) {
+                recentSessionIds = (listOf(value) + recentSessionIds.filterNot { it == value }).take(SESSION_LIMIT)
+            }
+        }
     private val commands = mutableMapOf<String, CommandDraft>()
     private val drafts = mutableMapOf<String, EditorDraft>()
     internal val guestSettingsDrafts = GuestSettingsDrafts()
@@ -39,6 +50,7 @@ class WorkspaceState : ViewModel() {
     internal fun bindServiceGeneration(generation: String, liveIds: Set<String>) {
         if (serviceGeneration != generation) {
             selectedSessionId = null
+            recentSessionIds = emptyList()
             startupHandled = null
             launchSlot.invalidate()
             dropCommands()
@@ -59,6 +71,7 @@ class WorkspaceState : ViewModel() {
             }
         }
         if (selectedSessionId?.let { it !in ids } == true) selectedSessionId = null
+        if (recentSessionIds.any { it !in ids }) recentSessionIds = recentSessionIds.filter { it in ids }
     }
 
     fun draft(id: String): EditorDraft = drafts.getOrPut(id, ::EditorDraft)
@@ -69,6 +82,8 @@ class WorkspaceState : ViewModel() {
     }
 
     override fun onCleared() {
+        recentSessionIds = emptyList()
+        selectedSessionId = null
         dropCommands()
         drafts.values.forEach(EditorDraft::clear)
         drafts.clear()
@@ -84,6 +99,8 @@ class CommandDraft { var text by mutableStateOf("") }
 
 class EditorDraft {
     var directory by mutableStateOf("/root")
+    // A live preview location is never an authorization for a subsequent writable file operation.
+    internal var previewDirectory by mutableStateOf<String?>(null)
     var path by mutableStateOf<String?>(null)
     var text by mutableStateOf("")
     var baseline by mutableStateOf("")
@@ -93,6 +110,7 @@ class EditorDraft {
         path = null
         text = ""
         baseline = ""
+        previewDirectory = null
         directory = "/root"
     }
 }

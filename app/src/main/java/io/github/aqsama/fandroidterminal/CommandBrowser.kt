@@ -24,29 +24,47 @@ import androidx.compose.ui.window.DialogProperties
 
 /** The shared command window keeps its target visible above the IME, even when height is scarce. */
 @Composable
-internal fun CommandSurface(title: String, identity: String, dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun CommandSurface(title: String, identity: String, dismiss: () -> Unit, authority: String? = null, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding(),
-            contentAlignment = Alignment.TopCenter) {
-            val compact = maxHeight < 320.dp
-            Surface(Modifier.widthIn(max = 640.dp).fillMaxSize().semantics { paneTitle = title },
-                color = MaterialTheme.colorScheme.surface) {
-                Column(Modifier.padding(horizontal = 16.dp)) {
-                    Row(Modifier.fillMaxWidth().heightIn(min = if (compact) 48.dp else 64.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            if (!compact) Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-                            Text(identity, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-                        }
-                        IconButton(onClick = dismiss) {
-                            Icon(painterResource(R.drawable.ic_close), stringResource(R.string.dismiss_command_surface))
-                        }
+        CommandSurfaceBody(title, identity, dismiss, authority, content)
+    }
+}
+
+@Composable
+internal fun CommandSurfaceBody(title: String, identity: String, dismiss: () -> Unit, authority: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding(),
+        contentAlignment = Alignment.TopCenter) {
+        val compact = maxHeight < 320.dp
+        Surface(Modifier.widthIn(max = 640.dp).fillMaxSize().semantics { paneTitle = title },
+            color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                Row(Modifier.fillMaxWidth().heightIn(min = if (compact) 48.dp else 64.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        if (!compact) Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+                        if (authority != null) CommandAuthority(authority)
+                        Text(identity, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
                     }
-                    content()
+                    IconButton(onClick = dismiss) {
+                        Icon(painterResource(R.drawable.ic_close), stringResource(R.string.dismiss_command_surface))
+                    }
                 }
+                content()
             }
         }
+    }
+}
+
+/** Separate from the truncatable, user-editable title. Never trust a display name to convey permission. */
+@Composable
+internal fun CommandAuthority(authority: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(painterResource(R.drawable.ic_shield), null, Modifier.size(16.dp),
+            tint = MaterialTheme.colorScheme.tertiary)
+        Text(ltr(authority), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.tertiary)
     }
 }
 
@@ -63,7 +81,7 @@ internal fun savedCommandError(text: String): Int? = when {
 @Composable
 internal fun CommandBrowser(
     identity: String, commands: List<String>, enabled: Boolean, dismiss: () -> Unit,
-    write: () -> Unit, manage: () -> Unit, run: (String) -> Unit, launchers: (() -> Unit)? = null,
+    write: () -> Unit, manage: () -> Unit, run: (String) -> Unit, launchers: (() -> Unit)? = null, authority: String? = null,
 ) {
     // Command text stays out of saved-instance-state bundles. Never retarget a picked command.
     var draft by remember(identity, commands) { mutableStateOf<String?>(null) }
@@ -74,7 +92,7 @@ internal fun CommandBrowser(
     }
     fun back() { if (draft == null) dismiss() else draft = null }
 
-    CommandSurface(stringResource(R.string.commands_title), identity, ::back) {
+    CommandSurface(stringResource(R.string.commands_title), identity, ::back, authority) {
         val current = draft
         if (current != null) {
             val error = savedCommandError(current)

@@ -19,11 +19,14 @@ if (ar) {
     'upgrade-title': 'هل تريد ترقية جميع الحزم؟',
     'upgrade-copy': 'قد تتغيّر حزم ألباين في هذا الجهاز الافتراضي. لا تتغيّر تطبيقات أندرويد أو البيئات الأخرى. إذا توقفت العملية، فقد تبقى التغييرات التي طُبّقت.',
     'upgrade-cancel': 'إلغاء', 'upgrade-confirm': 'ترقية الكل',
-    'details-label': 'مخرجات الأمر'
+    'details-label': 'مخرجات الأمر', enter: 'إدخال'
   })) byId(id).textContent = text;
-  for (const [id, text] of Object.entries({left: 'يسار', right: 'يمين', up: 'فوق', down: 'أسفل', enter: 'إدخال', close: 'إغلاق'})) {
-    byId(id).setAttribute('aria-label', text);
-  }
+  for (const [id, text] of Object.entries({
+    'keys-primary': 'مفاتيح الطرفية', 'keys-extra': 'مفاتيح الطرفية الإضافية',
+    left: 'يسار', right: 'يمين', up: 'فوق', down: 'أسفل',
+    slash: 'شرطة مائلة', dash: 'شرطة', home: 'بداية السطر', end: 'نهاية السطر',
+    'page-up': 'الصفحة السابقة', 'page-down': 'الصفحة التالية', close: 'إغلاق'
+  })) byId(id).setAttribute('aria-label', text);
 }
 const status = text => { byId('status').textContent = text; };
 byId('network').textContent = mirror
@@ -35,19 +38,21 @@ const manager = byId('manager');
 const upgradeDialog = byId('upgrade-dialog');
 const panel = byId('package-result');
 const details = byId('details');
-const report = (summary, {log = '', savePending = false, tone = ''} = {}) => {
+const saveWarning = byId('save-status');
+saveWarning.textContent = t('Disk save not confirmed. Keep Linux open and try saving again.',
+  'لم يُؤكّد الحفظ. أبقِ لينكس مفتوحًا وحاول الحفظ مجددًا.');
+const report = (summary, {log = '', tone = ''} = {}) => {
   panel.hidden = false;
   panel.dataset.tone = tone;
   byId('response').textContent = summary;
-  byId('save-status').hidden = !savePending;
-  byId('save-status').textContent = savePending
-    ? t('Disk save not confirmed. Keep Linux open and try saving again.', 'لم يُؤكّد الحفظ. أبقِ لينكس مفتوحًا وحاول الحفظ مجددًا.')
-    : '';
   details.open = false;
   details.hidden = !log;
   byId('command-output').textContent = log;
 };
-const keys = {esc: '\x1b', tab: '\t', left: '\x1b[D', up: '\x1b[A', down: '\x1b[B', right: '\x1b[C', enter: '\r'};
+const keys = {
+  esc: '\x1b', tab: '\t', left: '\x1b[D', up: '\x1b[A', down: '\x1b[B', right: '\x1b[C',
+  enter: '\r', slash: '/', dash: '-', home: '\x1b[H', end: '\x1b[F', 'page-up': '\x1b[5~', 'page-down': '\x1b[6~'
+};
 const term = new Terminal({
   theme: {background: '#101518', foreground: '#eef3f7', cursor: '#99c9ff', green: '#82dabb',
           blue: '#99c9ff', brightBlue: '#b1d5ff', selectionBackground: '#34506a'},
@@ -62,7 +67,7 @@ fit.fit();
 new ResizeObserver(() => fit.fit()).observe(byId('surface'));
 let vm, disk, ctrl = false, busy = false, stopping = false, failedWrite = false;
 let exitDone, endTask;
-let active = false, started = false, stopAttempt = 0;
+let active = false, started = false, stopAttempt = 0, syncAttempt = 0;
 term.onResize(({cols, rows}) => vm?.resize(cols, rows));
 const setCtrl = enabled => { ctrl = enabled; byId('ctrl').setAttribute('aria-pressed', String(enabled)); };
 const input = data => {
@@ -74,14 +79,37 @@ const input = data => {
   vm.write(data);
 };
 term.onData(input);
-for (const button of document.querySelectorAll('footer button')) {
-  button.onpointerdown = e => e.preventDefault();
-  button.onclick = () => {
-    if (button.id === 'ctrl') setCtrl(!ctrl);
-    else input(keys[button.id]);
+// Pointer actions on the dock must not dismiss the IME if xterm already owns
+// input. Leave keyboard/assistive focus on the disclosure when it owns focus.
+const preserveInputFocus = event => {
+  if (event.button === 0 && document.activeElement === term.textarea) event.preventDefault();
+};
+function terminalButton(id, press) {
+  const button = byId(id);
+  button.addEventListener('pointerdown', preserveInputFocus);
+  button.addEventListener('click', () => {
+    if (!active || !vm || stopping || button.parentElement.hidden) return;
+    press();
     term.focus();
-  };
+  });
 }
+terminalButton('ctrl', () => setCtrl(!ctrl));
+for (const [id, data] of Object.entries(keys)) terminalButton(id, () => input(data));
+
+const disclosure = byId('extra-keys');
+const extras = byId('keys-extra');
+function disclose(expanded) {
+  extras.hidden = !expanded;
+  disclosure.closest('footer').dataset.extraKeys = String(expanded);
+  disclosure.setAttribute('aria-expanded', String(expanded));
+  disclosure.setAttribute('aria-label', expanded
+    ? t('Hide extra keys', 'إخفاء المفاتيح الإضافية')
+    : t('Show extra keys', 'إظهار المفاتيح الإضافية'));
+}
+disclose(false);
+// This UI-only button is intentionally outside the terminal key dispatch table.
+disclosure.addEventListener('pointerdown', preserveInputFocus);
+disclosure.addEventListener('click', () => disclose(extras.hidden));
 // Bound both the SDK call and the wait for it. A stalled store must not
 // leave the terminal paused forever or make a save retry a no-op.
 async function within(promise, timeout) {
@@ -96,10 +124,14 @@ async function within(promise, timeout) {
 const sync = async () => {
   const guest = vm;
   if (!guest) return false;
+  const attempt = ++syncAttempt;
   const result = await within(Promise.resolve().then(() => guest.sync({timeout: 7000})), 8500);
-  if (result && failedWrite) {
-    failedWrite = false;
-    byId('message').hidden = true;
+  if (attempt === syncAttempt) {
+    saveWarning.hidden = Boolean(result);
+    if (result && failedWrite) {
+      failedWrite = false;
+      byId('message').hidden = true;
+    }
   }
   return result;
 };
@@ -149,8 +181,8 @@ const newPackageForm = () => {
 };
 byId('another').onclick = () => {
   newPackageForm();
-  // A pending save warning must not disappear just because another tool is selected.
-  if (byId('save-status').hidden) panel.hidden = true;
+  // Package UI can reset, but only confirmed disk sync clears the separate warning.
+  panel.hidden = true;
   byId('name').focus();
 };
 byId('done').onclick = () => manager.close();
@@ -203,12 +235,11 @@ async function apk(args) {
     const result = await vm.exec('/sbin/apk', ['--no-progress', ...args], {
       user: 'root', timeout: 180000, maxBuffer: 1 << 20, env: {LC_ALL: 'C'}
     });
-    const saved = await sync();
+    await sync();
     const ok = result.exitCode === 0;
     const transcript = [result.stdout, result.stderr].filter(Boolean).join('\n');
     report(ok ? summaryFor(args, transcript) : t('Package action failed', 'تعذرت العملية على الحزم'), {
       log: [command, transcript.slice(-8000).trim()].filter(Boolean).join('\n'),
-      savePending: !saved,
       tone: ok ? '' : 'error'
     });
     if (ok && args[0] === 'add') {
@@ -279,6 +310,7 @@ async function openGuest() {
       template: boot.datadisk, name: 'fandroid-alpine', version: 'v1', size: 2 ** 30, log,
       onError() {
         failedWrite = true;
+        saveWarning.hidden = false;
         failure(t('Cannot save to disk. Free up space before stopping Linux.', 'تعذر الحفظ. وفّر مساحة قبل إيقاف لينكس.'));
       }
     });

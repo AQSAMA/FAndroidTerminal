@@ -448,12 +448,13 @@ internal fun ColumnScope.SessionMenuItems(archived: Boolean, files: (() -> Unit)
 @Composable
 internal fun SessionRecoveryList(environmentName: String, sessions: List<SessionListEntry>, selectedId: String?,
     dismiss: () -> Unit, select: (String) -> Unit, action: (String, String) -> Unit, modifier: Modifier = Modifier,
-    title: String? = null, blocker: String? = null,
+    title: String? = null, blocker: String? = null, explanation: String? = null,
 ) {
     LazyColumn(modifier.padding(horizontal = 16.dp), contentPadding = PaddingValues(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             SheetHeader(title ?: stringResource(R.string.owned_sessions_title, environmentName), dismiss)
             if (blocker != null) Text(blocker, style = MaterialTheme.typography.titleSmall)
+            if (explanation != null) Text(explanation, style = MaterialTheme.typography.bodyMedium)
             if (sessions.isNotEmpty()) Text(stringResource(R.string.live_context_stop_warning),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } }

@@ -11,4 +11,15 @@
     <string name="pick_first_help">Compare integrated Linux and the separate Alpine VM.</string>
     <string name="pick_first_compare">Explore</string>
     <string name="find_tools_only">Find a command or tool</string>
+    <string name="owner_edit_why">The app editor needs exclusive access to prevent conflicting changes. To keep your jobs running, edit in a terminal instead.</string>
+    <string name="pick_tabs_count">%1$d tabs</string>
+    <string name="pick_archived_count">Running in archive: %1$d</string>
+    <string name="pick_current">Back to %1$s</string>
+    <string name="pick_manage_sessions">Manage sessions</string>
+    <string name="pick_recent">Recent sessions</string>
+    <string name="pick_current_session">Current session</string>
+    <string name="pick_columns">Preview width: about %1$d columns</string>
+    <string name="pick_owner_gone">No regular terminal is running in this environment. Your other sessions haven’t changed.</string>
+    <string name="pick_resume_archived">Restore this running PRoot session</string>
+    <string name="new_shell_here">New shell here</string>
 </resources>

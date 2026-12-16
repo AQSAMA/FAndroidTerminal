@@ -11,6 +11,13 @@ import kotlin.math.roundToInt
 import androidx.compose.foundation.background
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationSource
+import androidx.compose.foundation.layout.imeAnimationTarget
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.focus.FocusRequester
@@ -23,6 +30,36 @@ import androidx.compose.ui.unit.sp
 import org.connectbot.terminal.ModifierManager
 import org.connectbot.terminal.Terminal
 import org.connectbot.terminal.TerminalEmulator
+
+/**
+ * A moving Android IME changes measured pixels on every animation frame. Keep a single
+ * terminal grid until the endpoint instead of rewrapping history and sending intermediate
+ * PTY resizes. Ordinary window changes always settle immediately. The timeout only releases
+ * a missing endpoint on interrupted OEM animations; it never delays a reported endpoint.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun keyboardTransition(emulator: TerminalEmulator): Boolean {
+    val density = LocalDensity.current
+    val insets = WindowInsets.ime
+    val start = WindowInsets.imeAnimationSource
+    val finish = WindowInsets.imeAnimationTarget
+    val inFlight by remember(density, insets, start, finish) {
+        derivedStateOf {
+            val target = finish.getBottom(density)
+            start.getBottom(density) != target && insets.getBottom(density) != target
+        }
+    }
+    var expired by remember(emulator) { mutableStateOf(false) }
+    LaunchedEffect(inFlight, emulator) {
+        expired = false
+        if (inFlight) {
+            delay(450)
+            expired = true
+        }
+    }
+    return inFlight && !expired
+}
 
 /** App RTL does not mirror the terminal's cell grid or reinterpret escape sequences. */
 @Composable
@@ -55,8 +92,10 @@ fun TerminalSurface(
     // requests. Never show or hide the keyboard on an arbitrary window's current editor.
     // The workspace owns IME intent across tab switches and clears it on Android Back.
     val wantIme = inputEnabled && showKeyboard
-    LaunchedEffect(emulator, focusRequester, keyboardRequest, wantIme) {
-        if (wantIme && keyboardRequest > 0) focusRequester.requestFocus()
+    // Replacing a keyed session replaces its editor. Transfer physical focus even
+    // without a soft keyboard request; termlib still owns whether the IME may show.
+    LaunchedEffect(emulator, focusRequester, inputEnabled, keyboardRequest) {
+        if (inputEnabled && (!wantIme || keyboardRequest > 0)) focusRequester.requestFocus()
     }
 
     // Fractional zoom belongs to this pointer sequence. Recompose the grid only
@@ -110,9 +149,8 @@ fun TerminalSurface(
                 selectionBackgroundColor = Color(scheme.selection),
                 selectionForegroundColor = Color(scheme.foreground),
                 keyboardEnabled = inputEnabled,
-                // The measured viewport is authoritative, including after IME dismissal.
-                // A retained animation/focus size must never cap the grid at keyboard height.
-                resizeSuspended = false,
+                // Apply the measured endpoint immediately, including after dismissal.
+                resizeSuspended = keyboardTransition(emulator),
                 modifierManager = modifiers,
                 onPasteRequest = onPaste,
                 onHyperlinkClick = onHyperlinkClick,

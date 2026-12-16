@@ -2,12 +2,25 @@
 
 ## Start and switch a session
 
-**+** repeats the environment with ordinary app permissions. Hold **+** to see all
-available modes. The session name opens **Jump to…**, a searchable list of sessions
-and tools, not a command prompt. Archive hides a tab without stopping its process;
-restore brings it back. Close names the process and discards its terminal history.
-A process can survive tab, Activity and screen changes, not force-stop or Android
-process death. Choose a startup destination in **Settings → Terminal & tools**.
+The workbench opens in a running shell. Tap its name or the environment title
+for **Workspaces**, a list grouped by environment. A wide screen can keep that
+index beside the terminal. The return-arrow shortcut switches directly to the
+last running peer in the same ordinary context; it never jumps to a privileged
+session. Ctrl+Tab and Ctrl+Shift+Tab cycle only through running peers here. **+** repeats the environment with ordinary app permissions. Hold **+**
+or use **Choose environment** to select a different mode.
+
+Tap **Type** or the terminal to bring up the keyboard and quick keys. The header
+collapses during typing. Use its collapse button to keep the compact layout when
+the keyboard closes; the workspace button expands it again. Drag the session
+strip up to collapse or down to browse a PRoot guest or open the index. The
+terminal itself remains available for scrolling, selection and zoom.
+
+Hold the session name or open its overflow menu for **Jump to…**, a searchable
+list of sessions and tools. Open **Manage sessions** to find archived shells.
+Archive hides a session without stopping its process; restore brings it back.
+Close names the process and discards its terminal history. A process can survive
+Activity and screen changes, not force-stop or Android process death. Choose a
+startup destination in **Settings → Terminal & tools**.
 
 **Text** actions cover paste, selection and the command draft. Reviewing a draft
 never runs it; explicit confirmation sends it to the named session. Multiline
@@ -15,8 +28,9 @@ paste shows a preview. **Settings → Quick keys** edits two rows; the Termux
 layout is optional and never replaces a saved layout automatically. Pinch changes
 the native text size; Appearance provides an alternative. With the stock layout on
 a narrow phone, Esc, Tab, Ctrl and four arrows stay in place when typing. Expand
-the dock for the keyboard toggle and additional keys. **Tools** and **Jump to…**
-both show **Saved commands** for this terminal and **CLI launchers** for new ones.
+the dock for the keyboard toggle and additional keys. **Draft** prepares a
+command without sending it. **Jump to…** also finds **Saved commands** for this
+terminal and **CLI launchers** for new ones.
 A change of active session cannot silently retarget a command you’re reviewing.
 
 ## Work in a native Linux environment
@@ -25,12 +39,17 @@ A change of active session cannot silently retarget a command you’re reviewing
    ARM64. Read the required space and confirm the instance name. An installation
    is Ready only after the guest verification. Cancel or retry from the same card;
    other environments are not removed.
-2. Open a terminal. During regular PRoot sessions, **Files** can show a
-   read-only folder listing or small text preview when safe. **Copy path** puts a
-   single shell-quoted guest path on the clipboard. **Return to terminal** prefers a
-   visible running PRoot session in that environment. Check the destination and
-   choose your editor; nothing is pasted or run automatically. For app edits, package
-   changes and guest ownership operations use **Review sessions**. Archiving alone
+2. In regular PRoot, **Files** opens a browser above the terminal on a phone or
+   next to it on a wide screen. Expand to use the full browser. Its path is the
+   last folder browsed, not a path parsed from shell output. Live sessions allow
+   read-only directory and small text previews when safe. **New shell here**
+   opens an ordinary PRoot shell at the selected folder. **Edit in terminal**
+   checks for installed guest editors, shows the file and program for confirmation
+   and passes the path as one argument to a fresh PRoot session. It does not
+   install anything, send input to an existing job, or edit through the app.
+   **Copy path** puts one shell-quoted path on the clipboard. **Return to terminal**
+   goes back without pasting or executing anything. For app writes, package
+   changes and ownership operations use **Review sessions**. Archiving alone
    does not release a lock. **Keep working and return later** pins a shortcut,
    not a queued operation. Confirm every change yourself.
 3. **Packages** searches and filters the selected environment's catalog. Refresh

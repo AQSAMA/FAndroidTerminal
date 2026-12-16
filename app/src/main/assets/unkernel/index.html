@@ -17,15 +17,24 @@
 <div id="message" role="alert" hidden></div>
 <main id="surface" dir="ltr"></main>
 <footer dir="ltr">
-<button id="esc">Esc</button><button id="tab">Tab</button>
-<button id="ctrl" aria-pressed="false">Ctrl</button>
-<button id="left" aria-label="Left">←</button><button id="up" aria-label="Up">↑</button>
-<button id="down" aria-label="Down">↓</button><button id="right" aria-label="Right">→</button>
-<button id="enter" aria-label="Enter">↵</button>
+<div class="key-row" id="keys-primary" role="group" aria-label="Terminal keys">
+<button type="button" id="esc">Esc</button><button type="button" id="tab">Tab</button>
+<button type="button" id="ctrl" aria-pressed="false">Ctrl</button>
+<button type="button" id="left" aria-label="Left">←</button><button type="button" id="up" aria-label="Up">↑</button>
+<button type="button" id="down" aria-label="Down">↓</button><button type="button" id="right" aria-label="Right">→</button>
+<button type="button" id="extra-keys" aria-label="Show extra keys" aria-controls="keys-extra" aria-expanded="false"><span aria-hidden="true"></span></button>
+</div>
+<div class="key-row" id="keys-extra" role="group" aria-label="Extra terminal keys" hidden>
+<button type="button" id="enter">Enter</button>
+<button type="button" id="slash" aria-label="Slash">/</button><button type="button" id="dash" aria-label="Hyphen">-</button>
+<button type="button" id="home" aria-label="Home">Home</button><button type="button" id="end" aria-label="End">End</button>
+<button type="button" id="page-up" aria-label="Page Up">PgUp</button><button type="button" id="page-down" aria-label="Page Down">PgDn</button>
+</div>
 </footer>
 <dialog id="manager" aria-labelledby="title">
 <div class="row"><h2 id="title">Alpine packages</h2><button id="close" aria-label="Close">×</button></div>
 <p id="about"></p>
+<p id="save-status" role="status" hidden></p>
 <form id="add">
 <label id="label" for="name">Package name</label>
 <div class="row"><input id="name" dir="ltr" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="80" placeholder="python3" required pattern="[a-z0-9][a-z0-9._+\-]{0,79}">
@@ -33,7 +42,7 @@
 </form>
 <div class="row" id="index-actions"><button id="update">Refresh index</button></div>
 <section id="package-result" hidden>
-<div role="status"><strong id="response"></strong><p id="save-status" hidden></p></div>
+<div role="status"><strong id="response"></strong></div>
 <details id="details" hidden>
 <summary id="details-label">Command output</summary>
 <pre id="command-output" dir="ltr"></pre>

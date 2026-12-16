@@ -147,7 +147,7 @@
     <string name="env_delete">Delete environment…</string>
     <string name="env_retry">Retry install</string>
     <string name="env_name">Environment name</string>
-    <string name="env_arm64">Linux installation requires an ARM64 Android device. Android shell is available on this device.</string>
+    <string name="env_arm64">Integrated Linux requires ARM64. You can use the VM or the Android shell on this device.</string>
     <string name="env_backup_lock">Close this environment’s sessions, including archived sessions, before backup.</string>
     <string name="env_delete_confirm">Permanently delete all files and packages in %1$s? Close its sessions first. This cannot be undone.</string>
     <string name="env_clone_confirm">Create an independent copy of %1$s. Close its sessions first; no sessions will be terminated.</string>

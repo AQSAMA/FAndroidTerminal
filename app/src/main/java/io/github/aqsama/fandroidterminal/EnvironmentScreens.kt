@@ -168,13 +168,17 @@ internal fun EnvironmentList(environments: List<LinuxEnvironment>, sessionCounts
                         stringResource(R.string.routes_vm_intro), vm)
                 }
             }
+            if (firstUse && !supported) item(key = "integrated-requirements") {
+                Text(stringResource(R.string.env_arm64), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (!firstUse) item {
                 Column(Modifier.fillMaxWidth()) {
                     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(stringResource(R.string.routes_integrated_linux), Modifier.heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically), style = MaterialTheme.typography.titleSmall)
                         FlowRow {
                             TextButton(enabled = supported && progress.isEmpty(), onClick = install) { Icon(painterResource(R.drawable.ic_add), null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.install_linux)) }
-                            TextButton(enabled = progress.isEmpty(), onClick = restore) { Icon(painterResource(R.drawable.ic_restore), null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.env_restore)) }
+                            if (supported) TextButton(enabled = progress.isEmpty(), onClick = restore) { Icon(painterResource(R.drawable.ic_restore), null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.env_restore)) }
                         }
                     }
                     if (progress.isNotEmpty()) Text(stringResource(R.string.operations_busy_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -198,21 +202,19 @@ internal fun EnvironmentList(environments: List<LinuxEnvironment>, sessionCounts
 private fun LinuxChoices(supported: Boolean, install: () -> Unit, restore: () -> Unit, vm: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     SettingsGroup {
-        Surface(color = scheme.surfaceContainerLow) {
+        if (supported) Surface(color = scheme.surfaceContainerLow) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     listOf("debian", "ubuntu", "alpine").forEach { ContextBadge(it, small = true) }
                     Spacer(Modifier.weight(1f))
-                    if (supported) Text(stringResource(R.string.routes_recommended), style = MaterialTheme.typography.labelMedium,
+                    Text(stringResource(R.string.routes_recommended), style = MaterialTheme.typography.labelMedium,
                         color = scheme.primary)
                 }
                 Text(stringResource(R.string.routes_integrated_linux), style = MaterialTheme.typography.titleLarge)
                 Text(stringResource(R.string.routes_integrated_intro), style = MaterialTheme.typography.bodyMedium,
                     color = scheme.onSurfaceVariant)
-                if (!supported) Text(stringResource(R.string.env_arm64), style = MaterialTheme.typography.bodySmall,
-                    color = scheme.error)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (supported) Button(onClick = install) {
+                    Button(onClick = install) {
                         Icon(painterResource(R.drawable.ic_add), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(stringResource(R.string.install_linux))
@@ -233,7 +235,8 @@ private fun LinuxChoices(supported: Boolean, install: () -> Unit, restore: () ->
                 }
                 Text(stringResource(R.string.routes_compare_vm), style = MaterialTheme.typography.bodyMedium,
                     color = scheme.onSurfaceVariant)
-                FilledTonalButton(onClick = vm) { Text(stringResource(R.string.routes_open_alpine_vm)) }
+                if (supported) FilledTonalButton(onClick = vm) { Text(stringResource(R.string.routes_open_alpine_vm)) }
+                else Button(onClick = vm) { Text(stringResource(R.string.routes_open_alpine_vm)) }
             }
         }
     }

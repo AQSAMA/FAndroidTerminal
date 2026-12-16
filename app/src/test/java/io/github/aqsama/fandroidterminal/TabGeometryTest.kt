@@ -4,15 +4,37 @@ package io.github.aqsama.fandroidterminal
 import org.junit.Assert.*
 import org.junit.Test
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
+import io.github.aqsama.fandroidterminal.runtime.ExecutionMode
+import io.github.aqsama.fandroidterminal.sessions.SessionStatus
 import io.github.aqsama.fandroidterminal.runtime.QuickKeyLayout
 
 class TabGeometryTest {
-    @Test fun ordinalsStayRecognizableInShortChrome() {
-        assertEquals("#10", tabTitle("Terminal 10", true))
-        assertEquals("Terminal 10", tabTitle("Terminal 10", false))
-        assertEquals("Terminal logs", tabTitle("Terminal logs", true))
-        assertEquals("Terminal ", tabTitle("Terminal ", true))
-        assertEquals("shell", tabTitle("shell", true))
+    private fun model(active: SessionListEntry, vararg others: SessionListEntry): StudioModel {
+        val tabs = (listOf(active) + others).map { WorkspaceTab(it, "Guest", null, it.mode.identity) }
+        return StudioModel(tabs.first(), tabs, emptyList(), 0, null, true, false, null, null,
+            false, Color.Black, Color.White)
+    }
+
+    private val active = SessionListEntry("live", "Shell", "d1", false, SessionStatus.Running)
+    private val peer = active.copy(id = "peer")
+
+    @Test fun excludedPeersNeverBecomeQuickSwitchTargets() {
+        val excluded = arrayOf(peer.copy(archived = true), peer.copy(status = SessionStatus.Exited(0)),
+            peer.copy(environmentId = "d2"), peer.copy(mode = ExecutionMode.Chroot), active)
+        assertNull(model(active, *excluded).previousPeer(listOf("peer")))
+        assertNull(model(active.copy(mode = ExecutionMode.Chroot), peer.copy(mode = ExecutionMode.Chroot))
+            .previousPeer(emptyList()))
+        assertNull(model(active, peer).copy(current = null).previousPeer(emptyList()))
+    }
+
+    @Test fun mostRecentEligiblePeerWinsEvenAfterCrossingGuests() {
+        val recent = peer.copy(id = "recent")
+        val other = peer.copy(environmentId = "u1", id = "another")
+        val studio = model(active, peer, other, recent)
+        assertSame(recent, studio.previousPeer(listOf("another", "recent", "peer")))
+        assertSame(peer, studio.previousPeer(listOf("closed")))
+        assertSame(peer, studio.previousPeer(listOf("recent", "peer").reversed()))
     }
 
     private val stock = QuickKeyLayout.parse(QuickKeyLayout.DEFAULT)
@@ -67,17 +89,5 @@ class TabGeometryTest {
         assertFalse(rows.keyboardInExpanded)
         assertFalse(rows.compactStockKeys)
         assertEquals(custom.always, dockKeyPages(rows.primary, rows.primaryWidth, keyWidths).flatten())
-    }
-
-    @Test fun activeWinsAndOverflowAlwaysFits() {
-        for (size in 2..12) for (budget in 156..980 step 8) {
-            val priority = (size - 1 downTo 0).toList()
-            val widths = fitTabStrip(IntArray(size) { 104 }, IntArray(size) { 158 }, priority, budget, 52, 4)
-            val count = widths.count { it > 0 }
-            assertTrue(widths.last() > 0)
-            assertTrue(widths.all { it in 0..158 })
-            val total = widths.sum() + (count - 1) * 4 + if (count < size) 56 else 0
-            assertTrue("budget $budget consumed $total", total <= budget)
-        }
     }
 }

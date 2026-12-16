@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="live_review_edit">مراجعة الجلسات للتعديل</string>
-    <string name="live_context_text_limit">معاينة نصوص ⁦UTF-8⁩ حتى ⁦64 KiB⁩.</string>
     <plurals name="live_context_blocker_count">
         <item quantity="zero">لا جلسات تحتاج إلى إغلاق</item>
         <item quantity="one">جلسة واحدة تحتاج إلى إغلاق</item>
@@ -21,8 +19,19 @@
     <string name="live_context_copy_path">نسخ المسار</string>
     <string name="live_context_clip_label">مسار في طرفية البيئة</string>
     <string name="live_context_return_terminal">العودة إلى الطرفية</string>
-    <string name="live_context_path_help">يمكنك التعديل في طرفية هذه البيئة دون إيقاف الجلسات.</string>
     <string name="live_context_copied">نُسخ المسار كوسيط واحد لأمر في الطرفية.</string>
     <string name="live_context_copy_failed">تعذّر نسخ المسار.</string>
-    <string name="live_context_edit_lock">يتطلب محرّر التطبيق وصولًا حصريًا إلى الملفات لتجنّب تعارض التعديلات.</string>
+    <string name="live_context_review_app">التعديل في التطبيق · %1$s</string>
+    <string name="live_context_edit_terminal">التعديل في الطرفية</string>
+    <string name="live_context_session_cap">كل خانات الجلسات (%1$d) مشغولة. استخدم طرفية مفتوحة.</string>
+    <string name="live_context_launch_busy">البيئة مشغولة. استخدم طرفية مفتوحة أو جرّب مجددًا.</string>
+    <string name="live_context_check_editor">جارٍ التحقق من محرّرات البيئة…</string>
+    <string name="live_context_no_editor">لم يُعثر على محرّر مدعوم. يبحث هذا الاختصار عن ⁦Nano⁩ أو ⁦Vim⁩ أو ⁦BusyBox vi⁩.</string>
+    <string name="live_context_editor_unchecked">تعذّر التحقق من المحرّرات بأمان. حدّث المعاينة وجرّب مجددًا.</string>
+    <string name="live_context_editor_fallback">يمكنك نسخ المسار أو العودة إلى الطرفية.</string>
+    <string name="live_context_editor_stale">تغيّر الملف أو تعذّر التحقق منه. حدّث المعاينة قبل فتح المحرّر.</string>
+    <string name="live_context_open_editor">فتح المحرّر</string>
+    <string name="live_context_editor_guest">البيئة: %1$s</string>
+    <string name="live_context_editor_program">محرّر البيئة</string>
+    <string name="live_context_editor_mode">يفتح الملف في جلسة ⁦PRoot⁩ عادية جديدة. تستمر الجلسات المفتوحة في العمل، ولا يُثبَّت أي برنامج.</string>
 </resources>

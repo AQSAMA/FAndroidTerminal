@@ -107,6 +107,9 @@ internal fun WorkspaceSidebarContent(
             selectedEnv = selectedSession?.environmentId?.let { envById[it] },
             selectedEnvName = selectedSession?.let { contextName(it.environmentId) },
             totalSessions = sessions.size,
+            archivedRunning = sessions.count {
+                it.archived && it.status == io.github.aqsama.fandroidterminal.sessions.SessionStatus.Running
+            },
             onSelectCurrent = { selectedSession?.let { select(it.id) } },
         )
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
@@ -222,78 +225,43 @@ private fun SidebarHeader(
     selectedEnv: LinuxEnvironment?,
     selectedEnvName: String?,
     totalSessions: Int,
+    archivedRunning: Int,
     onSelectCurrent: () -> Unit,
 ) {
+    val scheme = MaterialTheme.colorScheme
     val atLimit = totalSessions >= SESSION_LIMIT
-    val capacityA11y = stringResource(R.string.sidebar_session_capacity, totalSessions, SESSION_LIMIT)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 14.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(10.dp))
-                .clickable(enabled = selectedSession != null, onClick = onSelectCurrent)
-                .padding(vertical = 4.dp, horizontal = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (selectedSession != null) {
-                val tint = contextColor(selectedEnv?.distribution)
-                Icon(
-                    painterResource(contextIcon(selectedEnv?.distribution)),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = tint,
-                )
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = selectedSession.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (!selectedEnvName.isNullOrBlank()) Text(
-                        text = selectedEnvName,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+    val capacity = stringResource(R.string.sidebar_session_capacity, totalSessions, SESSION_LIMIT)
+    val current = if (selectedSession == null) stringResource(R.string.sessions_label)
+        else stringResource(R.string.pick_current, selectedSession.title)
+    Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.weight(1f).clip(MaterialTheme.shapes.medium)
+            .clickable(enabled = selectedSession != null, role = Role.Button, onClick = onSelectCurrent)
+            .heightIn(min = 48.dp).padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(painterResource(if (selectedSession == null) R.drawable.ic_terminal else R.drawable.ic_back),
+                null, Modifier.size(19.dp), tint = scheme.primary)
+            Column(Modifier.weight(1f)) {
+                Text(current, style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!selectedEnvName.isNullOrBlank()) Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(painterResource(contextIcon(selectedEnv?.distribution)), null, Modifier.size(14.dp),
+                        tint = contextColor(selectedEnv?.distribution))
+                    Text(selectedEnvName, style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-            } else {
-                Icon(
-                    painterResource(R.drawable.ic_terminal),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    text = stringResource(R.string.sessions_label),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                )
             }
         }
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = if (atLimit) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-            modifier = Modifier.clearAndSetSemantics { contentDescription = capacityA11y },
-        ) {
-            val capacityInk = if (atLimit) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant
-            Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(ltr("$totalSessions/$SESSION_LIMIT"), style = MaterialTheme.typography.labelMedium,
-                    fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium, color = capacityInk, maxLines = 1)
-                Text(stringResource(R.string.routes_sessions_label), style = MaterialTheme.typography.labelSmall,
-                    color = capacityInk, maxLines = 1)
+        Surface(shape = MaterialTheme.shapes.medium,
+            color = if (atLimit) scheme.errorContainer else scheme.surfaceContainerHigh) {
+            Column(Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(ltr("$totalSessions/$SESSION_LIMIT"), Modifier.clearAndSetSemantics { contentDescription = capacity },
+                    style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace)
+                Text(if (archivedRunning == 0) stringResource(R.string.routes_sessions_label)
+                    else stringResource(R.string.pick_archived_count, archivedRunning),
+                    style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

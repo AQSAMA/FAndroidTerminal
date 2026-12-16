@@ -14,10 +14,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -33,8 +35,8 @@ internal fun SettingsColumn(horizontalPadding: Dp = 16.dp, content: @Composable 
         val margin = if (maxWidth < 360.dp) minOf(12.dp, horizontalPadding) else horizontalPadding
         Column(
             Modifier.widthIn(max = 720.dp).fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(start = margin, end = margin, top = if (compact) 6.dp else 14.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(if (compact) 14.dp else 20.dp),
+                .padding(start = margin, end = margin, top = if (compact) 4.dp else 10.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 16.dp),
             content = content,
         )
     }
@@ -42,10 +44,12 @@ internal fun SettingsColumn(horizontalPadding: Dp = 16.dp, content: @Composable 
 
 @Composable
 internal fun SettingsHeading(title: String, icon: Int? = null) {
-    Row(Modifier.padding(start = 4.dp).semantics(mergeDescendants = true) { heading() },
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp).semantics(mergeDescendants = true) { heading() },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (icon != null) Icon(painterResource(icon), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-        Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary)
+        HorizontalDivider(Modifier.weight(1f))
     }
 }
 
@@ -56,7 +60,7 @@ internal fun SettingsHint(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 internal fun SettingsGroup(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (title != null) SettingsHeading(title)
         ConnectedGroup(Modifier.fillMaxWidth(), content)
     }
@@ -65,7 +69,7 @@ internal fun SettingsGroup(title: String? = null, content: @Composable ColumnSco
 @Composable
 internal fun RowIcon(icon: Int) {
     Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.primary.copy(alpha = .10f)) {
-        Icon(painterResource(icon), null, Modifier.padding(8.dp).size(20.dp), tint = MaterialTheme.colorScheme.primary)
+        Icon(painterResource(icon), null, Modifier.padding(6.dp).size(20.dp), tint = MaterialTheme.colorScheme.primary)
     }
 }
 
@@ -73,16 +77,18 @@ internal fun RowIcon(icon: Int) {
 @Composable
 internal fun SettingsRow(
     title: String, modifier: Modifier = Modifier, summary: String? = null, icon: Int? = null,
-    highlight: Boolean = false, enabled: Boolean = true, trailing: @Composable () -> Unit = {},
+    highlight: Boolean = false, enabled: Boolean = true,
+    container: Color = MaterialTheme.colorScheme.surfaceContainerLow, trailing: @Composable () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val scale = LocalDensity.current.fontScale
-    Surface(color = colors.surfaceContainerLow) {
-        Row(modifier.fillMaxWidth().heightIn(min = 56.dp)
-            .padding(horizontal = if (scale > 1.2f) 12.dp else 16.dp, vertical = 12.dp),
+    Surface(color = container) {
+        Row(modifier.fillMaxWidth().heightIn(min = if (summary.isNullOrBlank()) 48.dp else 56.dp)
+            .padding(horizontal = if (scale > 1.2f) 10.dp else 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (icon != null && scale < 1.3f) RowIcon(icon)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (icon != null && scale < 1.3f) Icon(painterResource(icon), null, Modifier.size(22.dp),
+                tint = if (enabled) colors.primary else colors.onSurfaceVariant)
+            Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium,
                     color = if (enabled) colors.onSurface else colors.onSurfaceVariant)
                 if (!summary.isNullOrBlank()) {
@@ -97,7 +103,9 @@ internal fun SettingsRow(
 
 @Composable
 internal fun NavigationRow(icon: Int, title: String, summary: String? = null, onClick: () -> Unit) {
-    SettingsRow(title, Modifier.clickable(role = Role.Button, onClick = onClick), summary, icon) {
+    // Links read as a flat index. Reserve the connected tonal surfaces for controls.
+    SettingsRow(title, Modifier.clickable(role = Role.Button, onClick = onClick), summary, icon,
+        container = MaterialTheme.colorScheme.surface) {
         Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -188,7 +196,7 @@ internal fun SettingsDetails(title: String, content: @Composable ColumnScope.() 
     var open by rememberSaveable { mutableStateOf(false) }
     val state = stringResource(if (open) R.string.keys_row_expanded_state else R.string.keys_row_collapsed_state)
     Column(Modifier.fillMaxWidth().semantics { isTraversalGroup = true }) {
-        TextButton({ open = !open }, Modifier.fillMaxWidth().semantics { stateDescription = state }) {
+        TextButton({ open = !open }, Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { stateDescription = state }) {
             Text(title, Modifier.weight(1f))
             Icon(painterResource(if (open) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down), null)
         }

@@ -72,6 +72,11 @@ internal class TerminalModifiers : ModifierManager {
     override fun isAltActive() = alt != KeyState.Off
     override fun isShiftActive() = false
     override fun clearTransients() { if (ctrl == KeyState.Armed) ctrl = KeyState.Off; if (alt == KeyState.Armed) alt = KeyState.Off }
+    fun disarm() {
+        ctrl = KeyState.Off
+        alt = KeyState.Off
+        lastTap = 0L to ""
+    }
     fun mask() = (if (isCtrlActive()) 4 else 0) or (if (isAltActive()) 2 else 0)
 }
 
@@ -431,10 +436,10 @@ internal fun TextSizeDialog(size: Int, change: (Int) -> Unit, dismiss: () -> Uni
 
 /** Deliberate command composition: multi-line text, reviewed before it is sent. */
 @Composable
-internal fun CommandDraftSheet(draft: CommandDraft, identity: String, enabled: Boolean, dismiss: () -> Unit, send: (String) -> Unit) {
+internal fun CommandDraftSheet(draft: CommandDraft, identity: String, enabled: Boolean, dismiss: () -> Unit, authority: String, send: (String) -> Unit) {
     var limitError by remember(draft) { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
-    CommandSurface(stringResource(R.string.write_command), identity, dismiss) {
+    CommandSurface(stringResource(R.string.write_command), identity, dismiss, authority) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedTextField(draft.text, {
                 limitError = it.toByteArray(Charsets.UTF_8).size > 8192

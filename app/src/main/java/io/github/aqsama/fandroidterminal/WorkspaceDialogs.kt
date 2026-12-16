@@ -27,6 +27,31 @@ internal fun Overlays(controller: WorkspaceController, workspace: WorkspaceState
     val dismiss = { controller.overlay = null }
     when (val overlay = controller.overlay) {
         null -> Unit
+        is Overlay.ReturnOwner -> ModalBottomSheet(onDismissRequest = dismiss) {
+            // Returning from a guest file must never silently select an unrelated or privileged shell.
+            val guest = environments.firstOrNull { it.id == overlay.guestId }
+            val candidates = sessions.filter { session ->
+                session.environmentId == overlay.guestId &&
+                    session.mode == io.github.aqsama.fandroidterminal.runtime.ExecutionMode.PRoot
+            }.mapNotNull { session ->
+                key(session.id) {
+                    session.takeIf { session.status.collectAsStateWithLifecycle().value == SessionStatus.Running }
+                }
+            }
+            Column(Modifier.padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) {
+                SheetHeader(guest?.name ?: stringResource(R.string.environment_files), dismiss)
+                if (candidates.isEmpty()) Text(stringResource(R.string.pick_owner_gone), Modifier.padding(bottom = 16.dp))
+                candidates.forEach { owner ->
+                    StudioAction(R.drawable.ic_terminal, owner.title, detail = if (owner.archived)
+                        stringResource(R.string.pick_resume_archived) else owner.executionIdentity) {
+                        if (owner.status.value == SessionStatus.Running && controller.session(owner.id) === owner) {
+                            controller.select(owner)
+                        } else dismiss()
+                    }
+                }
+                TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel_label)) }
+            }
+        }
         is Overlay.Owners -> ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             val owned = sessions.filter { it.environmentId == overlay.environmentId }
             val name = environments.firstOrNull { it.id == overlay.environmentId }?.name ?: stringResource(R.string.android_shell)
@@ -80,7 +105,8 @@ internal fun Overlays(controller: WorkspaceController, workspace: WorkspaceState
             selected?.let(controller::identity) ?: stringResource(R.string.no_selected_session), dismiss) {
             Switchboard(sessions.map { key(it.id) { it.listEntry() } }, selected?.id,
                 selected?.environmentId, { id -> sessions.firstOrNull { it.id == id }?.let { dismiss(); controller.select(it) } },
-                { screen -> dismiss(); controller.navigator.push(screen) }, { controller.overlay = Overlay.Commands(selected?.id) }, environments)
+                { screen -> dismiss(); controller.navigator.push(screen) }, { controller.overlay = Overlay.Commands(selected?.id) }, environments,
+                recent = workspace.recentSessionIds, manageSessions = { dismiss(); controller.drawerRequests++ })
         }
         is Overlay.Commands -> key(overlay.sessionId) {
             // A launch completion or reconnection must never re-target a command being edited.
@@ -90,11 +116,11 @@ internal fun Overlays(controller: WorkspaceController, workspace: WorkspaceState
                 { owner?.let { controller.overlay = Overlay.ComposeCommand(it.id) } },
                 { dismiss(); controller.navigator.push(Screen.TerminalBehavior) },
                 { command -> owner?.let { controller.overlay = Overlay.Send(it.id, command, run = true, fromDraft = false) } },
-                launchers = { dismiss(); controller.navigator.push(Screen.Launchers) })
+                launchers = { dismiss(); controller.navigator.push(Screen.Launchers) }, authority = owner?.executionIdentity)
         }
         is Overlay.ComposeCommand -> if (selected != null && overlay.sessionId == selected.id) {
             CommandDraftSheet(workspace.command(selected.id), controller.identity(selected),
-                selected.status.collectAsStateWithLifecycle().value == SessionStatus.Running, dismiss) { command ->
+                selected.status.collectAsStateWithLifecycle().value == SessionStatus.Running, dismiss, selected.executionIdentity) { command ->
                 controller.overlay = Overlay.Send(selected.id, command, run = true, fromDraft = true)
             }
         } else LaunchedEffect(overlay) { dismiss() }
@@ -151,6 +177,7 @@ internal fun Overlays(controller: WorkspaceController, workspace: WorkspaceState
                 title = { Text(stringResource(if (!overlay.run) R.string.paste_multiple_lines else if (overlay.fromDraft) R.string.run_command else R.string.run_saved_command)) },
                 text = {
                     Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (target != null) CommandAuthority(target.executionIdentity)
                         Text(target?.let(controller::identity) ?: stringResource(R.string.no_selected_session), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                         Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
                             Text(overlay.text.take(previewLimit), Modifier.fillMaxWidth().padding(12.dp), fontFamily = FontFamily.Monospace,

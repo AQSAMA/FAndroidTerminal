@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 /** Modal surfaces above the workspace. Only one is shown at a time. */
 sealed interface Overlay {
     data object Switchboard : Overlay
+    data class ReturnOwner(val guestId: String) : Overlay
     data class Commands(val sessionId: String?) : Overlay
     data class ComposeCommand(val sessionId: String) : Overlay
     data class Close(val sessionId: String) : Overlay
@@ -81,12 +82,21 @@ class WorkspaceController(
         navigator.home()
     }
 
-    fun cycle(step: Int) {
-        val active = sessionList.filterNot { it.archived }
-        if (active.isEmpty()) return
-        val id = selected(active)?.id
-        val index = active.indexOfFirst { it.id == id }.coerceAtLeast(0)
-        selectedId = active[Math.floorMod(index + step % active.size, active.size)].id
+    /** A callback from an old input view cannot acquire the replacement session. */
+    fun acceptsInput(source: TerminalSession): Boolean =
+        overlay == null && navigator.current == Screen.Terminal && !source.archived &&
+            selected(sessionList) === source && source.status.value == SessionStatus.Running
+
+    fun cycle(source: TerminalSession, step: Int) {
+        if (!acceptsInput(source) || source.mode.needsProvider) return
+        val peers = sessionList.filter {
+            it.environmentId == source.environmentId && it.mode == source.mode &&
+                !it.archived && it.status.value == SessionStatus.Running
+        }
+        val index = peers.indexOfFirst { it === source }
+        if (index >= 0 && peers.size > 1) {
+            selectedId = peers[Math.floorMod(index + step % peers.size, peers.size)].id
+        }
     }
 
     /** Shortcut opens a sandboxed session. Elevated modes require an explicit chooser action. */
@@ -151,7 +161,7 @@ class WorkspaceController(
                 it.mode == ExecutionMode.PRoot && it.status.value == SessionStatus.Running
         }
         val owner = visible.firstOrNull { it.id == selectedId } ?: visible.lastOrNull()
-        if (owner != null) select(owner) else navigator.home()
+        if (owner != null) select(owner) else overlay = Overlay.ReturnOwner(environmentId)
     }
 
     /** Prefer an existing foreground terminal; do not start another when all are archived. */
@@ -166,12 +176,8 @@ class WorkspaceController(
     fun close(session: TerminalSession) { service?.sessions?.remove(session.id) }
 
     /** Read plain text only. Never open a provider URI or turn a copied Intent into shell input. */
-    fun paste(selection: org.connectbot.terminal.SelectionController? = null) {
-        val target = selected(sessionList) ?: return
-        if (target.status.value != SessionStatus.Running) {
-            error = resources.getString(R.string.session_finished_input)
-            return
-        }
+    fun paste(target: TerminalSession, selection: org.connectbot.terminal.SelectionController? = null) {
+        if (!acceptsInput(target)) return
         val item = try {
             context.getSystemService(ClipboardManager::class.java).primaryClip
                 ?.takeIf { it.itemCount > 0 }?.getItemAt(0)
@@ -181,6 +187,7 @@ class WorkspaceController(
             error = resources.getString(R.string.clipboard_plain_only)
             return
         }
+        if (!acceptsInput(target)) return
         when (InputReview.paste(text, preferences.confirmMultilinePaste)) {
             InputReview.Decision.Unsafe -> error = resources.getString(R.string.clipboard_hidden)
             InputReview.Decision.TooLarge -> error = resources.getString(R.string.paste_too_large)
