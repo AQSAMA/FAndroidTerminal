@@ -12,6 +12,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import io.github.aqsama.fandroidterminal.sessions.TerminalService
+import org.robolectric.Robolectric
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -74,7 +79,7 @@ class Screenshots {
             showLinuxHint = false, progress = null, actions = noActions) {
             Column(Modifier.fillMaxSize()) {
                 val scheme = TerminalSchemes.get(prefs.palette)
-                TerminalPreview(scheme, prefs.terminalFont, prefs.font, Modifier.weight(1f).fillMaxWidth().padding(horizontal = 6.dp))
+                TerminalPreview(scheme, prefs.terminalFont, prefs.font, Modifier.weight(1f).fillMaxWidth())
                 TerminalKeyControls(QuickKeyLayout.parse(prefs.keys), true, remember { TerminalModifiers() }, null,
                     DockActions({}, {}, {}, {}, {}, toggleKeyboard = {}, imeVisible = false), initiallyExpanded = expanded)
             }
@@ -87,7 +92,7 @@ class Screenshots {
     @Config(sdk = [35], qualifiers = "ar-ldrtl-w411dp-h891dp-xxhdpi")
     @Test fun workspaceRtl() = shot("04-workspace-rtl", rtl = true, scheme = "TokyoNight") { Workspace(it) }
     @Test fun drawer() = shot("05-drawer") {
-        val alpineBusy = alpine.copy(state = "Downloading Linux image…")
+        val alpineBusy = alpine.copy(state = "Downloading Linux image: 62%")
         val drawerSessions = listOf(
             SessionListEntry("s1", "Shell 1", null, false, SessionStatus.Running, io.github.aqsama.fandroidterminal.runtime.ExecutionMode.Android),
             SessionListEntry("s6", "adb-bridge", null, false, SessionStatus.Running, io.github.aqsama.fandroidterminal.runtime.ExecutionMode.Shizuku),
@@ -119,7 +124,7 @@ class Screenshots {
     }
     @Config(sdk = [35], qualifiers = "ar-ldrtl-w411dp-h891dp-xxhdpi")
     @Test fun drawerRtl() = shot("05b-drawer-rtl", rtl = true) {
-        val alpineBusy = alpine.copy(state = "جارٍ تنزيل صورة Linux…")
+        val alpineBusy = alpine.copy(state = "جارٍ تنزيل صورة Linux: 62%")
         val drawerSessions = listOf(
             SessionListEntry("s1", "Shell 1", null, false, SessionStatus.Running, io.github.aqsama.fandroidterminal.runtime.ExecutionMode.Root),
             SessionListEntry("s2", "Terminal 1", "d1", false, SessionStatus.Running, io.github.aqsama.fandroidterminal.runtime.ExecutionMode.PRoot),
@@ -153,10 +158,83 @@ class Screenshots {
     @Test fun environments() = shot("11-environments") {
         Column {
             ScreenBar("Environments", R.drawable.ic_environments, {})
-            EnvironmentList(listOf(debian, ubuntu, alpine), mapOf(null to 1, "d1" to 2, "u1" to 1), 1, mapOf("a1" to "Downloading Alpine…"), true,
+            EnvironmentList(listOf(debian, ubuntu, alpine), mapOf(null to 1, "d1" to 2, "u1" to 1), 1, mapOf("a1" to "Downloading Alpine: 45%"), true,
                 dismissError = {}, install = {}, restore = {}, restoreDetails = {}, open = {}, files = {}, settings = {}, manageSessions = {}, action = { _, _ -> }, cancel = {})
         }
     }
     @Config(sdk = [35], qualifiers = "ar-ldrtl-w411dp-h891dp-xxhdpi")
     @Test fun settingsRtl() = shot("12-settings-rtl", rtl = true) { prefs -> Column { ScreenBar(androidx.compose.ui.res.stringResource(R.string.settings_label), R.drawable.ic_settings, {}); SettingsHome(prefs, 3) {} } }
+
+    private fun destination(name: String, screen: Screen, dark: Boolean = true, rtl: Boolean = false, scale: Float = 1f,
+        content: @Composable (Preferences) -> Unit) = shot(name, dark, rtl) { prefs ->
+        val current = LocalDensity.current
+        CompositionLocalProvider(LocalDensity provides Density(current.density, scale)) {
+            Column(Modifier.fillMaxSize()) {
+                ScreenBar(stringResource(screen.titleRes), screen.iconRes, {})
+                Box(Modifier.weight(1f)) { content(prefs) }
+            }
+        }
+    }
+
+    @Test fun switcher() = shot("13-switcher") {
+        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+            StudioHeading(stringResource(R.string.jump_title))
+            Switchboard(sessions.filterNot { it.archived }, "s2", "d1", {}, {}, {})
+        }
+    }
+
+    @Test fun vm() = destination("14-linux-vm", Screen.Unkernel) {
+        UnkernelLaunch(remember { UnkernelOwner().apply { state = UnkernelImage.State.Missing } }, {})
+    }
+
+    @Config(sdk = [35], qualifiers = "ar-ldrtl-w360dp-h740dp-xhdpi")
+    @Test fun vmArabic() = destination("15-linux-vm-ar", Screen.Unkernel, dark = false, rtl = true) {
+        UnkernelLaunch(remember { UnkernelOwner().apply { state = UnkernelImage.State.Ready } }, {})
+    }
+
+    @Test fun tools() = destination("16-device", Screen.Device) { DeviceToolsScreen {} }
+    @Test fun launchers() = destination("17-launchers", Screen.Launchers) {
+        LauncherScreen(it, listOf(debian), {}, { false }, packages = {})
+    }
+    @Test fun about() = destination("18-about", Screen.About) { AboutSettings {} }
+    @Test fun mode() = destination("19-access", Screen.Access) { SettingsColumn { WorkingModeSettings(listOf(debian)) } }
+
+    @Config(sdk = [35], qualifiers = "w320dp-h640dp-xhdpi")
+    @Test fun compactSettings() = destination("20-compact-settings", Screen.Settings, dark = false, scale = 1.35f) {
+        SettingsHome(it, 0) {}
+    }
+    @Config(sdk = [35], qualifiers = "w320dp-h640dp-xhdpi")
+    @Test fun compactWorkspace() = shot("21-compact-workspace") { Workspace(it) }
+    @Config(sdk = [35], qualifiers = "w740dp-h360dp-land-xhdpi")
+    @Test fun landscapeWorkspace() = shot("22-landscape") { Workspace(it) }
+    @Test fun guest() = shot("23-guest") {
+        Column {
+            ScreenBar(debian.name, Screen.Environments.iconRes, {})
+            GuestSettingsContent(debian, 1, emptyMap(), {}) { _, _ -> }
+        }
+    }
+    @Test fun newLinux() = destination("24-new-linux", Screen.Environments, dark = false) {
+        EnvironmentList(emptyList(), emptyMap(), 0, emptyMap(), true, dismissError = {}, install = {}, restore = {},
+            restoreDetails = {}, open = {}, files = {}, settings = {}, manageSessions = {}, action = { _, _ -> }, cancel = {})
+    }
+
+    /** The service is created, never started: no native session or network operation is launched. */
+    private fun serviceScreen(name: String, screen: Screen, content: @Composable (TerminalService, Preferences) -> Unit) {
+        val controller = Robolectric.buildService(TerminalService::class.java).create()
+        try {
+            destination(name, screen) { content(controller.get(), it) }
+        } finally {
+            controller.destroy()
+        }
+    }
+
+    @Test fun backups() = serviceScreen("25-backup", Screen.Backup) { service, prefs ->
+        BackupScreen(service, prefs, remember { WorkspaceState() })
+    }
+    @Test fun emptyPackages() = serviceScreen("26-packages-empty", Screen.Packages()) { service, _ ->
+        PackageScreen(service, environmentsPage = {}, manageSessions = {})
+    }
+    @Test fun guestDefaults() = serviceScreen("27-defaults", Screen.GuestDefaults) { service, _ ->
+        GuestDefaultsScreen(service.environments.defaults)
+    }
 }

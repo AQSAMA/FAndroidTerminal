@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>boot</title>
+<link rel="stylesheet" href="xterm.css">
+<link rel="stylesheet" href="console.css">
+<script type="module" src="console.mjs"></script>
+</head>
+<body>
+<header><span id="light"></span><strong id="status" role="status">Alpine · Linux</strong>
+<button type="button" id="packages" disabled>Packages</button></header>
+<div id="message" role="alert" hidden></div>
+<main id="surface" dir="ltr"></main>
+<footer dir="ltr">
+<button id="esc">Esc</button><button id="tab">Tab</button>
+<button id="ctrl" aria-pressed="false">Ctrl</button>
+<button id="left" aria-label="Left">←</button><button id="up" aria-label="Up">↑</button>
+<button id="down" aria-label="Down">↓</button><button id="right" aria-label="Right">→</button>
+<button id="enter" aria-label="Enter">↵</button>
+</footer>
+<dialog id="manager" aria-labelledby="title">
+<div class="row"><h2 id="title">Alpine packages</h2><button id="close" aria-label="Close">×</button></div>
+<p id="about"></p>
+<form id="add">
+<label id="label" for="name">Package name</label>
+<div class="row"><input id="name" dir="ltr" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="80" placeholder="python3" required pattern="[a-z0-9][a-z0-9._+\-]{0,79}">
+<button class="primary" id="install">Install</button></div>
+</form>
+<div class="row"><button id="update">Refresh index</button><button id="upgrade">Upgrade all</button></div>
+<pre id="response" dir="ltr" aria-live="polite"></pre>
+</dialog>
+</body>
+</html>

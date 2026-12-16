@@ -9,6 +9,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 sealed interface Screen {
     data object Terminal : Screen
     data object Device : Screen
+    data object Unkernel : Screen
     data object Environments : Screen
     data class Environment(val id: String) : Screen
     data class Files(val id: String) : Screen
@@ -29,6 +30,7 @@ sealed interface Screen {
         is Files -> "Files\u0000$id"
         is Packages -> "Packages\u0000${environmentId.orEmpty()}\u0000$query"
         Device -> "Device"
+        Unkernel -> "Unkernel"
         Terminal -> "Terminal"; Environments -> "Environments"; Launchers -> "Launchers"; Backup -> "Backup"
         Settings -> "Settings"; Appearance -> "Appearance"; Keyboard -> "Keyboard"; TerminalBehavior -> "TerminalBehavior"
         Access -> "Access"; GuestDefaults -> "GuestDefaults"; About -> "About"
@@ -39,6 +41,7 @@ sealed interface Screen {
             val parts = value.split('\u0000')
             return when (parts[0]) {
                 "Device" -> Device
+                "Unkernel" -> Unkernel
                 "Environment" -> Environment(parts[1])
                 "Files" -> Files(parts[1])
                 "Packages" -> Packages(parts[1].ifEmpty { null }, parts.getOrElse(2) { "" })

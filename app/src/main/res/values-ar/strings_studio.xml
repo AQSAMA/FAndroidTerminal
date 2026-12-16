@@ -16,4 +16,5 @@
     <string name="studio_device_modes">تحكّم في أندرويد دون كتابة أوامر.</string>
     <string name="studio_guide">ابحث عن الأدوات، أو افتح جلسة، أو غيّر مظهر الطرفية.</string>
     <string name="remove_saved_command">إزالة الأمر المحفوظ؟</string>
+    <string name="studio_vm_summary">ألباين · unkernel · قرص خاص</string>
 </resources>

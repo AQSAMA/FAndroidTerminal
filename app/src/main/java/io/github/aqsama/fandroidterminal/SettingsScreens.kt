@@ -62,6 +62,7 @@ internal fun SettingsHome(preferences: Preferences, environmentCount: Int, open:
         ),
         R.string.studio_system to listOf(
             Screen.Device to stringResource(R.string.device_tools_summary),
+            Screen.Unkernel to stringResource(R.string.studio_vm_summary),
             Screen.Environments to stringResource(R.string.settings_environment_count, environmentCount),
             Screen.GuestDefaults to stringResource(R.string.guest_defaults_summary),
             Screen.Access to stringResource(R.string.working_mode_summary),

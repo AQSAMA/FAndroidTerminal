@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="unkernel_title">لينكس الافتراضي</string>
+    <string name="unkernel_summary">شغّل لينكس داخل جهاز افتراضي مستقل. تبقى الملفات والأدوات المثبّتة على قرصه الخاص، ولا يمكنه التحكم بأندرويد.</string>
+    <string name="unkernel_packages">السماح بتنزيل حزم ألباين</string>
+    <string name="unkernel_packages_hint">لهذه الجلسة فقط، يمكنك تثبيت أدوات لينكس وتحديثها من مستودع ألباين. تبقى بقية اتصالات الشبكة معطّلة.</string>
+    <string name="unkernel_download">يُنَزّل التطبيق ملفين بحجم ١٧٫٤ م.ب من إصدار ‎unkernel‎ الرسمي على ‎GitHub‎ ويتحقق منهما. يلزم ‎Android System WebView‎ مع دعم ‎WebAssembly JSPI‎.</string>
+    <string name="unkernel_updates">تأتي تحديثات بيئة التشغيل مع إصدارات التطبيق الجديدة. لتحديث أدوات ألباين، افتح «الحزم» داخل الجهاز الافتراضي.</string>
+    <string name="unkernel_install">تثبيت وتشغيل</string>
+    <string name="unkernel_start">تشغيل لينكس</string>
+    <string name="unkernel_repair">إصلاح بيئة التشغيل وبدء الجلسة</string>
+    <string name="unkernel_update">تحديث بيئة التشغيل وبدء الجلسة</string>
+    <string name="unkernel_installing">جارٍ التنزيل والتحقق…</string>
+    <string name="unkernel_verifying">جارٍ التحقق من بيئة التشغيل…</string>
+    <string name="unkernel_install_failed">تعذّر تنزيل بيئة التشغيل أو التحقق منها. تحقق من الاتصال والمساحة المتاحة ثم أعد المحاولة.</string>
+    <string name="unkernel_webview">تعذّر تشغيل لينكس. حدّث ‎Android System WebView‎ ثم أعد المحاولة.</string>
+    <string name="unkernel_crashed">توقفت شاشة لينكس فجأة. أعد التشغيل لفتح آخر نسخة محفوظة من القرص.</string>
+    <string name="unkernel_stop_title">هل تريد إيقاف لينكس؟</string>
+    <string name="unkernel_stop_body">احفظ الملفات المفتوحة في المحرّر أولاً. ستتم كتابة التغييرات على القرص وإنهاء العمليات الجارية.</string>
+    <string name="unkernel_stop">حفظ القرص والإيقاف</string>
+    <string name="unkernel_unsaved">لم يؤكد لينكس الحفظ. تحقق من المساحة المتاحة ثم حاول إيقافه مجدداً.</string>
+    <string name="unkernel_busy">تجري الآن عملية على الحزم. انتظر حتى تنتهي ثم أوقف لينكس.</string>
+</resources>

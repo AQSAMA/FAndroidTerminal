@@ -165,6 +165,7 @@ private fun WorkspaceTopBar(current: WorkspaceTab?, wide: Boolean, canOpen: Bool
                     }
                     HorizontalDivider()
                 }
+                ActionMenuItem(stringResource(R.string.unkernel_title), R.drawable.ic_alpine) { menu = false; actions.navigate(Screen.Unkernel) }
                 ActionMenuItem(stringResource(R.string.device_tools_title), R.drawable.ic_tools) { menu = false; actions.navigate(Screen.Device) }
                 ActionMenuItem(stringResource(R.string.settings_label), R.drawable.ic_settings) { menu = false; actions.navigate(Screen.Settings) }
             }
@@ -207,6 +208,9 @@ private fun SessionChooser(ready: List<LinuxEnvironment>, actions: WorkspaceActi
                 }
                 StudioAction(R.drawable.ic_environments, stringResource(R.string.manage_environments)) {
                     dismiss(); actions.navigate(Screen.Environments)
+                }
+                StudioAction(R.drawable.ic_alpine, stringResource(R.string.unkernel_title), detail = stringResource(R.string.studio_vm_summary)) {
+                    dismiss(); actions.navigate(Screen.Unkernel)
                 }
                 var expanded by remember { mutableStateOf(false) }
                 TextButton(onClick = { expanded = !expanded }, Modifier.fillMaxWidth()) {
@@ -288,6 +292,7 @@ private fun EmptyWorkspace(hasArchived: Boolean, canOpen: Boolean, actions: Work
         Text(stringResource(if (hasArchived) R.string.archived_terminal_empty else R.string.open_terminal_hint), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Button(onClick = { actions.newSession(null, null) }, enabled = canOpen) { Icon(painterResource(R.drawable.ic_add), null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.new_android_shell)) }
         OutlinedButton(onClick = { actions.navigate(Screen.Environments) }) { Icon(painterResource(R.drawable.ic_environments), null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.manage_environments)) }
+        FilledTonalButton(onClick = { actions.navigate(Screen.Unkernel) }) { Icon(painterResource(R.drawable.ic_alpine), null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.unkernel_title)) }
         TextButton(onClick = actions.switchboard) { Text(stringResource(R.string.jump_title)) }
         if (hasArchived) TextButton(onClick = actions.openDrawer) { Text(stringResource(R.string.view_archived_sessions)) }
     }

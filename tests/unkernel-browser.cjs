@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// From repository root, after running scripts/prepare_unkernel.py app/build/generated/unkernelAssets:
+// node tests/unkernel-browser.cjs <directory with pinned unkernel.wasm and alpine.erofs> [chromium]
+// Requires playwright, JSPI-capable Chromium, curl and access to the official Alpine CDN.
+const { chromium } = require('playwright');
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const { execFile } = require('node:child_process');
+const run = require('node:util').promisify(execFile);
+const stage = process.argv[2];
+const origin = 'https://unkernel.fandroid.invalid';
+const mirror = /^\/mirror\/alpine\/v3\.24\/(main|community)\/aarch64\/(?:APKINDEX\.tar\.gz|[a-zA-Z0-9][a-zA-Z0-9._+-]{0,180}\.apk)$/;
+const root = 'app/src/main/assets/unkernel/';
+const generated = 'app/build/generated/unkernelAssets/unkernel/';
+const pins = {
+  'unkernel.wasm': '462be42ae29e3b0797dbb49fd55bf1a092d8b7f31c4dcd781c42038edd52d61b',
+  'alpine.erofs': '562fe5903b78ff621cb06ba89c16a07a62eb951fbbad3a2873975a09541c28bc'
+};
+const mime = {mjs: 'application/javascript', wasm: 'application/wasm', html: 'text/html', css: 'text/css'};
+async function main() {
+  const browser = await chromium.launch({headless: true, executablePath: process.argv[3], args: ['--disable-gpu']});
+  try {
+    const page = await browser.newPage({viewport: {width: 394, height: 697}, deviceScaleFactor: 2});
+    page.on('pageerror', console.error);
+    page.on('console', message => { if (message.type() === 'error') console.error(message.text()); });
+    let online = true;
+    let network = 0;
+    await page.route('**/*', async route => {
+      const url = new URL(route.request().url());
+      assert.equal(url.origin, origin);
+      const file = url.pathname.slice(1);
+      if (mirror.test(url.pathname)) {
+        assert.ok(online, 'No network in offline guest');
+        network++;
+        const href = 'https://dl-cdn.alpinelinux.org' + url.pathname.slice(7);
+        console.log('GET', href);
+        try {
+          const {stdout} = await run('curl', ['--max-time', '45', '-fsS', href], {encoding: 'buffer', maxBuffer: 32 << 20});
+          return route.fulfill({body: stdout, contentType: 'application/octet-stream'});
+        } catch (e) {
+          console.error(e.message);
+          return route.fulfill({status: 502});
+        }
+      }
+      assert.match(file, /^[A-Za-z0-9.-]+$/);
+      let body;
+      if (Object.hasOwn(pins, file)) {
+        body = fs.readFileSync(path.join(stage, file));
+        assert.equal(crypto.createHash('sha256').update(body).digest('hex'), pins[file]);
+      } else {
+        body = fs.readFileSync((fs.existsSync(root + file) ? root : generated) + file);
+      }
+      // Test-only readout of xterm's displayed buffer, without a guest or Android bridge.
+      if (file === 'console.mjs') {
+        body = body.toString().replace('openGuest().catch(async e => {', 'openGuest().catch(async e => {console.error(e.stack);') +
+          '\nwindow.screenText=()=>Array.from({length:term.buffer.active.length},(_,i)=>term.buffer.active.getLine(i).translateToString(true)).join("\\n");';
+      }
+      return route.fulfill({body, contentType: mime[file.split('.').pop()] || 'application/octet-stream'});
+    });
+    async function boot() {
+      await page.goto(origin + '/index.html?packages=' + (online ? 'on' : 'off'));
+      await page.waitForFunction(() => document.title !== 'boot');
+      assert.equal(await page.title(), 'active', await page.locator('#message').textContent());
+    }
+    async function command(input, expected) {
+      await page.locator('.xterm-helper-textarea').focus();
+      await page.keyboard.type(input);
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(s => window.screenText().includes(s), expected);
+      console.log(await page.evaluate(() => window.screenText().trim().slice(-200)));
+    }
+    async function stop() {
+      await page.evaluate(() => window.requestSyncAndStop());
+      assert.equal(await page.title(), 'off');
+    }
+    await boot();
+    await command('echo $((37 * 37)) > ~/persist; cat ~/persist', '1369');
+    await page.click('#packages');
+    await page.click('#update');
+    await page.waitForFunction(() => !document.getElementById('install').disabled, null, {timeout: 185000});
+    console.log(await page.locator('#response').innerText());
+    assert.match(await page.locator('#response').innerText(), /^Saved/);
+    await page.fill('#name', 'tree');
+    await page.click('#install');
+    await page.waitForFunction(() => !document.getElementById('install').disabled, null, {timeout: 185000});
+    const result = await page.locator('#response').innerText();
+    console.log(result);
+    assert.match(result, /^Saved/);
+    assert.ok(network > 0);
+    await page.screenshot({path: path.join(stage, 'unkernel-packages.png')});
+    await page.click('#upgrade');
+    assert.equal(await page.locator('#upgrade').innerText(), 'Confirm upgrade');
+    await page.click('#upgrade');
+    await page.waitForFunction(() => !document.getElementById('upgrade').disabled, null, {timeout: 185000});
+    console.log(await page.locator('#response').innerText());
+    assert.match(await page.locator('#response').innerText(), /^Saved/);
+    assert.ok(await page.evaluate(() => window.closeManager()));
+    await stop();
+    online = false;
+    await boot();
+    await command('cat ~/persist; tree --version', 'tree v');
+    assert.ok(await page.evaluate(() => window.screenText().includes('1369')));
+    await command('uname -sr; cat /etc/alpine-release', '3.24.4');
+    await command('mkdir -p notes; mv persist notes/; tree notes', '1 file');
+    await page.waitForFunction(() => window.screenText().trim().endsWith('⇒'));
+    await page.screenshot({path: path.join(stage, 'unkernel-console.png')});
+    await page.click('#packages');
+    assert.ok(await page.locator('#add').isHidden());
+    assert.ok(await page.evaluate(() => window.closeManager()));
+    await stop();
+    await page.setViewportSize({width: 338, height: 420});
+    await page.goto(origin + '/index.html?packages=off&lang=ar&reader=on');
+    await page.waitForFunction(() => document.title === 'active');
+    assert.equal(await page.locator('html').getAttribute('dir'), 'rtl');
+    assert.equal(await page.locator('main').getAttribute('dir'), 'ltr');
+    await command('cat notes/persist', '1369');
+    await stop();
+    console.log('PASS: console input, apk update/add/upgrade, sync, offline reboot, persisted files, Arabic and screen reader mode');
+  } finally {
+    await browser.close();
+  }
+}
+main().catch(e => { console.error(e); process.exitCode = 1; });

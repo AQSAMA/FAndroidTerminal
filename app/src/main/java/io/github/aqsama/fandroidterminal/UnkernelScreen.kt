@@ -1,0 +1,272 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package io.github.aqsama.fandroidterminal
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.MutableContextWrapper
+import android.view.ViewGroup
+import android.webkit.WebView
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** A WebView holds a live VM, not just a document. Retain across rotation, but never the old Activity. */
+@SuppressLint("StaticFieldLeak")
+internal class UnkernelOwner : ViewModel() {
+    var state by mutableStateOf<UnkernelImage.State?>(null)
+    var packages by mutableStateOf(false)
+    var progress by mutableFloatStateOf(0f)
+    var installing by mutableStateOf(false)
+    var error by mutableIntStateOf(0)
+    var phase by mutableStateOf("")
+    var guest by mutableStateOf<WebView?>(null)
+    var confirm by mutableStateOf(false)
+    private var job: Job? = null
+    private var generation = 0
+
+    fun check(context: Context) {
+        if (state != null || installing) return
+        job = viewModelScope.launch {
+            try {
+                state = UnkernelImage.state(withContext(Dispatchers.IO) { context.noBackupFilesDir })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                state = UnkernelImage.State.Repair
+                error = R.string.unkernel_install_failed
+            }
+        }
+    }
+
+    fun start(context: Context) {
+        if (installing || state == null || guest != null) return
+        progress = 0f
+        error = 0
+        installing = true
+        job = viewModelScope.launch {
+            try {
+                val root = withContext(Dispatchers.IO) { context.noBackupFilesDir }
+                // An offline Start never silently downloads a missing/corrupt image.
+                val dir = if (state == UnkernelImage.State.Ready) {
+                    state = UnkernelImage.state(root)
+                    if (state != UnkernelImage.State.Ready) return@launch
+                    UnkernelImage.directory(root)
+                } else UnkernelImage.install(root) { progress = it }
+                state = UnkernelImage.State.Ready
+                phase = "boot"
+                val id = ++generation
+                guest = unkernelWebView(context, dir, packages) { status ->
+                    if (id == generation) phase = status
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                error = if (phase == "boot") R.string.unkernel_webview else R.string.unkernel_install_failed
+            } finally {
+                installing = false
+            }
+        }
+    }
+
+    fun cancel() { job?.cancel() }
+
+    fun close() {
+        generation++
+        val old = guest
+        guest = null
+        confirm = false
+        packages = false
+        phase = ""
+        if (old != null) {
+            (old.parent as? ViewGroup)?.removeView(old)
+            old.destroy()
+        }
+    }
+
+    override fun onCleared() = close()
+}
+
+@Composable
+internal fun UnkernelScreen(onBack: () -> Unit) {
+    val context = LocalContext.current.applicationContext
+    val activity = LocalActivity.current as ComponentActivity
+    val owner = remember(activity) { ViewModelProvider(activity)[UnkernelOwner::class.java] }
+    val web = owner.guest
+    val phase = owner.phase
+    var licenses by remember { mutableStateOf(false) }
+    LaunchedEffect(owner) { owner.check(context) }
+    LaunchedEffect(phase) {
+        when (phase) {
+            "off" -> { owner.close(); onBack() }
+            "crashed" -> { owner.close(); owner.error = R.string.unkernel_crashed }
+            "boot" -> { delay(45_000); if (owner.phase == "boot") owner.phase = "timeout" }
+            "sync" -> { delay(20_000); if (owner.phase == "sync") owner.phase = "unsaved" }
+        }
+    }
+    fun back() {
+        when {
+            web == null -> { owner.cancel(); onBack() }
+            phase in setOf("error", "unsupported", "ended", "timeout") -> owner.close()
+            phase == "sync" || phase == "off" || phase == "crashed" -> Unit
+            else -> web.evaluateJavascript("window.closeManager?.() || false") {
+                if (owner.guest === web && it != "true") owner.confirm = true
+            }
+        }
+    }
+    BackHandler { back() }
+    Column(Modifier.fillMaxSize()) {
+        ScreenBar(stringResource(R.string.unkernel_title), R.drawable.ic_terminal, back = ::back) {
+            if (web == null) IconButton(onClick = { licenses = true }) {
+                Icon(painterResource(R.drawable.ic_info), stringResource(R.string.licenses_label))
+            }
+        }
+        if (web == null) {
+            UnkernelLaunch(owner, start = { owner.start(context) })
+        } else if (phase != "crashed" && phase != "off") {
+            if (phase == "boot" || phase == "sync") LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (phase in setOf("timeout", "busy", "unsaved")) {
+                val text = when (phase) {
+                    "busy" -> R.string.unkernel_busy
+                    "unsaved" -> R.string.unkernel_unsaved
+                    else -> R.string.unkernel_webview
+                }
+                Text(stringResource(text), Modifier.padding(12.dp), color = MaterialTheme.colorScheme.error)
+            }
+            AndroidView(
+                factory = { current ->
+                    (web.parent as? ViewGroup)?.removeView(web)
+                    (web.context as MutableContextWrapper).baseContext = current
+                    web.onResume()
+                    web
+                },
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                onReset = null,
+                onRelease = {
+                    if (owner.guest === it && owner.phase != "crashed") {
+                        it.evaluateJavascript("void window.syncDisk?.()", null)
+                        it.onPause()
+                        (it.context as MutableContextWrapper).baseContext = context
+                    }
+                },
+            )
+        }
+    }
+    if (owner.confirm && web != null) {
+        AlertDialog(
+            onDismissRequest = { owner.confirm = false },
+            title = { Text(stringResource(R.string.unkernel_stop_title)) },
+            text = { Text(stringResource(R.string.unkernel_stop_body)) },
+            confirmButton = {
+                Button(onClick = {
+                    owner.confirm = false
+                    if (phase == "boot") owner.close()
+                    else {
+                        owner.phase = "sync"
+                        web.evaluateJavascript("void window.requestSyncAndStop()", null)
+                    }
+                }) { Text(stringResource(R.string.unkernel_stop)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { owner.confirm = false }) { Text(stringResource(R.string.cancel_label)) }
+            },
+        )
+    }
+    if (licenses) {
+        val notices by produceState("") {
+            value = withContext(Dispatchers.IO) {
+                listOf("unkernel-license", "xterm-license", "fit-license", "unkernel-notices").joinToString("\n\n") { name ->
+                    context.assets.open("unkernel/$name.txt").bufferedReader().use { it.readText() }
+                }
+            }
+        }
+        AlertDialog(onDismissRequest = { licenses = false },
+            title = { Text(stringResource(R.string.licenses_label)) },
+            text = { Text(notices, Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = {
+                TextButton(onClick = { licenses = false }) { Text(stringResource(R.string.close_label)) }
+            })
+    }
+}
+
+@Composable
+internal fun UnkernelLaunch(owner: UnkernelOwner, start: () -> Unit) {
+    val state = owner.state
+    val ready = state == UnkernelImage.State.Ready
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.widthIn(max = 580.dp).fillMaxWidth().padding(vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainer) {
+                Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(painterResource(R.drawable.ic_alpine), null, Modifier.size(36.dp), tint = colors.primary)
+                    Text(ltr("Alpine Linux 3.24"), style = MaterialTheme.typography.headlineSmall)
+                    Text(stringResource(R.string.unkernel_summary), color = colors.onSurfaceVariant)
+                    Text(ltr("aarch64  ·  unkernel " + UnkernelImage.version),
+                        style = MaterialTheme.typography.labelMedium, color = colors.primary)
+                }
+            }
+            Row(Modifier.fillMaxWidth().toggleable(value = owner.packages, enabled = !owner.installing,
+                role = Role.Switch, onValueChange = { owner.packages = it }).padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(stringResource(R.string.unkernel_packages), style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.unkernel_packages_hint), style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant)
+                }
+                Switch(owner.packages, onCheckedChange = null, enabled = !owner.installing)
+            }
+            if (owner.error != 0) Text(stringResource(owner.error), color = colors.error)
+            when {
+                state == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                owner.installing -> {
+                    if (ready) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    else LinearProgressIndicator(progress = { owner.progress }, modifier = Modifier.fillMaxWidth())
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(if (ready) R.string.unkernel_verifying else R.string.unkernel_installing),
+                            Modifier.weight(1f))
+                        TextButton(onClick = owner::cancel) { Text(stringResource(R.string.cancel_label)) }
+                    }
+                }
+                else -> {
+                    val action = when (state) {
+                        UnkernelImage.State.Ready -> R.string.unkernel_start
+                        UnkernelImage.State.Update -> R.string.unkernel_update
+                        UnkernelImage.State.Repair -> R.string.unkernel_repair
+                        UnkernelImage.State.Missing -> R.string.unkernel_install
+                    }
+                    Button(onClick = start, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) {
+                        Icon(painterResource(if (ready) R.drawable.ic_terminal else R.drawable.ic_download), null)
+                        Spacer(Modifier.width(10.dp))
+                        Text(stringResource(action))
+                    }
+                }
+            }
+            Text(stringResource(if (ready) R.string.unkernel_updates else R.string.unkernel_download),
+                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
+    }
+}

@@ -16,4 +16,5 @@
     <string name="studio_device_modes">Use Android controls without typing a command.</string>
     <string name="studio_guide">Find tools, open a session or change how your terminal looks.</string>
     <string name="remove_saved_command">Remove saved command?</string>
+    <string name="studio_vm_summary">Alpine · unkernel · private disk</string>
 </resources>

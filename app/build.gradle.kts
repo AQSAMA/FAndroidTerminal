@@ -86,3 +86,14 @@ dependencies {
     androidTestImplementation(libs.androidx.test.rules)
     debugImplementation(libs.compose.test.manifest)
 }
+
+// Package only the pinned MIT web SDK and terminal UI. The Linux guest is opt-in.
+val unkernelAssets = layout.buildDirectory.dir("generated/unkernelAssets")
+val prepareUnkernel by tasks.registering(Exec::class) {
+    val script = rootProject.file("scripts/prepare_unkernel.py")
+    inputs.file(script)
+    outputs.dir(unkernelAssets)
+    commandLine("python3", script, unkernelAssets.get().asFile)
+}
+android.sourceSets.getByName("main").assets.srcDir(unkernelAssets.get().asFile)
+tasks.named("preBuild").configure { dependsOn(prepareUnkernel) }

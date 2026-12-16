@@ -25,6 +25,7 @@ internal fun matchesTool(query: String, label: String): Boolean =
 internal fun studioTools(environmentId: String?): List<Screen> = buildList {
     if (environmentId != null) add(Screen.Files(environmentId))
     add(Screen.Environments)
+    add(Screen.Unkernel)
     add(Screen.Packages(environmentId))
     add(Screen.Device)
     add(Screen.Launchers)
@@ -57,7 +58,7 @@ internal fun Switchboard(sessions: List<SessionListEntry>, selectedId: String?, 
     val scroll = rememberLazyListState()
     LaunchedEffect(query) { scroll.scrollToItem(0) }
     val tools = studioTools(environmentId).map { it to stringResource(it.titleRes) }
-        .filter { (screen, label) -> matchesTool(query, label + " " + screen.encode().substringBefore('\u0000')) }
+        .filter { (screen, label) -> matchesTool(query, label + " " + screen.encode().substringBefore('\u0000') + if (screen == Screen.Unkernel) " Alpine Linux VM" else "") }
     val matches = sessions.filter { matchesTool(query, it.title + " " + it.mode.identity) }
     val commandLabel = stringResource(R.string.settings_saved_commands)
     val showCommands = matchesTool(query, commandLabel)

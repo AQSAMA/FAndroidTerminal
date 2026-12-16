@@ -396,3 +396,44 @@ its session action menu is disabled. Original Compose long-press dragging commit
 one ordered QuickKeyLayout.move on drop; cancellation leaves the draft intact.
 The floating dragged key uses physical coordinates even in RTL. Explicit previous,
 next and cross-row actions remain available for accessibility and short windows.
+
+## Embedded Alpine VM (unkernel)
+
+* SDK + opt-in release: [pithings/unkernel v0.3.0-261211-8c60aa6](https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81).
+  Inspected the upstream browser disk, instance, boot and network code under
+  js/web and js/core, as well as the release distribution. The app uses the
+  browser SDK directly. It does not embed the upstream demo site, privileged
+  host devices, a Wisp server, or a general-purpose network proxy.
+* [xterm.js](https://github.com/xtermjs/xterm.js/tree/f447274f430fd22513f6adbf9862d19524471c04)
+  6.0.0 with Fit 0.11.0 implements VT, keyboard and resize for this WebView
+  guest only. Native PTYs continue to use ConnectBot termlib.
+* Gradle preBuild calls scripts/prepare_unkernel.py, which authenticates the
+  three npm archives against local SHA-256 pins and extracts only selected
+  JS, CSS and notices. The web module import is relocated from _chunks to the
+  same directory because Android can omit underscore-prefixed asset folders.
+  No lifecycle scripts, npm installation or remote WebView scripts are used.
+* UnkernelImage.kt verifies exact sizes and SHA-256 before promoting each
+  GitHub release file atomically. Each version gets a private directory.
+  Updates require a new signed Android build with matching JS, release URL
+  and digest pins. Keep the previous directory and the IndexedDB origin,
+  disk name and compatible format intact. A future incompatible release must
+  migrate the data disk or keep the old loader; never reset or silently fall
+  back to an ephemeral disk. A failed update does not delete the previous
+  runtime, but there is no in-app version downgrade selector.
+* The ext4 guest overlay is independent of native PRoot storage and backups.
+  It uses a sparse 1 GiB IndexedDB disk, with single-owner locking. Uninstall
+  or clearing app data also removes the VM. The live guest is Activity-scoped;
+  use Save disk and stop before leaving. The host requests a best-effort sync
+  when hidden. Android process death may lose unsynced data.
+* Package mode is opt-in for one boot, not Android APK installation. The
+  guest's virtual repository is bound only for that boot. UnkernelWeb.kt
+  accepts only release-specific Alpine aarch64 package/index GETs via HTTPS;
+  apk verifies repository signatures and package integrity. All other guest
+  networking stays disabled. This separate origin has no JavaScript bridge,
+  Android device capabilities, content-provider access or external links.
+* Host regression: run the command in tests/unkernel-browser.cjs with the two
+  pinned files and a JSPI-capable Chromium. It drives the actual packaged
+  page in an isolated context and substitutes Playwright for the native
+  request interceptor. Also run UnkernelImageTest. Verify the real Android
+  WebView / IME, rotation, disk quota, stopped-state restoration, cancellation
+  and mirror transport in a Preview build on the phone.

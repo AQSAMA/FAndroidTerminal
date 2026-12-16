@@ -66,13 +66,15 @@ fun TerminalApp(service: TerminalService?, workspace: WorkspaceState, preference
 
     // Back: overlay → drawer → text selection → previous screen → system Back at terminal root.
     val clearingSelection = screen == Screen.Terminal && selection?.isSelectionActive == true
-    BackHandler(controller.overlay == null && (clearingSelection || navigator.canGoBack)) {
+    BackHandler(screen != Screen.Unkernel && controller.overlay == null && (clearingSelection || navigator.canGoBack)) {
         if (clearingSelection) selection?.clearSelection() else navigator.pop()
     }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            val wide = maxWidth >= 840.dp
+            // The VM owns Back while its disk is mounted. A persistent rail must not bypass
+            // its confirmation and sync path, even when a foldable changes width.
+            val wide = maxWidth >= 840.dp && screen != Screen.Unkernel
             val drawer = remember { SessionNavigatorState() }
             fun closeDrawer() { scope.launch { drawer.close() } }
             LaunchedEffect(controller.drawerRequests) { if (controller.drawerRequests > 0 && !wide) drawer.open() }
@@ -121,6 +123,7 @@ private fun StartupEffect(service: TerminalService?, controller: WorkspaceContro
     LaunchedEffect(service, loaded, environments) {
         if (service == null || !loaded || workspace.startupHandled == service.sessions.generation) return@LaunchedEffect
         workspace.startupHandled = service.sessions.generation
+        if (controller.navigator.current != Screen.Terminal) return@LaunchedEffect
         val startup = controller.preferences.startup
         val empty = service.sessions.sessions.value.isEmpty()
         when (startup) {
@@ -148,6 +151,10 @@ internal fun sessionCommand(controller: WorkspaceController, session: io.github.
 @Composable
 private fun Destination(screen: Screen, controller: WorkspaceController, service: TerminalService, workspace: WorkspaceState, preferences: Preferences, wide: Boolean) {
     val navigator = controller.navigator
+    if (screen == Screen.Unkernel) {
+        UnkernelScreen(onBack = { if (navigator.current == Screen.Unkernel) navigator.pop() })
+        return
+    }
     val environments by service.environments.environments.collectAsStateWithLifecycle()
     val environment = (screen as? Screen.Environment)?.id ?: (screen as? Screen.Files)?.id
     val guest = environments.firstOrNull { it.id == environment }
@@ -161,7 +168,10 @@ private fun Destination(screen: Screen, controller: WorkspaceController, service
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (screen) {
                 Screen.Environments -> EnvironmentsPage(service, { id, dir -> controller.open(id, dir) }, { navigator.push(Screen.Files(it)) },
-                    { navigator.push(Screen.Environment(it)) }, controller::resume) { controller.overlay = Overlay.Owners(it) }
+                    { navigator.push(Screen.Environment(it)) }, controller::resume,
+                    manageSessions = { controller.overlay = Overlay.Owners(it) },
+                    vm = { navigator.push(Screen.Unkernel) }, device = { navigator.push(Screen.Device) },
+                    packages = { navigator.push(Screen.Packages(it)) })
                 is Screen.Environment -> if (guest != null) GuestSettingsPage(service, guest.id, packages = { navigator.push(Screen.Packages(guest.id)) },
                     files = { navigator.push(Screen.Files(guest.id)) }) { controller.overlay = Overlay.Owners(guest.id) }
                 is Screen.Files -> if (guest != null) FilesPage(service, guest.id, guest.name, preferences, workspace.draft(guest.id),
@@ -182,7 +192,7 @@ private fun Destination(screen: Screen, controller: WorkspaceController, service
                 Screen.TerminalBehavior -> TerminalBehaviorSettings(preferences, environments)
                 Screen.Access -> SettingsColumn { WorkingModeSettings(environments) }
                 Screen.About -> AboutSettings { controller.overlay = Overlay.Licenses }
-                Screen.Terminal -> Unit
+                Screen.Unkernel, Screen.Terminal -> Unit
             }
         }
     }
@@ -328,6 +338,7 @@ internal fun SheetHeader(title: String, dismiss: () -> Unit, modifier: Modifier 
 }
 
 internal val Screen.titleRes: Int get() = when (this) {
+    Screen.Unkernel -> R.string.unkernel_title
     Screen.Device -> R.string.device_tools_title
     Screen.Terminal -> R.string.terminal_label
     Screen.Environments, is Screen.Environment -> R.string.environments_label
@@ -345,6 +356,7 @@ internal val Screen.titleRes: Int get() = when (this) {
 }
 
 internal val Screen.iconRes: Int get() = when (this) {
+    Screen.Unkernel -> R.drawable.ic_alpine
     Screen.Device -> R.drawable.ic_tools
     Screen.Terminal -> R.drawable.ic_shell
     Screen.Environments, is Screen.Environment, Screen.GuestDefaults -> R.drawable.ic_environments

@@ -90,3 +90,18 @@ licenses/OFL-1.1-FiraCode.txt.
 Dracula, Nord, Gruvbox, Tokyo Night, Catppuccin Mocha, One Dark, Solarized and GitHub Light
 are included only as their published color values (16 ANSI colors plus foreground and
 background) in core/terminal TerminalSchemes.kt; no code or artwork from those projects.
+
+## Embedded Linux VM
+
+unkernel browser SDK 0.3.0-261211-8c60aa6 by Pooya Parsa, MIT.
+Source: https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81
+The web module import is relocated for Android asset packaging. The matching Linux kernel
+bundle (Linux GPL-2.0, unkernel GPL-2.0-or-later) and Alpine distro (individual package
+licenses) are optional first-use downloads from the upstream release, not included in the APK.
+Upstream sources and build instructions: https://github.com/pithings/unkernel/tree/v0.3.0-261211-8c60aa6
+See also /usr/share/licenses/unkernel in the guest.
+
+xterm.js 6.0.0 and Fit addon 0.11.0, MIT, by the xterm.js authors and contributors.
+Source: https://github.com/xtermjs/xterm.js/tree/f447274f430fd22513f6adbf9862d19524471c04
+The browser SDK and terminal license texts and unkernel third-party notices are bundled in
+the APK under assets/unkernel/ and shown under Linux VM > Open source licenses.

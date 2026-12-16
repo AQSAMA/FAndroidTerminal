@@ -25,4 +25,23 @@ class NavigatorTest {
         nav.push(Screen.Settings); nav.push(Screen.Keyboard); nav.push(Screen.Settings)
         assertEquals(listOf(Screen.Terminal, Screen.Settings), nav.stack)
     }
+
+    @Test fun switcherBindsGuestFilesAndPackagesAndNeverPointsAtAnAndroidDirectory() {
+        assertTrue(Screen.Files("work") in studioTools("work"))
+        assertTrue(Screen.Packages("work") in studioTools("work"))
+        assertTrue(studioTools(null).none { it is Screen.Files })
+        assertTrue(Screen.Packages() in studioTools(null))
+        assertTrue(matchesTool("alpine LINUX", "Linux VM · Alpine"))
+        assertFalse(matchesTool("deleted guest", "Linux VM · Alpine"))
+    }
+
+    @Test fun vmAndDeviceBackStacksRoundTripThroughRecreation() {
+        val nav = Navigator(listOf(Screen.Terminal))
+        nav.push(Screen.Device); nav.push(Screen.Environments); nav.push(Screen.Unkernel)
+        val restored = Navigator(nav.stack.map { Screen.decode(it.encode()) })
+        assertEquals(Screen.Unkernel, restored.current)
+        assertTrue(restored.pop()); assertEquals(Screen.Environments, restored.current)
+        assertTrue(restored.pop()); assertEquals(Screen.Device, restored.current)
+        restored.home(); assertFalse(restored.canGoBack)
+    }
 }

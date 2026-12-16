@@ -36,7 +36,8 @@ import io.github.aqsama.fandroidterminal.sessions.TerminalService
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun EnvironmentsPage(service: TerminalService, open: (String?, String?) -> Unit, files: (String) -> Unit,
-    settings: (String) -> Unit, resume: (String) -> Unit = { open(it, null) }, manageSessions: (String) -> Unit) {
+    settings: (String) -> Unit, resume: (String) -> Unit = { open(it, null) }, manageSessions: (String) -> Unit,
+    vm: () -> Unit, device: () -> Unit, packages: (String) -> Unit) {
     val environments by service.environments.environments.collectAsStateWithLifecycle()
     val sessions by service.sessions.sessions.collectAsStateWithLifecycle()
     val progress by service.environments.progress.collectAsStateWithLifecycle()
@@ -75,7 +76,7 @@ internal fun EnvironmentsPage(service: TerminalService, open: (String?, String?)
         service.environments.supported, list, error, blockedId, { error = null }, { install = true }, { prompt = "Restore info" to null },
         { restoreDetails = true }, { open(it, null) }, files, settings, manageSessions,
         { environment, command -> if (command == "Retry") runCatching { service.environments.install(environment.id) }.onFailure { error = it.message } else action(environment, command) },
-        { service.environments.cancel(it) }, resume)
+        { service.environments.cancel(it) }, resume, vm, device, packages)
     if (restoreDetails && progress.isNotEmpty()) AlertDialog(onDismissRequest = { restoreDetails = false },
         title = { Text(stringResource(R.string.operation_details)) },
         text = { Text(operationLabel(progress.values.first()), Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) },
@@ -101,7 +102,8 @@ internal fun EnvironmentList(environments: List<LinuxEnvironment>, sessionCounts
     progress: Map<String, String>, supported: Boolean, list: LazyListState = rememberLazyListState(),
     error: String? = null, blockedId: String? = null, dismissError: () -> Unit, install: () -> Unit, restore: () -> Unit,
     restoreDetails: () -> Unit, open: (String?) -> Unit, files: (String) -> Unit, settings: (String) -> Unit,
-    manageSessions: (String) -> Unit, action: (LinuxEnvironment, String) -> Unit, cancel: (String) -> Unit, resume: (String) -> Unit = { open(it) }) {
+    manageSessions: (String) -> Unit, action: (LinuxEnvironment, String) -> Unit, cancel: (String) -> Unit, resume: (String) -> Unit = { open(it) },
+    vm: () -> Unit = {}, device: () -> Unit = {}, packages: (String) -> Unit = {}) {
     val active = environments.firstOrNull { it.id in progress }
     Page(stringResource(R.string.environments_label), showTitle = false) {
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -129,14 +131,20 @@ internal fun EnvironmentList(environments: List<LinuxEnvironment>, sessionCounts
                     }
                 }
             }
-            item(key = "device-shell") {
-                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                ListItem(colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                    headlineContent = { Text(stringResource(R.string.android_shell)) },
-                    supportingContent = { Text(stringResource(R.string.device_shell_summary)) },
-                    leadingContent = { ContextBadge(null) },
-                    trailingContent = { IconButton(onClick = { open(null) }, enabled = sessionCounts.values.sum() < 12) { Icon(painterResource(R.drawable.ic_add), stringResource(R.string.new_android_shell)) } },
-                    modifier = Modifier.fillMaxWidth())
+            item(key = "local-runtimes") {
+                SettingsGroup {
+                    ListItem(colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                        headlineContent = { Text(stringResource(R.string.android_shell)) },
+                        supportingContent = { Text(stringResource(R.string.device_shell_summary)) },
+                        leadingContent = { ContextBadge(null) },
+                        trailingContent = { Row {
+                            IconButton(onClick = device) { Icon(painterResource(R.drawable.ic_tools), stringResource(R.string.device_tools_title)) }
+                            IconButton(onClick = { open(null) }, enabled = sessionCounts.values.sum() < SESSION_LIMIT) {
+                                Icon(painterResource(R.drawable.ic_add), stringResource(R.string.new_android_shell))
+                            }
+                        } })
+                    NavigationRow(R.drawable.ic_alpine, stringResource(R.string.unkernel_title),
+                        stringResource(R.string.studio_vm_summary), vm)
                 }
             }
             if (environments.isEmpty() && progress.isEmpty()) item {
@@ -160,11 +168,11 @@ internal fun EnvironmentList(environments: List<LinuxEnvironment>, sessionCounts
                 }
             }
             if (!supported) item { Text(stringResource(R.string.env_arm64), style = MaterialTheme.typography.bodySmall) }
-            if (sessionCounts.values.sum() >= 12) item { Text(stringResource(R.string.session_limit_hint, archivedCount), style = MaterialTheme.typography.bodySmall) }
+            if (sessionCounts.values.sum() >= SESSION_LIMIT) item { Text(stringResource(R.string.session_limit_hint, archivedCount), style = MaterialTheme.typography.bodySmall) }
             items(environments.filter { it.id != active?.id }, key = { it.id }) { environment ->
                 EnvironmentCard(environment, sessionCounts[environment.id] ?: 0, null, progress.isNotEmpty(),
                     { resume(environment.id) }, { files(environment.id) }, { settings(environment.id) },
-                    { command -> action(environment, command) }, {}, atSessionLimit = sessionCounts.values.sum() >= 12, reviewSessions = { manageSessions(environment.id) }, newSession = { open(environment.id) })
+                    { command -> action(environment, command) }, {}, atSessionLimit = sessionCounts.values.sum() >= SESSION_LIMIT, reviewSessions = { manageSessions(environment.id) }, newSession = { open(environment.id) }, packages = { packages(environment.id) })
             }
         }
     }
@@ -173,7 +181,7 @@ internal fun EnvironmentList(environments: List<LinuxEnvironment>, sessionCounts
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun EnvironmentCard(environment: LinuxEnvironment, count: Int, stage: String?, managementBusy: Boolean,
-    open: () -> Unit, files: () -> Unit, settings: () -> Unit, action: (String) -> Unit, cancel: () -> Unit, atSessionLimit: Boolean = false, reviewSessions: () -> Unit = files, newSession: () -> Unit = open) {
+    open: () -> Unit, files: () -> Unit, settings: () -> Unit, action: (String) -> Unit, cancel: () -> Unit, atSessionLimit: Boolean = false, reviewSessions: () -> Unit = files, newSession: () -> Unit = open, packages: (() -> Unit)? = null) {
     var menu by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf(false) }
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -185,8 +193,9 @@ internal fun EnvironmentCard(environment: LinuxEnvironment, count: Int, stage: S
                     Text(ltr("${LinuxImages.get(environment.distribution).name} ${environment.release} · ${LinuxImages.get(environment.distribution).packageManager}"), style = MaterialTheme.typography.labelMedium, color = contextColor(environment.distribution))
 
                 }
-                if (count > 0) AssistChip(onClick = reviewSessions, label = { Text(androidx.compose.ui.res.pluralStringResource(R.plurals.session_count, count, count)) },
-                    leadingIcon = { SessionStatusMark(io.github.aqsama.fandroidterminal.sessions.SessionStatus.Running) })
+                if (count > 0) TextButton(onClick = reviewSessions, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text(androidx.compose.ui.res.pluralStringResource(R.plurals.session_count, count, count), style = MaterialTheme.typography.labelMedium)
+                }
                 Box {
                     IconButton(onClick = { menu = true }, enabled = !managementBusy) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.env_manage, environment.name)) }
                     EnvironmentActionMenu(menu, { menu = false }, environment.ready) { command -> menu = false; action(command) }
@@ -199,14 +208,27 @@ internal fun EnvironmentCard(environment: LinuxEnvironment, count: Int, stage: S
                     if (fraction == null) LinearProgressIndicator(Modifier.fillMaxWidth()) else LinearProgressIndicator(progress = { fraction.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                     OperationSummary(stage, { details = true }, cancel)
                 }
-                environment.ready -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                environment.ready -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Button(onClick = open, enabled = count > 0 || !atSessionLimit, modifier = Modifier.weight(1f)) {
                         Icon(painterResource(R.drawable.ic_terminal), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
                         Text(stringResource(if (count > 0) R.string.resume_terminal else R.string.open_terminal), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     FilledTonalIconButton(onClick = newSession, enabled = !atSessionLimit) { Icon(painterResource(R.drawable.ic_add), stringResource(R.string.new_session_in, environment.name)) }
-                    FilledTonalIconButton(onClick = files) { Icon(painterResource(R.drawable.ic_files), stringResource(R.string.files_label)) }
                     FilledTonalIconButton(onClick = settings) { Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.guest_settings_title)) }
+                    }
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = files) {
+                            Icon(painterResource(R.drawable.ic_files), null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.files_label))
+                        }
+                        if (packages != null) TextButton(onClick = packages) {
+                            Icon(painterResource(R.drawable.ic_download), null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.packages_title))
+                        }
+                    }
                 }
                 else -> {
                     Surface(shape = MaterialTheme.shapes.medium, color = if (environment.state.startsWith("Cancelled") || environment.state.startsWith("Interrupted")) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.errorContainer) {
