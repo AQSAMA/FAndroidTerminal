@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<resources>
+    <string name="jump_title">الانتقال إلى…</string>
+    <string name="jump_hint">ابحث عن جلسة أو أداة</string>
+    <string name="settings_find">البحث في الإعدادات</string>
+    <string name="jump_shortcut">التنقل السريع</string>
+    <string name="studio_terminal">الطرفية</string>
+    <string name="studio_system">لينكس والجهاز</string>
+    <string name="studio_host">على هذا الجهاز</string>
+    <string name="studio_session_hint">اضغط + لفتح جلسة جديدة، أو اضغط مطولًا لاختيار بيئتها.</string>
+    <string name="studio_new_linux">بيئات لينكس</string>
+    <string name="studio_other_modes">أوضاع تشغيل أخرى</string>
+    <string name="studio_session_modes">اختر بيئة التشغيل</string>
+    <string name="studio_current">الجلسة الحالية</string>
+    <string name="studio_device_modes">تحكّم في أندرويد دون كتابة أوامر.</string>
+    <string name="studio_guide">ابحث عن الأدوات، أو افتح جلسة، أو غيّر مظهر الطرفية.</string>
+    <string name="remove_saved_command">إزالة الأمر المحفوظ؟</string>
+</resources>

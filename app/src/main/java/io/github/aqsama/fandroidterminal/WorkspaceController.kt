@@ -19,6 +19,7 @@ import kotlinx.coroutines.withContext
 
 /** Modal surfaces above the workspace. Only one is shown at a time. */
 sealed interface Overlay {
+    data object Switchboard : Overlay
     data object Commands : Overlay
     data object ComposeCommand : Overlay
     data class Close(val sessionId: String) : Overlay

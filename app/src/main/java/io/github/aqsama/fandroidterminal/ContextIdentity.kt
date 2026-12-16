@@ -2,6 +2,7 @@
 package io.github.aqsama.fandroidterminal
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -26,7 +27,7 @@ private fun Color.luminanceValue() = .2126f * red + .7152f * green + .0722f * bl
 @Composable
 internal fun ContextBadge(distribution: String?, modifier: Modifier = Modifier, small: Boolean = false) {
     val color = contextColor(distribution)
-    Box(modifier.size(if (small) 28.dp else 36.dp), contentAlignment = Alignment.Center) {
-        Icon(painterResource(contextIcon(distribution)), null, Modifier.size(if (small) 22.dp else 28.dp), tint = color)
+    Box(modifier.size(if (small) 30.dp else 42.dp).background(color.copy(alpha = .12f), MaterialTheme.shapes.medium), contentAlignment = Alignment.Center) {
+        Icon(painterResource(contextIcon(distribution)), null, Modifier.size(if (small) 18.dp else 25.dp), tint = color)
     }
 }

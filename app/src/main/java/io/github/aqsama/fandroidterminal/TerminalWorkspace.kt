@@ -5,7 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.drawBehind
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.foundation.clickable
@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -33,6 +32,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -59,6 +59,7 @@ internal class WorkspaceActions(
     val sessionCommand: (String, String) -> Unit,
     val navigate: (Screen) -> Unit,
     val dismissHint: () -> Unit,
+    val switchboard: () -> Unit = {},
 )
 
 @Composable
@@ -82,7 +83,8 @@ internal fun TerminalWorkspace(
             select = { id -> controller.session(id)?.let(controller::select) },
             sessionCommand = { id, command -> controller.session(id)?.let { sessionCommand(controller, it, command) } },
             navigate = controller.navigator::push,
-            dismissHint = preferences::dismissLinuxHint)
+            dismissHint = preferences::dismissLinuxHint,
+            switchboard = { controller.overlay = Overlay.Switchboard })
     }
     WorkspaceChrome(
         current = tabs.firstOrNull { it.entry.id == selected?.id }, tabs = tabs, wide = wide,
@@ -105,8 +107,15 @@ internal fun WorkspaceChrome(
     actions: WorkspaceActions, content: @Composable () -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
-        WorkspaceTopBar(current, tabs, wide, canOpen, readyEnvironments, actions)
-        AnimatedVisibility(showLinuxHint) { LinuxHint(actions) }
+        WorkspaceTopBar(current, wide, canOpen, readyEnvironments, actions)
+        // Tabs need a full row: hiding the focused environment behind a clipped chip makes it
+        // too easy to send input to the wrong session. In compact landscape use the switcher.
+        if (tabs.size > 1 && !wide) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                if (maxHeight >= 350.dp) SessionTabs(tabs, current?.entry?.id, actions)
+            }
+        }
+        AnimatedVisibility(showLinuxHint && current != null) { LinuxHint(actions) }
         if (progress != null) Surface(color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
             Row(Modifier.fillMaxWidth().clickable { actions.navigate(Screen.Environments) }.padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -120,32 +129,32 @@ internal fun WorkspaceChrome(
 }
 
 @Composable
-private fun WorkspaceTopBar(current: WorkspaceTab?, tabs: List<WorkspaceTab>, wide: Boolean, canOpen: Boolean, ready: List<LinuxEnvironment>, actions: WorkspaceActions) {
+private fun WorkspaceTopBar(current: WorkspaceTab?, wide: Boolean, canOpen: Boolean, ready: List<LinuxEnvironment>, actions: WorkspaceActions) {
     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (!wide) IconButton(onClick = actions.openDrawer) { Icon(painterResource(R.drawable.ic_menu), stringResource(R.string.open_sidebar)) }
-        // Several sessions: the tabs are the title (one bar, more terminal rows).
-        if (tabs.size > 1) Box(Modifier.weight(1f)) { SessionTabs(tabs, current?.entry?.id, actions) }
-        else Row(Modifier.weight(1f).clip(MaterialTheme.shapes.medium).clickable(enabled = !wide, onClick = actions.openDrawer).padding(horizontal = 8.dp, vertical = 6.dp),
+        Row(Modifier.weight(1f).clip(MaterialTheme.shapes.medium).clickable(enabled = !wide, onClick = actions.openDrawer).padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
             ContextBadge(current?.distribution, small = true)
             Column(Modifier.padding(start = 10.dp)) {
                 if (current != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(current.entry.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        if (current.entry.status != SessionStatus.Running) {
-                            Spacer(Modifier.width(8.dp)); SessionStatusMark(current.entry.status)
-                        }
+                        Spacer(Modifier.width(8.dp)); SessionStatusMark(current.entry.status)
                     }
                     Text(ltr(current.identity.ifBlank { current.environmentName }), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 } else Text(stringResource(R.string.terminal_label), style = MaterialTheme.typography.titleMedium)
             }
         }
         val environmentId = current?.entry?.environmentId
-        NewSessionButton(environmentId, canOpen, ready, actions)
+        IconButton(onClick = actions.switchboard) { Icon(painterResource(R.drawable.ic_search), stringResource(R.string.jump_title)) }
+        var chooser by remember { mutableStateOf(false) }
+        NewSessionButton(environmentId, canOpen, actions) { chooser = true }
+        if (chooser) SessionChooser(ready, actions) { chooser = false }
         Box {
             var menu by remember { mutableStateOf(false) }
-            IconButton(onClick = { menu = true }, Modifier.size(44.dp)) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.session_actions)) }
+            IconButton(onClick = { menu = true }, Modifier.size(48.dp)) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.session_actions)) }
             DropdownMenu(menu, { menu = false }) {
+                ActionMenuItem(stringResource(R.string.execution_choose), R.drawable.ic_add, enabled = canOpen) { menu = false; chooser = true }
                 if (current != null) {
                     SessionMenuItems(current.entry.archived) { command -> menu = false; actions.sessionCommand(current.entry.id, command) }
                     if (environmentId != null) {
@@ -156,44 +165,63 @@ private fun WorkspaceTopBar(current: WorkspaceTab?, tabs: List<WorkspaceTab>, wi
                     }
                     HorizontalDivider()
                 }
+                ActionMenuItem(stringResource(R.string.device_tools_title), R.drawable.ic_tools) { menu = false; actions.navigate(Screen.Device) }
                 ActionMenuItem(stringResource(R.string.settings_label), R.drawable.ic_settings) { menu = false; actions.navigate(Screen.Settings) }
             }
         }
     }
 }
 
-/** Tap keeps the current context; the chevron (or a long press) chooses authority and environment. */
+/** One tap repeats the context. The same chooser is reachable by long press or the menu. */
+@Composable
+private fun NewSessionButton(environmentId: String?, canOpen: Boolean, actions: WorkspaceActions, choose: () -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    Box(Modifier.size(48.dp).clip(MaterialTheme.shapes.medium)
+        .combinedClickable(enabled = canOpen, role = Role.Button, onClickLabel = stringResource(R.string.new_session),
+            onLongClickLabel = stringResource(R.string.execution_choose),
+            onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); choose() },
+            onClick = { actions.newSession(environmentId, null) }), contentAlignment = Alignment.Center) {
+        Surface(shape = MaterialTheme.shapes.medium,
+            color = if (canOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Icon(painterResource(R.drawable.ic_add), stringResource(R.string.new_session), Modifier.padding(7.dp).size(22.dp))
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun NewSessionButton(environmentId: String?, canOpen: Boolean, ready: List<LinuxEnvironment>, actions: WorkspaceActions) {
-    var chooser by remember { mutableStateOf(false) }
-    val haptic = LocalHapticFeedback.current
-    Box {
-        Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier.padding(horizontal = 2.dp).height(38.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.width(38.dp).fillMaxHeight().combinedClickable(enabled = canOpen, onClickLabel = stringResource(R.string.new_session), onLongClickLabel = stringResource(R.string.execution_choose),
-                    onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); chooser = true }, onClick = { actions.newSession(environmentId, null) }), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_add), stringResource(R.string.new_session), Modifier.size(20.dp))
+private fun SessionChooser(ready: List<LinuxEnvironment>, actions: WorkspaceActions, dismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+            SheetHeader(stringResource(R.string.studio_session_modes), dismiss)
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+                StudioHeading(stringResource(R.string.studio_host))
+                StudioAction(R.drawable.ic_android, stringResource(R.string.android_shell), detail = ExecutionMode.Android.identity) {
+                    dismiss(); actions.newSession(null, ExecutionMode.Android)
                 }
-                VerticalDivider(Modifier.height(18.dp), color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .25f))
-                Box(Modifier.width(24.dp).fillMaxHeight().clickable(enabled = canOpen) { chooser = true }, contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_chevron_down), stringResource(R.string.execution_choose), Modifier.size(16.dp))
+                StudioHeading(stringResource(R.string.studio_new_linux))
+                ready.forEach { guest ->
+                    StudioAction(contextIcon(guest.distribution), guest.name, detail = ExecutionMode.PRoot.identity) {
+                        dismiss(); actions.newSession(guest.id, ExecutionMode.PRoot)
+                    }
                 }
-            }
-        }
-        DropdownMenu(chooser, { chooser = false }) {
-            Text(stringResource(R.string.android_shell), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-            listOf(ExecutionMode.Android, ExecutionMode.Shizuku, ExecutionMode.Root).forEach { mode ->
-                DropdownMenuItem(text = { Text(mode.identity) }, leadingIcon = { Icon(painterResource(R.drawable.ic_android), null, Modifier.size(20.dp)) },
-                    onClick = { chooser = false; actions.newSession(null, mode) })
-            }
-            ready.forEach { guest ->
-                HorizontalDivider()
-                Text(guest.name, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                listOf(ExecutionMode.PRoot, ExecutionMode.Chroot).forEach { mode ->
-                    DropdownMenuItem(text = { Text(mode.identity) }, leadingIcon = { Icon(painterResource(contextIcon(guest.distribution)), null, Modifier.size(20.dp)) },
-                        onClick = { chooser = false; actions.newSession(guest.id, mode) })
+                StudioAction(R.drawable.ic_environments, stringResource(R.string.manage_environments)) {
+                    dismiss(); actions.navigate(Screen.Environments)
+                }
+                var expanded by remember { mutableStateOf(false) }
+                TextButton(onClick = { expanded = !expanded }, Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.studio_other_modes))
+                    Icon(painterResource(if (expanded) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down), null)
+                }
+                if (expanded) {
+                    listOf(ExecutionMode.Shizuku, ExecutionMode.Root).forEach { mode ->
+                        StudioAction(R.drawable.ic_shield, mode.identity) { dismiss(); actions.newSession(null, mode) }
+                    }
+                    ready.forEach { guest ->
+                        StudioAction(R.drawable.ic_shield, guest.name, detail = ExecutionMode.Chroot.identity) {
+                            dismiss(); actions.newSession(guest.id, ExecutionMode.Chroot)
+                        }
+                    }
                 }
             }
         }
@@ -203,7 +231,7 @@ private fun NewSessionButton(environmentId: String?, canOpen: Boolean, ready: Li
 /** All open sessions, across Android and every environment. The active tab can be closed directly. */
 @Composable
 private fun SessionTabs(tabs: List<WorkspaceTab>, selectedId: String?, actions: WorkspaceActions) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 10.dp, end = 10.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         tabs.forEach { tab ->
             key(tab.entry.id) {
                 val active = tab.entry.id == selectedId
@@ -212,17 +240,17 @@ private fun SessionTabs(tabs: List<WorkspaceTab>, selectedId: String?, actions: 
                 var menu by remember { mutableStateOf(false) }
                 val label = stringResource(R.string.session_tab_a11y, tab.entry.title, tab.environmentName)
                 Box(Modifier.bringIntoViewRequester(requester)) {
-                    Surface(shape = RoundedCornerShape(12.dp), color = if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    Surface(shape = MaterialTheme.shapes.small, color = if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
                         contentColor = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant) {
-                        Row(Modifier.heightIn(min = 38.dp).widthIn(max = 176.dp)
+                        Row(Modifier.heightIn(min = 48.dp).widthIn(max = 212.dp)
                             .combinedClickable(role = Role.Tab, onClick = { actions.select(tab.entry.id) }, onLongClickLabel = stringResource(R.string.session_options), onLongClick = { menu = true })
                             .semantics { contentDescription = label; this.selected = active }.padding(start = 10.dp, end = if (active) 2.dp else 10.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             Icon(painterResource(contextIcon(tab.distribution)), null, Modifier.size(15.dp), tint = contextColor(tab.distribution))
-                            Text(tab.entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f, fill = false))
+                            Text(tab.entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f, fill = false).clearAndSetSemantics { })
                             modeBadge(tab.entry.mode)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary) }
                             if (tab.entry.status != SessionStatus.Running) SessionStatusMark(tab.entry.status)
-                            if (active) IconButton({ actions.sessionCommand(tab.entry.id, "Close") }, Modifier.size(32.dp)) {
+                            if (active) IconButton({ actions.sessionCommand(tab.entry.id, "Close") }, Modifier.size(48.dp)) {
                                 Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close_named_session, tab.entry.title, tab.environmentName), Modifier.size(15.dp))
                             }
                         }
@@ -253,13 +281,14 @@ private fun LinuxHint(actions: WorkspaceActions) {
 
 @Composable
 private fun EmptyWorkspace(hasArchived: Boolean, canOpen: Boolean, actions: WorkspaceActions) {
-    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
         Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.primaryContainer) {
             Icon(painterResource(R.drawable.ic_terminal), null, Modifier.padding(20.dp).size(40.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
         }
         Text(stringResource(if (hasArchived) R.string.archived_terminal_empty else R.string.open_terminal_hint), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Button(onClick = { actions.newSession(null, null) }, enabled = canOpen) { Icon(painterResource(R.drawable.ic_add), null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.new_android_shell)) }
         OutlinedButton(onClick = { actions.navigate(Screen.Environments) }) { Icon(painterResource(R.drawable.ic_environments), null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.manage_environments)) }
+        TextButton(onClick = actions.switchboard) { Text(stringResource(R.string.jump_title)) }
         if (hasArchived) TextButton(onClick = actions.openDrawer) { Text(stringResource(R.string.view_archived_sessions)) }
     }
 }
@@ -300,6 +329,7 @@ private fun SessionBody(session: TerminalSession, controller: WorkspaceControlle
         if (event.key == Key.Tab) { controller.cycle(if (event.isShiftPressed) -1 else 1); return true }
         if (!event.isShiftPressed) return false
         return when (event.key) {
+            Key.K -> { controller.overlay = Overlay.Switchboard; true }
             Key.P -> { controller.overlay = Overlay.Commands; true }
             Key.N -> { controller.open(session.environmentId); true }
             Key.V -> { controller.paste(selection); true }
@@ -318,9 +348,7 @@ private fun SessionBody(session: TerminalSession, controller: WorkspaceControlle
                 TextButton(onClick = { controller.open(session.environmentId) }) { Text(stringResource(R.string.open_replacement)) }
             }
         }
-        val frame = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
-        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 6.dp).clip(frame).background(Color(scheme.background))
-            .then(if (scheme.dark) Modifier else Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, frame))) {
+        Box(Modifier.weight(1f).fillMaxWidth().background(Color(scheme.background))) {
             key(session.id) {
                 TerminalSurface(session.emulator, modifiers, Modifier.fillMaxSize().testTag("terminal-viewport").onGloballyPositioned { terminalBounds(it.boundsInRoot()) },
                     onPaste = { controller.paste(selection) }, fontSize = preferences.font, scheme = scheme, fontId = preferences.terminalFont,

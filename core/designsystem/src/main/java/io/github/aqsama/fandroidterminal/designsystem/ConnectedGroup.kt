@@ -19,12 +19,12 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 fun ConnectedGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.clip(RoundedCornerShape(22.dp)), verticalArrangement = Arrangement.spacedBy(2.dp), content = content)
+    Column(modifier.clip(MaterialTheme.shapes.large), verticalArrangement = Arrangement.spacedBy(1.dp), content = content)
 }
 
 @Composable
 fun FloatingControls(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
     Surface(modifier, shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), content = content)
+        Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(1.dp), content = content)
     }
 }

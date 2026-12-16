@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package io.github.aqsama.fandroidterminal
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+/** A destination picker, not a shell. A query can only narrow the list, never execute input. */
+internal fun matchesTool(query: String, label: String): Boolean =
+    query.trim().split(' ').all { label.contains(it, ignoreCase = true) }
+
+internal fun studioTools(environmentId: String?): List<Screen> = buildList {
+    if (environmentId != null) add(Screen.Files(environmentId))
+    add(Screen.Environments)
+    add(Screen.Packages(environmentId))
+    add(Screen.Device)
+    add(Screen.Launchers)
+    add(Screen.Backup)
+    add(Screen.Settings)
+    add(Screen.Appearance)
+    add(Screen.Keyboard)
+    add(Screen.TerminalBehavior)
+    add(Screen.Access)
+    add(Screen.GuestDefaults)
+    add(Screen.About)
+}
+
+@Composable
+internal fun SearchBox(label: String, query: String, update: (String) -> Unit, modifier: Modifier = Modifier) {
+    OutlinedTextField(query, update, singleLine = true, shape = MaterialTheme.shapes.medium,
+        placeholder = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
+        trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { update("") }) {
+            Icon(painterResource(R.drawable.ic_close), stringResource(R.string.clear_search))
+        } },
+        modifier = modifier.fillMaxWidth().semantics { contentDescription = label })
+}
+
+@Composable
+internal fun Switchboard(sessions: List<SessionListEntry>, selectedId: String?, environmentId: String?,
+    select: (String) -> Unit, navigate: (Screen) -> Unit, commands: () -> Unit,
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val scroll = rememberLazyListState()
+    LaunchedEffect(query) { scroll.scrollToItem(0) }
+    val tools = studioTools(environmentId).map { it to stringResource(it.titleRes) }
+        .filter { (screen, label) -> matchesTool(query, label + " " + screen.encode().substringBefore('\u0000')) }
+    val matches = sessions.filter { matchesTool(query, it.title + " " + it.mode.identity) }
+    val commandLabel = stringResource(R.string.settings_saved_commands)
+    val showCommands = matchesTool(query, commandLabel)
+    SearchBox(stringResource(R.string.jump_hint), query, { query = it })
+    // Do not push destinations off-screen by opening a software keyboard on first display.
+    LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = 20.dp)) {
+        if (matches.isNotEmpty()) {
+            item { StudioHeading(stringResource(R.string.sessions_label)) }
+            items(matches, key = { "session:" + it.id }) { entry ->
+                StudioAction(R.drawable.ic_shell, entry.title, entry.id == selectedId, entry.mode.identity) { select(entry.id) }
+            }
+        }
+        if (tools.isNotEmpty() || showCommands) item { StudioHeading(stringResource(R.string.tools_label)) }
+        items(tools, key = { it.first.encode() }) { (screen, label) ->
+            StudioAction(screen.iconRes, label) { navigate(screen) }
+        }
+        if (showCommands) item { StudioAction(R.drawable.ic_commands, commandLabel, click = commands) }
+        if (tools.isEmpty() && matches.isEmpty() && !showCommands) item {
+            Text(stringResource(R.string.no_matching_actions), Modifier.padding(vertical = 16.dp))
+        }
+    }
+}
+
+@Composable
+internal fun StudioHeading(title: String) {
+    Text(title, Modifier.padding(start = 4.dp, top = 20.dp, bottom = 8.dp),
+        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+}
+
+@Composable
+internal fun StudioAction(icon: Int, title: String, active: Boolean = false, detail: String? = null, click: () -> Unit) {
+    Surface(shape = MaterialTheme.shapes.medium, color = if (active) MaterialTheme.colorScheme.secondaryContainer
+        else androidx.compose.ui.graphics.Color.Transparent) {
+        Row(Modifier.fillMaxWidth().clickable(onClick = click).heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(icon), null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (detail != null) Text(ltr(detail), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(painterResource(if (active) R.drawable.ic_check else R.drawable.ic_chevron), null,
+                Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}

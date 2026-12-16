@@ -173,6 +173,7 @@ private fun Destination(screen: Screen, controller: WorkspaceController, service
                 }, installer = { OpenCodeInstaller(service, preferences) }) { launcher ->
                     navigator.push(Screen.Packages(launcher?.environmentId, launcher?.arguments?.firstOrNull()?.substringAfterLast('/').orEmpty()))
                 }
+                Screen.Device -> DeviceToolsScreen(onBack = { navigator.pop() })
                 Screen.Backup -> BackupScreen(service, preferences, workspace)
                 Screen.GuestDefaults -> GuestDefaultsScreen(service.environments.defaults) { navigator.push(Screen.Packages()) }
                 Screen.Settings -> SettingsHome(preferences, environments.size, navigator::push)
@@ -189,10 +190,10 @@ private fun Destination(screen: Screen, controller: WorkspaceController, service
 
 @Composable
 internal fun ScreenBar(title: String, icon: Int?, back: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = back) { Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back_label)) }
-        if (icon != null) Icon(painterResource(icon), null, Modifier.padding(start = 4.dp).size(22.dp), tint = MaterialTheme.colorScheme.primary)
-        Text(title, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, Modifier.weight(1f).padding(start = 6.dp, end = 12.dp), style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (icon != null) Icon(painterResource(icon), null, Modifier.padding(end = 6.dp).size(22.dp), tint = MaterialTheme.colorScheme.primary)
         actions()
     }
 }
@@ -240,6 +241,12 @@ private fun Overlays(controller: WorkspaceController, workspace: WorkspaceState,
                 session.title = io.github.aqsama.fandroidterminal.runtime.linux.EnvironmentFiles.validateName(name)
             }
         } ?: LaunchedEffect(overlay) { dismiss() }
+        Overlay.Switchboard -> CommandSurface(stringResource(R.string.jump_title),
+            selected?.let(controller::identity) ?: stringResource(R.string.no_selected_session), dismiss) {
+            Switchboard(sessions.filterNot { it.archived }.map { key(it.id) { it.listEntry() } }, selected?.id,
+                selected?.environmentId, { id -> sessions.firstOrNull { it.id == id }?.let { dismiss(); controller.select(it) } },
+                { screen -> dismiss(); controller.navigator.push(screen) }, { controller.overlay = Overlay.Commands })
+        }
         Overlay.Commands -> CommandBrowser(selected?.let(controller::identity) ?: stringResource(R.string.no_selected_session),
             controller.preferences.snippetList, selected?.status?.collectAsStateWithLifecycle()?.value == SessionStatus.Running, dismiss,
             { controller.overlay = Overlay.ComposeCommand }, { controller.overlay = null; controller.navigator.push(Screen.TerminalBehavior) },
@@ -321,6 +328,7 @@ internal fun SheetHeader(title: String, dismiss: () -> Unit, modifier: Modifier 
 }
 
 internal val Screen.titleRes: Int get() = when (this) {
+    Screen.Device -> R.string.device_tools_title
     Screen.Terminal -> R.string.terminal_label
     Screen.Environments, is Screen.Environment -> R.string.environments_label
     is Screen.Files -> R.string.files_label
@@ -337,6 +345,7 @@ internal val Screen.titleRes: Int get() = when (this) {
 }
 
 internal val Screen.iconRes: Int get() = when (this) {
+    Screen.Device -> R.drawable.ic_tools
     Screen.Terminal -> R.drawable.ic_shell
     Screen.Environments, is Screen.Environment, Screen.GuestDefaults -> R.drawable.ic_environments
     is Screen.Files -> R.drawable.ic_files

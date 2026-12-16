@@ -53,21 +53,47 @@ import io.github.aqsama.fandroidterminal.terminal.TerminalSchemes
 internal fun SettingsHome(preferences: Preferences, environmentCount: Int, open: (Screen) -> Unit) {
     val scheme = TerminalSchemes.get(preferences.palette)
     val layout = remember(preferences.keys) { QuickKeyLayout.parse(preferences.keys) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val groups = listOf(
+        R.string.studio_terminal to listOf(
+            Screen.Appearance to ltr("${scheme.name} · ${TerminalFonts.get(preferences.terminalFont).name} · ${preferences.font} sp"),
+            Screen.Keyboard to stringResource(R.string.quick_keys_summary, layout.always.size, layout.expanded.size),
+            Screen.TerminalBehavior to stringResource(R.string.terminal_tools_summary),
+        ),
+        R.string.studio_system to listOf(
+            Screen.Device to stringResource(R.string.device_tools_summary),
+            Screen.Environments to stringResource(R.string.settings_environment_count, environmentCount),
+            Screen.GuestDefaults to stringResource(R.string.guest_defaults_summary),
+            Screen.Access to stringResource(R.string.working_mode_summary),
+            Screen.Backup to stringResource(R.string.backup_summary),
+        ),
+        R.string.settings_help to listOf(
+            Screen.About to ltr("${BuildConfig.VERSION_NAME} · ${BuildConfig.BUILD_COMMIT.take(7)}"),
+        ),
+    )
     SettingsColumn {
-        TerminalPreview(scheme, preferences.terminalFont, 13, Modifier.fillMaxWidth().height(132.dp).clickable { open(Screen.Appearance) })
-        SettingsGroup {
-            NavigationRow(R.drawable.ic_palette, stringResource(R.string.settings_appearance), ltr("${scheme.name} · ${TerminalFonts.get(preferences.terminalFont).name} · ${preferences.font} sp")) { open(Screen.Appearance) }
-            NavigationRow(R.drawable.ic_keyboard, stringResource(R.string.settings_extra_keys), stringResource(R.string.quick_keys_summary, layout.always.size, layout.expanded.size)) { open(Screen.Keyboard) }
-            NavigationRow(R.drawable.ic_terminal, stringResource(R.string.terminal_tools), stringResource(R.string.terminal_tools_summary)) { open(Screen.TerminalBehavior) }
-            NavigationRow(R.drawable.ic_shield, stringResource(R.string.working_mode), stringResource(R.string.working_mode_summary)) { open(Screen.Access) }
+        SearchBox(stringResource(R.string.settings_find), query, { query = it })
+        val visible = groups.map { (label, group) ->
+            label to group.map { (screen, summary) ->
+                val hints = when (screen) {
+                    Screen.Appearance -> listOf(R.string.terminal_color_scheme, R.string.terminal_font_title, R.string.app_theme_title, R.string.settings_text_size)
+                    Screen.Keyboard -> listOf(R.string.hardware_shortcuts, R.string.haptic_keys)
+                    Screen.TerminalBehavior -> listOf(R.string.settings_saved_commands, R.string.bell_title, R.string.confirm_multiline_paste, R.string.keep_screen_awake_short)
+                    Screen.Device -> listOf(R.string.device_network, R.string.device_volume)
+                    else -> emptyList()
+                }.map { stringResource(it) }.joinToString(" ")
+                Triple(screen, stringResource(screen.titleRes), summary) to hints
+            }.filter { (row, hints) -> matchesTool(query, row.second + " " + row.third + " " + hints) }
         }
-        SettingsGroup {
-            NavigationRow(R.drawable.ic_environments, stringResource(R.string.environments_label), stringResource(R.string.settings_environment_count, environmentCount)) { open(Screen.Environments) }
-            NavigationRow(R.drawable.ic_download, stringResource(R.string.guest_defaults_title), stringResource(R.string.guest_defaults_summary)) { open(Screen.GuestDefaults) }
-            NavigationRow(R.drawable.ic_storage, stringResource(R.string.backup_title), stringResource(R.string.backup_summary)) { open(Screen.Backup) }
+        if (visible.all { it.second.isEmpty() }) {
+            Text(stringResource(R.string.no_matching_actions), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        SettingsGroup {
-            NavigationRow(R.drawable.ic_info, stringResource(R.string.settings_about), ltr("${BuildConfig.VERSION_NAME} · ${BuildConfig.BUILD_COMMIT.take(7)}")) { open(Screen.About) }
+        visible.forEach { (title, entries) ->
+            if (entries.isNotEmpty()) SettingsGroup(stringResource(title)) {
+                entries.forEach { (row, _) ->
+                    NavigationRow(row.first.iconRes, row.second, row.third) { open(row.first) }
+                }
+            }
         }
     }
 }
@@ -209,11 +235,11 @@ internal fun KeyboardSettings(preferences: Preferences) {
             SwitchRow(stringResource(R.string.haptic_keys), null, preferences.hapticKeys, R.drawable.ic_keyboard, change = preferences::setHapticKeys)
         }
         SettingsGroup(stringResource(R.string.hardware_shortcuts)) {
-            listOf(R.string.commands_title to "Ctrl+Shift+P", R.string.new_session to "Ctrl+Shift+N", R.string.close_session to "Ctrl+Shift+W",
+            listOf(R.string.jump_shortcut to "Ctrl+Shift+K", R.string.commands_title to "Ctrl+Shift+P", R.string.new_session to "Ctrl+Shift+N", R.string.close_session to "Ctrl+Shift+W",
                 R.string.switch_session to "Ctrl+(Shift)+Tab", R.string.copy_label to "Ctrl+Shift+C", R.string.paste_label to "Ctrl+Shift+V",
                 R.string.terminal_text_size to "Ctrl+Shift+= / −").forEach { (label, keys) ->
                 ListItem(colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow), headlineContent = { Text(stringResource(label)) },
-                    trailingContent = { Text(keys, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) })
+                    trailingContent = { Text(ltr(keys), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) })
             }
         }
     }
@@ -255,12 +281,24 @@ private fun SavedCommandsEditor(preferences: Preferences) {
     var editing by rememberSaveable { mutableIntStateOf(-2) }
     var draft by rememberSaveable { mutableStateOf("") }
     val commands = preferences.snippetList
+    var removing by remember { mutableStateOf<Pair<Int, String>?>(null) }
+    removing?.let { (index, saved) ->
+        AlertDialog(onDismissRequest = { removing = null },
+            title = { Text(stringResource(R.string.remove_saved_command)) },
+            text = { Text(saved, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace,
+                textDirection = TextDirection.Ltr), maxLines = 6, overflow = TextOverflow.Ellipsis) },
+            confirmButton = { TextButton(onClick = {
+                if (commands.getOrNull(index) == saved) preferences.setSnippets(commands.filterIndexed { i, _ -> i != index }.joinToString("\n"))
+                removing = null
+            }) { Text(stringResource(R.string.delete_menu), color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text(stringResource(R.string.cancel_label)) } })
+    }
     SettingsGroup(stringResource(R.string.settings_saved_commands)) {
         commands.forEachIndexed { index, command ->
             ListItem(colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow), modifier = Modifier.clickable { editing = index; draft = command },
                 leadingContent = { Icon(painterResource(R.drawable.ic_prompt), null, tint = MaterialTheme.colorScheme.primary) },
                 headlineContent = { Text(command, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr)) },
-                trailingContent = { IconButton({ preferences.setSnippets(commands.filterIndexed { i, _ -> i != index }.joinToString("\n")) }) { Icon(painterResource(R.drawable.ic_delete), stringResource(R.string.delete_menu)) } })
+                trailingContent = { IconButton({ removing = index to command }) { Icon(painterResource(R.drawable.ic_delete), stringResource(R.string.delete_menu)) } })
         }
         ListItem(colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow), modifier = Modifier.clickable { editing = -1; draft = "" },
             leadingContent = { Icon(painterResource(R.drawable.ic_add), null) }, headlineContent = { Text(stringResource(R.string.add_saved_command)) })

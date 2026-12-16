@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -63,7 +64,7 @@ internal fun WorkspaceSidebar(
 /**
  * Compact, context-grouped workspace sidebar: active session masthead + always-visible search pill,
  * collapsible context sections (Android shell, then each Linux environment) with inline launchers
- * and busy progress, collapsible archived section at bottom, and a slim 4-tile destination dock.
+ * and busy progress, collapsible archived section at bottom, and a switchable tools index.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -82,6 +83,8 @@ internal fun WorkspaceSidebarContent(
     archivedInitiallyExpanded: Boolean = false,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    var tools by rememberSaveable { mutableStateOf(false) }
+    var toolQuery by rememberSaveable { mutableStateOf("") }
     var collapsedIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var archivedExpanded by rememberSaveable { mutableStateOf(archivedInitiallyExpanded) }
 
@@ -114,10 +117,41 @@ internal fun WorkspaceSidebarContent(
             totalSessions = sessions.size,
             onSelectCurrent = { selectedSession?.let { select(it.id) } },
         )
-        SidebarSearchPill(
-            query = query,
-            onQueryChange = { query = it },
-        )
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+            .clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainer),
+            verticalAlignment = Alignment.CenterVertically) {
+            listOf(false, true).forEach { index ->
+                val active = tools == index
+                Surface(Modifier.weight(1f).padding(3.dp), shape = MaterialTheme.shapes.small,
+                    color = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent) {
+                    Row(Modifier.clickable(role = Role.Tab) { tools = index }
+                        .semantics { selected = active }.heightIn(min = 48.dp).padding(horizontal = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Icon(painterResource(if (index) R.drawable.ic_tools else R.drawable.ic_terminal), null, Modifier.size(18.dp))
+                        Text(stringResource(if (index) R.string.tools_label else R.string.sessions_label),
+                            style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+        if (tools) {
+            val destinations = studioTools(selectedSession?.environmentId).map { it to stringResource(it.titleRes) }
+                .filter { (_, label) -> matchesTool(toolQuery, label) }
+            SearchBox(stringResource(R.string.jump_hint), toolQuery, { toolQuery = it }, Modifier.padding(horizontal = 12.dp))
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp)) {
+                if (destinations.isEmpty()) item { Text(stringResource(R.string.no_matching_actions)) }
+                destinations.forEach { (target, label) ->
+                    item(key = target.encode()) {
+                        StudioAction(target.iconRes, label, screen == target) {
+                            toolQuery = ""; tools = false; navigate(target)
+                        }
+                    }
+                }
+            }
+            return@Column
+        }
+        SidebarSearchPill(query = query, onQueryChange = { query = it })
 
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -196,8 +230,22 @@ internal fun WorkspaceSidebarContent(
             }
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-        SidebarDestinationBar(screen = screen, navigate = navigate)
+        if (!searching) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { navigate(Screen.Environments) }, modifier = Modifier.weight(1f)) {
+                    Icon(painterResource(R.drawable.ic_environments), null, Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.environments_label), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                listOf(Screen.Packages(selectedSession?.environmentId), Screen.Settings).forEach { target ->
+                    IconButton(onClick = { navigate(target) }) {
+                        Icon(painterResource(target.iconRes), stringResource(target.titleRes))
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -789,72 +837,6 @@ private fun ArchivedSection(
                             )
                         }
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SidebarDestinationBar(screen: Screen, navigate: (Screen) -> Unit) {
-    val destinations = remember {
-        listOf(
-            Screen.Environments to R.string.environments_label,
-            Screen.Packages() to R.string.packages_title,
-            Screen.Launchers to R.string.sidebar_nav_launchers,
-            Screen.Settings to R.string.settings_label,
-        )
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        destinations.forEach { (destination, shortLabelRes) ->
-            val active = when (destination) {
-                Screen.Environments -> screen == Screen.Environments || screen is Screen.Environment || screen is Screen.Files
-                is Screen.Packages -> screen is Screen.Packages
-                Screen.Settings -> screen.isSettings || screen == Screen.Backup
-                else -> screen == destination
-            }
-            val fullTitle = stringResource(destination.titleRes)
-            val shortLabel = stringResource(shortLabelRes)
-            val shape = RoundedCornerShape(14.dp)
-            Surface(
-                modifier = Modifier.weight(1f),
-                shape = shape,
-                color = if (active) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 52.dp)
-                        .clip(shape)
-                        .clickable(role = Role.Tab, onClick = { navigate(destination) })
-                        .semantics {
-                            contentDescription = fullTitle
-                            selected = active
-                        }
-                        .padding(horizontal = 4.dp, vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Icon(
-                        painterResource(destination.iconRes),
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                        tint = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = shortLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
             }
         }

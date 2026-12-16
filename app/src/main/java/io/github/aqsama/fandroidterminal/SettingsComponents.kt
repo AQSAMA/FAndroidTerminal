@@ -28,8 +28,8 @@ internal fun ltr(value: String) = "\u2066$value\u2069"
 @Composable
 internal fun SettingsColumn(content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = 720.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp), content = content)
+        Column(Modifier.widthIn(max = 720.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp), content = content)
     }
 }
 
@@ -37,7 +37,7 @@ internal fun SettingsColumn(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 internal fun SettingsGroup(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (title != null) Text(title, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        if (title != null) Text(title, Modifier.padding(start = 4.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
         ConnectedGroup(content = content)
     }
 }
@@ -46,8 +46,8 @@ private val rowColors @Composable get() = ListItemDefaults.colors(containerColor
 
 @Composable
 internal fun RowIcon(icon: Int) {
-    Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondaryContainer) {
-        Icon(painterResource(icon), null, Modifier.padding(8.dp).size(20.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+    Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.primary.copy(alpha = .10f)) {
+        Icon(painterResource(icon), null, Modifier.padding(8.dp).size(20.dp), tint = MaterialTheme.colorScheme.primary)
     }
 }
 
@@ -56,8 +56,8 @@ internal fun NavigationRow(icon: Int, title: String, summary: String? = null, on
     ListItem(colors = rowColors, modifier = Modifier.clickable(onClick = onClick),
         leadingContent = { RowIcon(icon) },
         headlineContent = { Text(title, style = MaterialTheme.typography.titleMedium) },
-        supportingContent = summary?.takeIf { it.isNotBlank() }?.let { { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis) } },
-        trailingContent = { Icon(painterResource(R.drawable.ic_chevron), null) })
+        supportingContent = summary?.takeIf { it.isNotBlank() }?.let { { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
+        trailingContent = { Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) })
 }
 
 @Composable
@@ -97,7 +97,7 @@ internal fun <T> SegmentedRow(title: String, choices: List<Pair<T, String>>, val
             Text(title, style = MaterialTheme.typography.bodyLarge)
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 choices.forEachIndexed { index, (choice, label) ->
-                    SegmentedButton(value == choice, { change(choice) }, SegmentedButtonDefaults.itemShape(index, choices.size)) { Text(label, maxLines = 1) }
+                    SegmentedButton(value == choice, { change(choice) }, SegmentedButtonDefaults.itemShape(index, choices.size)) { Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                 }
             }
         }

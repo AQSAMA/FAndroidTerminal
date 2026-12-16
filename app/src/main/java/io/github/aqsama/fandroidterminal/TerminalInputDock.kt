@@ -112,17 +112,17 @@ internal fun TerminalKeyControls(
     }
     val selecting = selection?.isSelectionActive == true
     // The dock is a physical keyboard strip: same order in every locale.
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 2.dp) { CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) { CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Column(Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
                 AnimatedContent(selecting, Modifier.weight(1f), label = "dock row",
                     transitionSpec = { fadeIn() togetherWith fadeOut() }) { selectionBar ->
                     if (selectionBar && selection != null) SelectionBar(selection, actions)
                     else KeyRow(layout.always, enabled, modifiers, press)
                 }
-                VerticalDivider(Modifier.height(24.dp))
+                VerticalDivider(Modifier.height(20.dp))
                 actions?.toggleKeyboard?.let { toggle ->
-                    IconButton(toggle, Modifier.size(44.dp), enabled = enabled) {
+                    IconButton(toggle, Modifier.size(48.dp), enabled = enabled) {
                         Icon(
                             painterResource(if (actions.imeVisible) R.drawable.ic_keyboard_hide else R.drawable.ic_keyboard),
                             stringResource(if (actions.imeVisible) R.string.hide_keyboard else R.string.show_keyboard),
@@ -132,21 +132,21 @@ internal fun TerminalKeyControls(
                     }
                 }
                 val state = stringResource(if (expanded) R.string.keys_row_expanded_state else R.string.keys_row_collapsed_state)
-                IconButton({ expanded = !expanded }, Modifier.size(44.dp).semantics { stateDescription = state }) {
+                IconButton({ expanded = !expanded }, Modifier.size(48.dp).semantics { stateDescription = state }) {
                     Icon(painterResource(if (expanded) R.drawable.ic_chevron_down else R.drawable.ic_chevron_up),
                         stringResource(if (expanded) R.string.hide_extra_keys else R.string.show_extra_keys))
                 }
             }
             AnimatedVisibility(expanded, enter = expandVertically(), exit = shrinkVertically()) {
-                Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (actions != null) {
                         DockIcon(R.drawable.ic_paste, stringResource(R.string.paste_label), enabled, actions.paste)
                         DockIcon(R.drawable.ic_commands, stringResource(R.string.commands_title), true, actions.commands)
-                        VerticalDivider(Modifier.height(24.dp).padding(horizontal = 2.dp))
+                        VerticalDivider(Modifier.height(20.dp).padding(horizontal = 2.dp))
                     }
                     KeyRow(layout.expanded, enabled, modifiers, press, Modifier.weight(1f))
                     if (actions != null) {
-                        VerticalDivider(Modifier.height(24.dp))
+                        VerticalDivider(Modifier.height(20.dp))
                         DockMenu(enabled, selection, actions)
                     }
                 }
@@ -171,13 +171,13 @@ private fun QuickKey(label: String, enabled: Boolean, modifiers: TerminalModifie
     val container by animateColorAsState(when (state) {
         TerminalModifiers.KeyState.Armed -> MaterialTheme.colorScheme.secondaryContainer
         TerminalModifiers.KeyState.Locked -> MaterialTheme.colorScheme.primary
-        else -> androidx.compose.ui.graphics.Color.Transparent
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
     }, label = "modifier")
     val content = if (state == TerminalModifiers.KeyState.Locked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
     val stateText = state?.let { stringResource(when (it) { TerminalModifiers.KeyState.Off -> R.string.modifier_idle; TerminalModifiers.KeyState.Armed -> R.string.modifier_armed; TerminalModifiers.KeyState.Locked -> R.string.modifier_locked }) }
     val arrow = when (label) { "Up" -> R.drawable.ic_key_up; "Down" -> R.drawable.ic_key_down; "Left" -> R.drawable.ic_key_left; "Right" -> R.drawable.ic_key_right; else -> null }
     val description = when (label) { "Up" -> R.string.key_arrow_up; "Down" -> R.string.key_arrow_down; "Left" -> R.string.key_arrow_left; "Right" -> R.string.key_arrow_right; else -> null }?.let { stringResource(it) } ?: label
-    Box(Modifier.padding(horizontal = 1.dp).widthIn(min = 38.dp).height(40.dp).background(container, MaterialTheme.shapes.small)
+    Box(Modifier.padding(horizontal = 2.dp).widthIn(min = 38.dp).height(46.dp).background(container, MaterialTheme.shapes.small)
         .combinedClickable(enabled = enabled, onClick = { press(label) })
         .semantics { contentDescription = description; role = Role.Button; stateText?.let { stateDescription = it } }
         .padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {

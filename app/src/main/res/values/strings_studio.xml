@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<resources>
+    <string name="jump_title">Jump to…</string>
+    <string name="jump_hint">Find a session or tool</string>
+    <string name="settings_find">Find a setting</string>
+    <string name="jump_shortcut">Quick switcher</string>
+    <string name="studio_terminal">Terminal</string>
+    <string name="studio_system">Linux &amp; device</string>
+    <string name="studio_host">On this device</string>
+    <string name="studio_session_hint">Tap + for another shell. Hold it to choose where it runs.</string>
+    <string name="studio_new_linux">Linux workspaces</string>
+    <string name="studio_other_modes">Other execution modes</string>
+    <string name="studio_session_modes">Choose where to run</string>
+    <string name="studio_current">Current session</string>
+    <string name="studio_device_modes">Use Android controls without typing a command.</string>
+    <string name="studio_guide">Find tools, open a session or change how your terminal looks.</string>
+    <string name="remove_saved_command">Remove saved command?</string>
+</resources>

@@ -82,7 +82,7 @@ internal fun SessionRow(
     val archiveActionLabel = stringResource(if (session.archived) R.string.restore_session else R.string.archive_session)
     val closeActionLabel = stringResource(R.string.close_session)
     var menu by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(8.dp)
 
     val rowContent: @Composable () -> Unit = {
         Box(
@@ -113,10 +113,10 @@ internal fun SessionRow(
             contentAlignment = Alignment.CenterStart,
         ) {
             val containerColor by animateColorAsState(
-                targetValue = if (isSelected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.78f) else Color.Transparent,
+                targetValue = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
                 label = "sessionRowBg",
             )
-            Surface(color = containerColor, shape = shape, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
+            Surface(color = containerColor, shape = shape, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
