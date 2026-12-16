@@ -20,4 +20,11 @@
     <string name="unkernel_stop">Save disk and stop</string>
     <string name="unkernel_unsaved">Linux did not confirm the save. Check free space and try stopping again.</string>
     <string name="unkernel_busy">A package operation is running. Wait until it finishes, then stop Linux.</string>
+    <string name="unkernel_backup_notice">Workspace backups do not include the VM disk.</string>
+    <string name="unkernel_recover_title">Couldn’t save the Linux disk</string>
+    <string name="unkernel_keep_open">Keep Linux open</string>
+    <string name="unkernel_save_retry">Retry save</string>
+    <string name="unkernel_force_title">Stop without saving?</string>
+    <string name="unkernel_force_body">Unsaved files and recent disk changes may be lost. This does not erase the VM disk.</string>
+    <string name="unkernel_force_stop">Stop without saving</string>
 </resources>

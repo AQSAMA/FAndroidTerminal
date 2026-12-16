@@ -10,7 +10,9 @@
 <script type="module" src="console.mjs"></script>
 </head>
 <body>
-<header><span id="light"></span><strong id="status" role="status">Alpine · Linux</strong>
+<header>
+<div id="vm-state"><div><span id="light" aria-hidden="true"></span><strong id="status" role="status">Starting Linux…</strong></div>
+<span id="network"></span></div>
 <button type="button" id="packages" disabled>Packages</button></header>
 <div id="message" role="alert" hidden></div>
 <main id="surface" dir="ltr"></main>
@@ -30,7 +32,13 @@
 <button class="primary" id="install">Install</button></div>
 </form>
 <div class="row"><button id="update">Refresh index</button><button id="upgrade">Upgrade all</button></div>
-<pre id="response" dir="ltr" aria-live="polite"></pre>
+<section id="package-result" hidden>
+<div role="status"><strong id="response"></strong><p id="save-status" hidden></p></div>
+<details id="details" hidden>
+<summary id="details-label">Command output</summary>
+<pre id="command-output" dir="ltr"></pre>
+</details>
+</section>
 </dialog>
 </body>
 </html>

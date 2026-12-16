@@ -28,21 +28,22 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import java.text.NumberFormat
-import java.util.Locale
+import androidx.compose.ui.platform.LocalConfiguration
 import kotlinx.coroutines.launch
 
 /** All actions require a foreground tap. None are callable by guests or terminal escape sequences. */
 @Composable
 internal fun DeviceToolsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val notices = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     fun notify(message: Int, returnAction: Boolean = false) {
         scope.launch {
             notices.currentSnackbarData?.dismiss()
             val result = notices.showSnackbar(
-                context.getString(message),
-                actionLabel = if (returnAction) context.getString(R.string.back_label) else null,
+                resources.getString(message),
+                actionLabel = if (returnAction) resources.getString(R.string.back_label) else null,
                 duration = SnackbarDuration.Short,
             )
             if (result == SnackbarResult.ActionPerformed) onBack()
@@ -141,6 +142,7 @@ private fun BatteryPanel(copy: (DeviceBattery) -> Unit) {
             if (registration.isSuccess) context.unregisterReceiver(receiver)
         }
     }
+    val locale = LocalConfiguration.current.locales[0]
     val snapshot = reading
     val level = snapshot?.percent
     val state = when (snapshot?.status) {
@@ -154,7 +156,7 @@ private fun BatteryPanel(copy: (DeviceBattery) -> Unit) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.device_battery), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(level?.let { NumberFormat.getPercentInstance().format(it / 100.0) } ?: "—",
+                Text(level?.let { NumberFormat.getPercentInstance(locale).format(it / 100.0) } ?: "—",
                     style = MaterialTheme.typography.displaySmall, fontFamily = FontFamily.Monospace)
                 Text(stringResource(state), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             }
@@ -164,8 +166,8 @@ private fun BatteryPanel(copy: (DeviceBattery) -> Unit) {
                     else MaterialTheme.colorScheme.primary,
             )
             val metrics = listOfNotNull(
-                snapshot?.temperatureTenthsC?.let { ltr("%.1f °C".format(Locale.getDefault(), it / 10.0)) },
-                snapshot?.voltageMv?.let { ltr("%.2f V".format(Locale.getDefault(), it / 1000.0)) },
+                snapshot?.temperatureTenthsC?.let { ltr("%.1f °C".format(locale, it / 10.0)) },
+                snapshot?.voltageMv?.let { ltr("%.2f V".format(locale, it / 1000.0)) },
             )
             if (metrics.isNotEmpty()) Text(metrics.joinToString("   ·   "), fontFamily = FontFamily.Monospace,
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

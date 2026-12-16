@@ -13,17 +13,34 @@ if (ar) {
   document.documentElement.lang = 'ar';
   for (const [id, text] of Object.entries({
     packages: 'الحزم', title: 'حزم ألباين', label: 'اسم الحزمة',
-    install: 'تثبيت', update: 'تحديث الفهرس', upgrade: 'ترقية الكل'
+    install: 'تثبيت', update: 'تحديث الفهرس', upgrade: 'ترقية الكل',
+    'details-label': 'مخرجات الأمر'
   })) byId(id).textContent = text;
   for (const [id, text] of Object.entries({left: 'يسار', right: 'يمين', up: 'فوق', down: 'أسفل', enter: 'إدخال', close: 'إغلاق'})) {
     byId(id).setAttribute('aria-label', text);
   }
 }
 const status = text => { byId('status').textContent = text; };
+byId('network').textContent = mirror
+  ? t('Package downloads allowed', 'تنزيل الحزم مسموح')
+  : t('Network off', 'بلا شبكة');
 const failure = text => { byId('message').hidden = false; byId('message').textContent = text; };
 const phase = name => { document.title = name; document.body.dataset.phase = name; };
 const manager = byId('manager');
-const panel = byId('response');
+const panel = byId('package-result');
+const details = byId('details');
+const report = (summary, {log = '', savePending = false, tone = ''} = {}) => {
+  panel.hidden = false;
+  panel.dataset.tone = tone;
+  byId('response').textContent = summary;
+  byId('save-status').hidden = !savePending;
+  byId('save-status').textContent = savePending
+    ? t('Disk save not confirmed. Keep Linux open and try saving again.', 'لم يُؤكّد الحفظ. أبقِ لينكس مفتوحًا وحاول الحفظ مجددًا.')
+    : '';
+  details.open = false;
+  details.hidden = !log;
+  byId('command-output').textContent = log;
+};
 const keys = {esc: '\x1b', tab: '\t', left: '\x1b[D', up: '\x1b[A', down: '\x1b[B', right: '\x1b[C', enter: '\r'};
 const term = new Terminal({
   theme: {background: '#101617', foreground: '#ecf5f3', cursor: '#82dec7', green: '#82dec7',
@@ -38,11 +55,12 @@ term.open(byId('surface'));
 fit.fit();
 new ResizeObserver(() => fit.fit()).observe(byId('surface'));
 let vm, disk, ctrl = false, busy = false, stopping = false, failedWrite = false;
-let exitDone;
+let exitDone, endTask;
+let active = false, started = false, stopAttempt = 0;
 term.onResize(({cols, rows}) => vm?.resize(cols, rows));
 const setCtrl = enabled => { ctrl = enabled; byId('ctrl').setAttribute('aria-pressed', String(enabled)); };
 const input = data => {
-  if (!vm || stopping) return;
+  if (!active || !vm || stopping) return;
   if (ctrl) {
     if (/^[a-zA-Z@\[\\\]\^_]$/.test(data)) data = String.fromCharCode(data.charCodeAt(0) & 31);
     setCtrl(false);
@@ -58,9 +76,21 @@ for (const button of document.querySelectorAll('footer button')) {
     term.focus();
   };
 }
+// Bound both the SDK call and the wait for it. A stalled store must not
+// leave the terminal paused forever or make a save retry a no-op.
+async function within(promise, timeout) {
+  let timer;
+  try {
+    return await Promise.race([
+      promise.catch(() => false),
+      new Promise(resolve => { timer = setTimeout(() => resolve(false), timeout); })
+    ]);
+  } finally { clearTimeout(timer); }
+}
 const sync = async () => {
-  if (!vm) return false;
-  const result = await vm.sync({timeout: 7000}).catch(() => false);
+  const guest = vm;
+  if (!guest) return false;
+  const result = await within(Promise.resolve().then(() => guest.sync({timeout: 7000})), 8500);
   if (result && failedWrite) {
     failedWrite = false;
     byId('message').hidden = true;
@@ -68,31 +98,39 @@ const sync = async () => {
   return result;
 };
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && vm && !stopping) void sync();
+  if (document.hidden && active && !stopping) void sync();
 });
 window.requestSyncAndStop = async () => {
-  if (stopping) return;
-  if (!vm) { phase('off'); return; }
   if (busy) { phase('busy'); return; }
+  const guest = vm;
+  // Before a kernel exists, no user input or package actions have been accepted.
+  if (!guest && !started) { phase('off'); return; }
+  const attempt = ++stopAttempt; // Ignore any late result from a superseded save.
   stopping = true;
   phase('sync');
   status(t('Saving changes…', 'جارٍ حفظ التغييرات…'));
-  if (!await sync()) {
-    stopping = false;
-    phase('unsaved');
-    status(t('Save failed', 'تعذر الحفظ'));
-    return;
+  const saved = endTask || await sync();
+  if (attempt !== stopAttempt) return;
+  if (saved) {
+    endTask ||= Promise.resolve().then(async () => {
+      await guest.stop();
+      await exitDone;
+      return true;
+    }).catch(() => { endTask = undefined; return false; });
+    const stopped = await within(endTask, 8000);
+    if (attempt !== stopAttempt) return;
+    if (stopped) { phase('off'); return; }
   }
-  await vm.stop();
-  await exitDone;
-  phase('off');
+  stopping = false;
+  phase('unsaved');
+  status(t('Save not confirmed', 'لم يتأكد الحفظ'));
 };
 window.syncDisk = sync;
-const activeLabel = () => mirror ? t('Alpine · Packages on', 'ألباين · الحزم مفعّلة') : t('Alpine · Offline', 'ألباين · بلا شبكة');
+const runningLabel = t('Linux running', 'لينكس يعمل');
 const packButtons = ['install', 'update', 'upgrade'];
 byId('about').textContent = mirror
-  ? t('Install Linux tools from Alpine main and community, not Android apps. Upgrades affect this guest only.',
-      'ثبّت أدوات لينكس من مستودعات ألباين، وليس تطبيقات أندرويد. الترقيات تخص هذا النظام فقط.')
+  ? t('Install and update Linux tools from the Alpine repository. Your Android apps won’t change.',
+      'ثبّت أدوات لينكس وحدّثها من مستودع ألباين. لن تتغيّر تطبيقات أندرويد.')
   : t('This session is offline. Stop it and enable Alpine package downloads to install tools.',
       'هذه الجلسة بلا شبكة. أوقفها وفعّل تنزيل حزم ألباين لتثبيت الأدوات.');
 if (!mirror) {
@@ -111,27 +149,57 @@ let confirmUpgrade = false;
 const upgradeLabel = byId('upgrade').textContent;
 const disarm = () => { confirmUpgrade = false; byId('upgrade').textContent = upgradeLabel; };
 manager.addEventListener('close', disarm);
+// apk release variants can change their output. Never guess a version/count;
+// the command's exit status is the source of truth for success or failure.
+function summaryFor([operation, name], transcript) {
+  const ltr = text => '\u2066' + text + '\u2069';
+  if (operation === 'add') {
+    const versions = transcript.matchAll(/^\(\d+\/\d+\) (?:Installing|Upgrading) ([a-zA-Z0-9._+-]+) \((?:[a-zA-Z0-9._+~-]+ -> )?([a-zA-Z0-9._+~-]+)\)$/gm);
+    for (const [, pkg, version] of versions) {
+      if (pkg === name) return t('Installed ' + pkg + ' ' + version, 'تم تثبيت ' + ltr(pkg + ' ' + version));
+    }
+    return t('Package ready: ' + name, 'الحزمة جاهزة: ' + ltr(name));
+  }
+  if (operation === 'update') return t('Package index refreshed', 'تم تحديث فهرس الحزم');
+  const upgrades = new Set(Array.from(transcript.matchAll(/^\(\d+\/\d+\) Upgrading ([a-zA-Z0-9._+-]+) \([a-zA-Z0-9._+~-]+ -> [a-zA-Z0-9._+~-]+\)$/gm), m => m[1])).size;
+  if (!upgrades) return t('Package upgrade complete', 'اكتملت ترقية الحزم');
+  const count = new Intl.NumberFormat(ar ? 'ar-IQ' : 'en').format(upgrades);
+  return t('Upgraded ' + count + (upgrades === 1 ? ' package' : ' packages'), 'الحزم التي تمت ترقيتها: ' + count);
+}
+
 async function apk(args) {
   if (!vm || !mirror || busy || stopping) return;
   disarm();
   busy = true;
   packButtons.forEach(id => { byId(id).disabled = true; });
-  panel.textContent = '$ apk ' + args.join(' ') + '\n' + t('Working…', 'جارٍ التنفيذ…');
-  status(t('Installing packages…', 'جارٍ تنفيذ العملية…'));
+  const action = ({
+    add: t('Installing package…', 'جارٍ تثبيت الحزمة…'),
+    update: t('Refreshing package index…', 'جارٍ تحديث فهرس الحزم…'),
+    upgrade: t('Upgrading packages…', 'جارٍ ترقية الحزم…')
+  })[args[0]];
+  report(action);
+  const command = '$ apk ' + args.join(' ');
   try {
-    const result = await vm.exec('/sbin/apk', ['--no-progress', ...args], {user: 'root', timeout: 180000});
+    const result = await vm.exec('/sbin/apk', ['--no-progress', ...args], {
+      user: 'root', timeout: 180000, maxBuffer: 1 << 20, env: {LC_ALL: 'C'}
+    });
     const saved = await sync();
-    const outcome = result.exitCode === 0
-      ? (saved ? t('Saved', 'تم الحفظ') : t('Sync pending', 'الحفظ معلّق'))
-      : t('Command failed', 'تعذر تنفيذ الأمر');
-    panel.textContent = [outcome, result.stdout.slice(-2500), result.stderr.slice(-1500)].filter(Boolean).join('\n');
-  } catch {
-    panel.textContent = t('Package action failed. Check the network and try again.', 'فشلت العملية. تحقق من الاتصال وحاول مجدداً.');
+    const ok = result.exitCode === 0;
+    const transcript = [result.stdout, result.stderr].filter(Boolean).join('\n');
+    report(ok ? summaryFor(args, transcript) : t('Package action failed', 'تعذرت العملية على الحزم'), {
+      log: [command, transcript.slice(-8000).trim()].filter(Boolean).join('\n'),
+      savePending: !saved,
+      tone: ok ? '' : 'error'
+    });
+  } catch (e) {
+    report(t('Package action interrupted', 'انقطعت العملية على الحزم'), {
+      log: [command, String(e?.message ?? '').slice(-1200)].join('\n'),
+      tone: 'error'
+    });
   } finally {
     busy = false;
     packButtons.forEach(id => { byId(id).disabled = false; });
-    status(activeLabel());
-    if (vm) phase('active');
+    if (vm) { status(runningLabel); phase('active'); }
   }
 }
 byId('add').onsubmit = e => {
@@ -192,7 +260,9 @@ async function openGuest() {
     }}) : undefined;
     vm = await createKernel({kernel, cmdline: boot.cmdline + ' quiet', distro, disks: [disk], net, memoryMiB: 192, log});
     const current = vm;
+    started = true;
     exitDone = current.exited.then(async () => {
+      active = false;
       vm = null;
       byId('packages').disabled = true;
       await disk.store?.close();
@@ -211,13 +281,16 @@ async function openGuest() {
       const configure = await vm.exec('/bin/sh', ['-ec',
         'printf "%s\\n" http://apk.fandroid.invalid/alpine/v3.24/main http://apk.fandroid.invalid/alpine/v3.24/community > /run/fandroid-repos; mount -o bind /run/fandroid-repos /etc/apk/repositories'
       ], {user: 'root'});
+      if (stopping) { await exitDone; return; }
       if (configure.exitCode !== 0) throw new Error('mirror');
     }
     const overlay = await vm.exec('/bin/sh', ['-ec', 'test -d /data/distros/alpine/upper && grep -q " / overlay " /proc/mounts']);
+    if (stopping) { await exitDone; return; }
     if (overlay.exitCode !== 0) throw new Error('overlay');
+    active = true;
     byId('packages').disabled = false;
     phase('active');
-    status(activeLabel());
+    status(runningLabel);
     await exitDone;
   });
 }

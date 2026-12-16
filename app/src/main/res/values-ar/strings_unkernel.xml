@@ -20,4 +20,11 @@
     <string name="unkernel_stop">حفظ القرص والإيقاف</string>
     <string name="unkernel_unsaved">لم يؤكد لينكس الحفظ. تحقق من المساحة المتاحة ثم حاول إيقافه مجدداً.</string>
     <string name="unkernel_busy">تجري الآن عملية على الحزم. انتظر حتى تنتهي ثم أوقف لينكس.</string>
+    <string name="unkernel_backup_notice">لا تشمل النسخ الاحتياطية لمساحة العمل قرص لينكس الافتراضي.</string>
+    <string name="unkernel_recover_title">تعذّر حفظ قرص لينكس</string>
+    <string name="unkernel_keep_open">إبقاء لينكس مفتوحًا</string>
+    <string name="unkernel_save_retry">إعادة محاولة الحفظ</string>
+    <string name="unkernel_force_title">هل تريد الإيقاف دون حفظ؟</string>
+    <string name="unkernel_force_body">قد تفقد الملفات غير المحفوظة وآخر التغييرات. لن يُمسح قرص لينكس الافتراضي.</string>
+    <string name="unkernel_force_stop">إيقاف دون حفظ</string>
 </resources>

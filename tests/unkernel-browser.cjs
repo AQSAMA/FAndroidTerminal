@@ -54,7 +54,17 @@ async function main() {
       }
       // Test-only readout of xterm's displayed buffer, without a guest or Android bridge.
       if (file === 'console.mjs') {
-        body = body.toString().replace('openGuest().catch(async e => {', 'openGuest().catch(async e => {console.error(e.stack);') +
+        body = body.toString()
+          .replace('openGuest().catch(async e => {', 'openGuest().catch(async e => {console.error(e.stack);')
+          .replace('const current = vm;', [
+            'const current = vm;',
+            'const realWrite = vm.write.bind(vm), realSync = vm.sync.bind(vm);',
+            'window.bootAcceptedInput = false;',
+            'vm.write = () => { window.bootAcceptedInput = true; };',
+            'input("x"); vm.write = realWrite;',
+            'window.stallSync = () => { vm.sync = () => new Promise(() => {}); };',
+            'window.restoreSync = () => { vm.sync = realSync; };'
+          ].join('\n')) +
           '\nwindow.screenText=()=>Array.from({length:term.buffer.active.length},(_,i)=>term.buffer.active.getLine(i).translateToString(true)).join("\\n");';
       }
       return route.fulfill({body, contentType: mime[file.split('.').pop()] || 'application/octet-stream'});
@@ -63,6 +73,7 @@ async function main() {
       await page.goto(origin + '/index.html?packages=' + (online ? 'on' : 'off'));
       await page.waitForFunction(() => document.title !== 'boot');
       assert.equal(await page.title(), 'active', await page.locator('#message').textContent());
+      assert.equal(await page.evaluate(() => window.bootAcceptedInput), false);
     }
     async function command(input, expected) {
       await page.locator('.xterm-helper-textarea').focus();
@@ -76,18 +87,25 @@ async function main() {
       assert.equal(await page.title(), 'off');
     }
     await boot();
+    assert.equal(await page.locator('#status').innerText(), 'Linux running');
+    assert.equal(await page.locator('#network').innerText(), 'Package downloads allowed');
+    assert.deepEqual(await page.locator('footer button').allTextContents(), ['Esc', 'Tab', 'Ctrl', '←', '↑', '↓', '→', '↵']);
     await command('echo $((37 * 37)) > ~/persist; cat ~/persist', '1369');
     await page.click('#packages');
     await page.click('#update');
     await page.waitForFunction(() => !document.getElementById('install').disabled, null, {timeout: 185000});
     console.log(await page.locator('#response').innerText());
-    assert.match(await page.locator('#response').innerText(), /^Saved/);
+    assert.equal(await page.locator('#response').innerText(), 'Package index refreshed');
     await page.fill('#name', 'tree');
     await page.click('#install');
     await page.waitForFunction(() => !document.getElementById('install').disabled, null, {timeout: 185000});
     const result = await page.locator('#response').innerText();
     console.log(result);
-    assert.match(result, /^Saved/);
+    assert.match(result, /^Installed tree \S+$/);
+    assert.ok(await page.locator('#command-output').isHidden());
+    await page.click('#details-label');
+    assert.match(await page.locator('#command-output').innerText(), /Installing tree/);
+    await page.click('#details-label');
     assert.ok(network > 0);
     await page.screenshot({path: path.join(stage, 'unkernel-packages.png')});
     await page.click('#upgrade');
@@ -95,11 +113,20 @@ async function main() {
     await page.click('#upgrade');
     await page.waitForFunction(() => !document.getElementById('upgrade').disabled, null, {timeout: 185000});
     console.log(await page.locator('#response').innerText());
-    assert.match(await page.locator('#response').innerText(), /^Saved/);
+    assert.match(await page.locator('#response').innerText(), /^(Upgraded \d+ packages?|Package upgrade complete)$/);
+    await page.fill('#name', 'fandroid-nonexistent-fixture-package-0');
+    await page.click('#install');
+    await page.waitForFunction(() => !document.getElementById('install').disabled, null, {timeout: 185000});
+    assert.equal(await page.locator('#response').innerText(), 'Package action failed');
+    assert.ok(await page.locator('#command-output').isHidden());
+    await page.click('#details-label');
+    assert.match(await page.locator('#command-output').innerText(), /no such package/);
     assert.ok(await page.evaluate(() => window.closeManager()));
     await stop();
     online = false;
     await boot();
+    assert.equal(await page.locator('#status').innerText(), 'Linux running');
+    assert.equal(await page.locator('#network').innerText(), 'Network off');
     await command('cat ~/persist; tree --version', 'tree v');
     assert.ok(await page.evaluate(() => window.screenText().includes('1369')));
     await command('uname -sr; cat /etc/alpine-release', '3.24.4');
@@ -115,8 +142,16 @@ async function main() {
     await page.waitForFunction(() => document.title === 'active');
     assert.equal(await page.locator('html').getAttribute('dir'), 'rtl');
     assert.equal(await page.locator('main').getAttribute('dir'), 'ltr');
+    assert.equal(await page.locator('#status').innerText(), 'لينكس يعمل');
+    assert.equal(await page.locator('#network').innerText(), 'بلا شبكة');
     await command('cat notes/persist', '1369');
+    await page.evaluate(() => window.stallSync());
+    await page.evaluate(() => window.requestSyncAndStop());
+    assert.equal(await page.title(), 'unsaved');
+    await command('echo $((59 * 59))', '3481');
+    await page.evaluate(() => window.restoreSync());
     await stop();
+    console.log('PASS: boot input blocked; hung sync timed out, input recovered and retry saved the disk');
     console.log('PASS: console input, apk update/add/upgrade, sync, offline reboot, persisted files, Arabic and screen reader mode');
   } finally {
     await browser.close();

@@ -33,6 +33,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal enum class UnkernelStopDialog { Stop, Recover, Force }
+
 /** A WebView holds a live VM, not just a document. Retain across rotation, but never the old Activity. */
 @SuppressLint("StaticFieldLeak")
 internal class UnkernelOwner : ViewModel() {
@@ -43,7 +45,10 @@ internal class UnkernelOwner : ViewModel() {
     var error by mutableIntStateOf(0)
     var phase by mutableStateOf("")
     var guest by mutableStateOf<WebView?>(null)
-    var confirm by mutableStateOf(false)
+    var stopDialog by mutableStateOf<UnkernelStopDialog?>(null)
+    private var inputCallback: Job? = null
+    private var inputAttempt = 0
+    private var stopWatchdog: Job? = null
     private var job: Job? = null
     private var generation = 0
 
@@ -79,7 +84,7 @@ internal class UnkernelOwner : ViewModel() {
                 phase = "boot"
                 val id = ++generation
                 guest = unkernelWebView(context, dir, packages) { status ->
-                    if (id == generation) phase = status
+                    if (id == generation) guestPhase(status)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -93,11 +98,75 @@ internal class UnkernelOwner : ViewModel() {
 
     fun cancel() { job?.cancel() }
 
+    private fun saveUnconfirmed() {
+        phase = "unsaved"
+        stopDialog = UnkernelStopDialog.Recover
+    }
+
+    private fun guestPhase(status: String) {
+        when (status) {
+            "sync" -> Unit // Native request owns its own deadline, even if the page hangs.
+            "active" -> if (phase != "sync" && phase != "unsaved") phase = status
+            "unsaved" -> {
+                stopWatchdog?.cancel()
+                saveUnconfirmed()
+            }
+            else -> {
+                stopWatchdog?.cancel()
+                phase = status
+                if (status == "off" || status == "crashed") stopDialog = null
+            }
+        }
+    }
+
+    fun requestStopDialog(web: WebView) {
+        if (inputCallback?.isActive == true || stopDialog != null) return
+        val attempt = ++inputAttempt
+        fun prompt() {
+            if (guest === web && inputAttempt == attempt && stopDialog == null &&
+                phase in setOf("active", "busy")
+            ) stopDialog = UnkernelStopDialog.Stop
+        }
+        inputCallback = viewModelScope.launch {
+            delay(1_200) // Android Back cannot be held hostage by an unresponsive renderer.
+            prompt()
+        }
+        try {
+            web.evaluateJavascript("window.closeManager?.() || false") {
+                if (guest !== web || inputAttempt != attempt || inputCallback?.isActive != true) return@evaluateJavascript
+                inputCallback?.cancel()
+                if (it != "true") prompt()
+            }
+        } catch (_: IllegalStateException) {
+            inputCallback?.cancel()
+            prompt()
+        }
+    }
+
+    fun saveAndStop(web: WebView) {
+        if (guest !== web) return
+        stopDialog = null
+        phase = "sync"
+        stopWatchdog?.cancel()
+        stopWatchdog = viewModelScope.launch {
+            delay(20_000)
+            if (guest === web && phase == "sync") saveUnconfirmed()
+        }
+        try {
+            web.evaluateJavascript("void window.requestSyncAndStop?.()", null)
+        } catch (_: IllegalStateException) {
+            stopWatchdog?.cancel()
+            saveUnconfirmed()
+        }
+    }
+
     fun close() {
         generation++
+        inputCallback?.cancel()
+        stopWatchdog?.cancel()
         val old = guest
         guest = null
-        confirm = false
+        stopDialog = null
         packages = false
         phase = ""
         if (old != null) {
@@ -123,17 +192,16 @@ internal fun UnkernelScreen(onBack: () -> Unit) {
             "off" -> { owner.close(); onBack() }
             "crashed" -> { owner.close(); owner.error = R.string.unkernel_crashed }
             "boot" -> { delay(45_000); if (owner.phase == "boot") owner.phase = "timeout" }
-            "sync" -> { delay(20_000); if (owner.phase == "sync") owner.phase = "unsaved" }
         }
     }
     fun back() {
         when {
             web == null -> { owner.cancel(); onBack() }
-            phase in setOf("error", "unsupported", "ended", "timeout") -> owner.close()
+            phase in setOf("error", "unsupported", "ended") -> owner.close()
             phase == "sync" || phase == "off" || phase == "crashed" -> Unit
-            else -> web.evaluateJavascript("window.closeManager?.() || false") {
-                if (owner.guest === web && it != "true") owner.confirm = true
-            }
+            phase == "unsaved" -> owner.stopDialog = UnkernelStopDialog.Recover
+            phase == "boot" || phase == "timeout" -> owner.stopDialog = UnkernelStopDialog.Stop
+            else -> owner.requestStopDialog(web)
         }
     }
     BackHandler { back() }
@@ -174,23 +242,45 @@ internal fun UnkernelScreen(onBack: () -> Unit) {
             )
         }
     }
-    if (owner.confirm && web != null) {
+    val stopDialog = owner.stopDialog
+    if (stopDialog != null && web != null) {
+        val force = stopDialog == UnkernelStopDialog.Force
+        val recover = stopDialog == UnkernelStopDialog.Recover
         AlertDialog(
-            onDismissRequest = { owner.confirm = false },
-            title = { Text(stringResource(R.string.unkernel_stop_title)) },
-            text = { Text(stringResource(R.string.unkernel_stop_body)) },
-            confirmButton = {
-                Button(onClick = {
-                    owner.confirm = false
-                    if (phase == "boot") owner.close()
-                    else {
-                        owner.phase = "sync"
-                        web.evaluateJavascript("void window.requestSyncAndStop()", null)
+            onDismissRequest = { owner.stopDialog = null },
+            title = { Text(stringResource(when (stopDialog) {
+                UnkernelStopDialog.Stop -> R.string.unkernel_stop_title
+                UnkernelStopDialog.Recover -> R.string.unkernel_recover_title
+                UnkernelStopDialog.Force -> R.string.unkernel_force_title
+            })) },
+            text = {
+                Column {
+                    Text(stringResource(when (stopDialog) {
+                        UnkernelStopDialog.Stop -> R.string.unkernel_stop_body
+                        UnkernelStopDialog.Recover -> R.string.unkernel_unsaved
+                        UnkernelStopDialog.Force -> R.string.unkernel_force_body
+                    }))
+                    if (recover) TextButton(onClick = { owner.stopDialog = UnkernelStopDialog.Force }) {
+                        Text(stringResource(R.string.unkernel_force_stop), color = MaterialTheme.colorScheme.error)
                     }
-                }) { Text(stringResource(R.string.unkernel_stop)) }
+                }
+            },
+            confirmButton = {
+                if (force) Button(
+                    onClick = { if (owner.guest === web) { owner.close(); onBack() } },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) { Text(stringResource(R.string.unkernel_force_stop)) }
+                else Button(onClick = { owner.saveAndStop(web) }) {
+                    Text(stringResource(if (recover) R.string.unkernel_save_retry else R.string.unkernel_stop))
+                }
             },
             dismissButton = {
-                TextButton(onClick = { owner.confirm = false }) { Text(stringResource(R.string.cancel_label)) }
+                TextButton(onClick = { owner.stopDialog = if (force) UnkernelStopDialog.Recover else null }) {
+                    Text(stringResource(if (recover) R.string.unkernel_keep_open else R.string.cancel_label))
+                }
             },
         )
     }
@@ -225,6 +315,8 @@ internal fun UnkernelLaunch(owner: UnkernelOwner, start: () -> Unit) {
                     Icon(painterResource(R.drawable.ic_alpine), null, Modifier.size(36.dp), tint = colors.primary)
                     Text(ltr("Alpine Linux 3.24"), style = MaterialTheme.typography.headlineSmall)
                     Text(stringResource(R.string.unkernel_summary), color = colors.onSurfaceVariant)
+                    Text(stringResource(R.string.unkernel_backup_notice), style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant)
                     Text(ltr("aarch64  ·  unkernel " + UnkernelImage.version),
                         style = MaterialTheme.typography.labelMedium, color = colors.primary)
                 }
