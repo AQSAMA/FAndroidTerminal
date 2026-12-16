@@ -4,8 +4,8 @@ plugins {
 }
 android {
     namespace = "io.github.aqsama.fandroidterminal.terminal"
-    compileSdk = 37
-    defaultConfig { minSdk = 29 }
+    compileSdk = libs.versions.compileSdk.get().toInt()
+    defaultConfig { minSdk = libs.versions.minSdk.get().toInt() }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -17,4 +17,5 @@ dependencies {
     api(platform(libs.compose.bom))
     api(libs.compose.ui)
     implementation(libs.compose.foundation)
+    testImplementation(libs.junit)
 }

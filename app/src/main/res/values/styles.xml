@@ -1,10 +1,15 @@
 <resources>
     <style name="Theme.FAndroidTerminal" parent="android:style/Theme.Material.NoActionBar">
-        <item name="android:fontFamily">sans</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
-        <item name="android:colorAccent">#B8A4FF</item>
+        <item name="android:fontFamily">sans-serif</item>
         <item name="android:windowActionModeOverlay">true</item>
-        <item name="android:windowBackground">#141218</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:windowLightStatusBar">@bool/launch_light_bars</item>
+        <item name="android:windowLightNavigationBar">@bool/launch_light_bars</item>
+        <item name="android:colorAccent">@color/launch_accent</item>
+        <item name="android:windowBackground">@color/launch_surface</item>
+        <item name="android:colorBackground">@color/launch_surface</item>
+        <item name="android:navigationBarColor">@color/launch_surface</item>
+        <item name="android:statusBarColor">@color/launch_surface</item>
     </style>
 </resources>

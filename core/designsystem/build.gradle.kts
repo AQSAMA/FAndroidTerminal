@@ -4,8 +4,8 @@ plugins {
 }
 android {
     namespace = "io.github.aqsama.fandroidterminal.designsystem"
-    compileSdk = 37
-    defaultConfig { minSdk = 29 }
+    compileSdk = libs.versions.compileSdk.get().toInt()
+    defaultConfig { minSdk = libs.versions.minSdk.get().toInt() }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -16,5 +16,5 @@ dependencies {
     api(platform(libs.compose.bom))
     api(libs.compose.material3)
     implementation(libs.compose.foundation)
-    implementation("com.materialkolor:material-kolor:4.1.1")
+    implementation(libs.material.kolor)
 }

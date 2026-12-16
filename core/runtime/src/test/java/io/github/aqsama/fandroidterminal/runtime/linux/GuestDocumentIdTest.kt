@@ -27,4 +27,13 @@ class GuestDocumentIdTest {
         }
         assertThrows(IllegalArgumentException::class.java) { GuestDocumentId.parse("one:/root/../etc") }
     }
+
+    @Test fun aTreeGrantStartsAtItsAnchorAndRetainsFilenamePunctuation() {
+        val root = GuestDocumentId.parse("instance:/root/projects")
+        val child = GuestDocumentId.parse("instance://root/projects//share/doc:2026.txt/")
+        assertEquals(listOf(root.id, "instance:/root/projects/share", child.id), child.ancestry(root))
+        assertThrows(IllegalArgumentException::class.java) { root.ancestry(child) }
+        assertThrows(IllegalArgumentException::class.java) { child.ancestry(GuestDocumentId.parse("instance:/root/project")) }
+        assertThrows(IllegalArgumentException::class.java) { GuestDocumentId.parse("instance:/root/\u0000bad") }
+    }
 }

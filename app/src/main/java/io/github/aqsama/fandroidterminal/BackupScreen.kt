@@ -39,47 +39,49 @@ internal fun BackupScreen(service: TerminalService, preferences: Preferences, wo
     var restoreMode by rememberSaveable { mutableStateOf(false) }
     var groups by rememberSaveable { mutableStateOf(PortableSettings.groups.keys.toList()) }
     var selected by rememberSaveable { mutableStateOf(listOf<String>()) }
-    var restoreSelection by rememberSaveable { mutableStateOf(listOf<String>()) }
-    var restoreGroups by rememberSaveable { mutableStateOf(listOf<String>()) }
     var includeEnvironments by rememberSaveable { mutableStateOf(true) }
     var encrypt by rememberSaveable { mutableStateOf(true) }
     // Deliberately not saveable: passwords do not enter saved-instance state.
     var password by remember { mutableStateOf("") }
-    var restoreUri by rememberSaveable { mutableStateOf<String?>(null) }
-    var requestedGroups by rememberSaveable { mutableStateOf(listOf<String>()) }
-    var requestedEnvironments by rememberSaveable { mutableStateOf(true) }
+    var restoreUri by workspace::unlockUri
     var restorePassword by remember { mutableStateOf("") }
-    var restoreError by remember { mutableStateOf<String?>(null) }
-    var result by remember { mutableStateOf<String?>(null) }
+    var restoreError by workspace::unlockError
+    var result by workspace::backupResult
+    val failed = stringResource(R.string.studio_backup_failed)
+    val interrupted = stringResource(R.string.studio_backup_interrupted)
+    val partial = stringResource(R.string.studio_backup_partial)
     val completed = stringResource(R.string.backup_completed)
     val restoreComplete = stringResource(R.string.backup_restore_complete)
     val ready = environments.filter { it.ready }
     val chosen = if (includeEnvironments) selected.filter { id -> ready.any { it.id == id } } else emptyList()
     val blocked = chosen.any { id -> sessions.any { it.environmentId == id } }
     val busy = progress.isNotEmpty() || workspace.pendingBackup != null
-    val restoreAvailable by produceState<List<String>>(emptyList(), prepared) {
+    val restoreAvailable by key(prepared?.reviewId) { produceState<List<String>>(emptyList(), prepared) {
         value = prepared?.let { staged ->
             withContext(Dispatchers.Default) {
                 val json = org.json.JSONObject(staged.settings.toString(Charsets.UTF_8))
                 PortableSettings.groups.filterValues { keys -> keys.any { json.has(it) } }.keys.toList()
             }
         }.orEmpty()
-    }
-    val portable = remember { PortableSettings(context) }
+    } }
+    val portable = remember { PortableSettings(context.applicationContext) }
+    val availableGroups = portable.availableGroups()
+    val exportGroups = groups.filter { it in availableGroups }
     // Snapshot chooser intent; later edits cannot silently retarget the reviewed operation.
 
     fun prepare(): BackupRequest {
         require(!encrypt || password.length in 8..1024) { resources.getString(R.string.backup_password_help) }
-        return BackupRequest(groups, chosen, if (encrypt) password else null, includeEnvironments)
+        return BackupRequest(exportGroups, chosen, if (encrypt) password else null, includeEnvironments)
     }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val plan = workspace.pendingBackup; workspace.pendingBackup = null
+        if (uri != null && plan == null) result = interrupted
         if (uri != null && plan != null) try {
             val target = environments.filter { it.id in plan.environments }
             check(target.size == plan.environments.size && target.all { it.ready })
             check(service.sessions.sessions.value.none { it.environmentId in plan.environments }) { resources.getString(R.string.backup_close_sessions) }
             result = null
-            service.environments.operation("workspace-backup", "Exporting workspace backup…", { failure -> result = failure?.message ?: completed }, targets = plan.environments.toSet()) { files, cancel, report ->
+            service.environments.operation("workspace-backup", "Exporting workspace backup…", { failure -> result = if (failure == null) completed else failure.message ?: failed }, targets = plan.environments.toSet()) { files, cancel, report ->
                 val settings = portable.export(plan.groups.toSet())
                 val secret = plan.password?.toCharArray()
                 try { requireNotNull(context.contentResolver.openOutputStream(uri, "wt")) { resources.getString(R.string.backup_open_output_failed) }.use { out ->
@@ -89,27 +91,24 @@ internal fun BackupScreen(service: TerminalService, preferences: Preferences, wo
         } catch (e: Exception) { result = e.message }
         password = ""
     }
-    fun readBackup(uri: String, chosenGroups: List<String>, includeGuests: Boolean, passwordText: String? = null) {
+    fun readBackup(uri: String, passwordText: String? = null) {
         result = null
         var incoming: WorkspaceBackup.PreparedRestore? = null
         try {
             service.environments.operation("workspace-backup", "Restoring workspace backup…", { failure ->
                 when (failure) {
-                    is BackupPasswordRequired -> { restoreUri = uri; requestedGroups = chosenGroups; requestedEnvironments = includeGuests; restoreError = null }
+                    is BackupPasswordRequired -> { restoreUri = uri; restoreError = null }
                     null -> {
                         val staged = incoming
                         if (staged != null) {
                             service.environments.closePreparedRestore()
-                            // Restoring settings is opt-in because it replaces the selected local values.
-                            restoreSelection = if (includeGuests) staged.environments.map { it.originalId } else emptyList()
-                            restoreGroups = emptyList()
                             service.environments.workspaceRestore.value = staged
                         }
                         restoreUri = null; restoreError = null
                     }
                     else -> {
                         runCatching { incoming?.close() }
-                        if (restoreUri != null) restoreError = failure.message else result = failure.message
+                        if (restoreUri != null) restoreError = failure.message ?: failed else result = failure.message ?: failed
                     }
                 }
             }, targets = emptySet()) { files, cancel, report ->
@@ -126,9 +125,10 @@ internal fun BackupScreen(service: TerminalService, preferences: Preferences, wo
     }
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val plan = workspace.pendingBackup; workspace.pendingBackup = null
-        if (uri != null && plan != null) readBackup(uri.toString(), plan.groups, plan.restoreEnvironments)
+        if (uri != null && plan == null) result = interrupted
+        if (uri != null && plan != null) readBackup(uri.toString())
     }
-    if (restoreUri != null) AlertDialog(onDismissRequest = { if (progress.isEmpty()) { restoreUri = null; restorePassword = "" } },
+    if (prepared == null && restoreUri != null) AlertDialog(onDismissRequest = { if (progress.isEmpty()) { restoreUri = null; restorePassword = "" } },
         title = { Text(stringResource(R.string.backup_unlock)) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(restorePassword, { if (it.length <= 1024) restorePassword = it; restoreError = null },
@@ -140,7 +140,7 @@ internal fun BackupScreen(service: TerminalService, preferences: Preferences, wo
         } },
         confirmButton = { TextButton(enabled = progress.isEmpty() && restorePassword.length in 8..1024, onClick = {
             val secret = restorePassword; restorePassword = ""; restoreError = null
-            readBackup(restoreUri!!, requestedGroups, requestedEnvironments, secret)
+            restoreUri?.let { readBackup(it, secret) }
         }) { Text(stringResource(R.string.backup_unlock)) } },
         dismissButton = { TextButton(onClick = { if ("workspace-backup" in progress) service.environments.cancel("workspace-backup") else { restoreUri = null; restorePassword = "" } }) { Text(stringResource(R.string.cancel_label)) } })
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -182,7 +182,10 @@ internal fun BackupScreen(service: TerminalService, preferences: Preferences, wo
                 }
                 item {
                     SettingsGroup(stringResource(R.string.backup_settings_title)) {
-                        PortableSettings.groups.keys.forEach { group ->
+                        if (availableGroups.isEmpty()) {
+                            ListItem(colors = backupRowColors(), headlineContent = { Text(stringResource(R.string.studio_no_custom_settings)) })
+                        }
+                        availableGroups.forEach { group ->
                             BackupChoice(stringResource(backupGroupLabel(group)), group in groups, enabled = !busy) { checked ->
                                 groups = if (checked) groups + group else groups - group
                             }
@@ -192,9 +195,9 @@ internal fun BackupScreen(service: TerminalService, preferences: Preferences, wo
                 item {
                     SettingsGroup(stringResource(R.string.backup_environment_files)) {
                         SwitchRow(stringResource(R.string.backup_include_environment_files),
-                            summary = stringResource(R.string.backup_environment_files_hint), checked = includeEnvironments,
-                            icon = R.drawable.ic_environments, enabled = !busy) { includeEnvironments = it }
-                        if (includeEnvironments && ready.isEmpty()) {
+                            summary = stringResource(R.string.backup_environment_files_hint), checked = includeEnvironments && ready.isNotEmpty(),
+                            icon = R.drawable.ic_environments, enabled = !busy && ready.isNotEmpty()) { includeEnvironments = it }
+                        if (ready.isEmpty()) {
                             ListItem(colors = backupRowColors(), headlineContent = { Text(stringResource(R.string.backup_no_environments)) })
                         }
                         if (includeEnvironments) ready.forEach { environment ->
@@ -220,11 +223,11 @@ internal fun BackupScreen(service: TerminalService, preferences: Preferences, wo
                 }
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(R.string.backup_content_summary, groups.size, chosen.size),
+                        Text(stringResource(R.string.backup_content_summary, exportGroups.size, chosen.size),
                             style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (blocked) Text(stringResource(R.string.backup_close_sessions), color = MaterialTheme.colorScheme.error)
                         Button(modifier = Modifier.fillMaxWidth(),
-                            enabled = !busy && !blocked && (groups.isNotEmpty() || chosen.isNotEmpty()) && (!encrypt || password.length in 8..1024),
+                            enabled = !busy && !blocked && (exportGroups.isNotEmpty() || chosen.isNotEmpty()) && (!encrypt || password.length in 8..1024),
                             onClick = {
                                 try { workspace.pendingBackup = prepare(); export.launch("FAndroidTerminal-workspace.fatworkspace") }
                                 catch (e: Exception) { workspace.pendingBackup = null; result = e.message }
@@ -238,16 +241,24 @@ internal fun BackupScreen(service: TerminalService, preferences: Preferences, wo
             }
         }
     }
-    prepared?.let { staged ->
+    prepared?.let { staged -> key(staged.reviewId) {
+        // Settings overwrite local values. A review always starts with them unselected. Only an
+        // Activity recreation showing the same staged file may restore previous choices.
+        var restoreSelection by rememberSaveable { mutableStateOf(staged.environments.map { it.originalId }) }
+        var restoreGroups by rememberSaveable { mutableStateOf(listOf<String>()) }
         val withinCapacity = environments.size + restoreSelection.size <= 20
         AlertDialog(onDismissRequest = { if (progress.isEmpty()) service.environments.closePreparedRestore() },
             title = { Text(stringResource(R.string.backup_restore_review)) },
             text = {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     item { Text(stringResource(R.string.backup_restore_intro)) }
+                    if (result != null && progress.isEmpty()) item { Text(result.orEmpty(), color = MaterialTheme.colorScheme.error) }
                     if ("workspace-backup" in progress) item {
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                         Text(operationLabel(progress["workspace-backup"].orEmpty()), style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (staged.environments.isEmpty() && restoreAvailable.isEmpty()) item {
+                        Text(stringResource(R.string.studio_empty_restore), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (!withinCapacity) item {
                         Text(stringResource(R.string.backup_restore_capacity), color = MaterialTheme.colorScheme.error)
@@ -277,18 +288,34 @@ internal fun BackupScreen(service: TerminalService, preferences: Preferences, wo
             confirmButton = { TextButton(enabled = withinCapacity && progress.isEmpty() && (restoreSelection.isNotEmpty() || restoreGroups.any { it in restoreAvailable }), onClick = {
                 val ids = restoreSelection.toSet(); val chosenGroups = restoreGroups.filter { it in restoreAvailable }.toSet()
                 try {
+                    var settingsFailed = false
+                    check(service.environments.workspaceRestore.value === staged)
                     service.environments.operation("workspace-backup", "Restoring workspace backup…", { failure ->
+                        if (!staged.isAvailable && service.environments.workspaceRestore.value === staged) {
+                            service.environments.closePreparedRestore()
+                        }
                         if (failure == null) preferences.reload()
-                        result = failure?.message ?: restoreComplete
+                        result = when {
+                            settingsFailed -> partial
+                            failure != null -> failure.message ?: failed
+                            else -> restoreComplete
+                        }
                     }, targets = emptySet()) { files, cancel, report ->
                         val restored = staged.restore(ids, cancel, report)
-                        portable.restore(restored.settings, chosenGroups, restored.identities, files.load().map { it.id }.toSet())
-                        service.environments.closePreparedRestore()
+                        try {
+                            if (chosenGroups.isNotEmpty()) portable.restore(restored.settings, chosenGroups,
+                                restored.identities, files.load().map { it.id }.toSet())
+                        } catch (failure: Exception) {
+                            if (restored.identities.isEmpty()) throw failure
+                            // The new copies are committed. Consume this plan and let the service
+                            // reload the environment list instead of duplicating them on Retry.
+                            settingsFailed = true
+                        }
                     }
                 } catch (e: Exception) { result = e.message }
             }) { Icon(painterResource(R.drawable.ic_restore), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.backup_restore_selected)) } },
             dismissButton = { TextButton(onClick = { if ("workspace-backup" in progress) service.environments.cancel("workspace-backup") else service.environments.closePreparedRestore() }) { Text(stringResource(R.string.cancel_label)) } })
-    }
+    } }
 
 }
 

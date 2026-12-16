@@ -71,4 +71,20 @@ class LinuxImagesTest {
             } finally { EnvironmentFiles.deleteTree(root) }
         }
     }
+
+    @Test fun legacyReleaseMetadataRemainsReadableButCannotTriggerAReplacementDownload() {
+        val directory = Files.createTempDirectory("retired-image").toFile()
+        try {
+            val files = EnvironmentFiles(directory)
+            val old = LinuxEnvironment(UUID.randomUUID().toString(), "Existing", "Ready", release = "13.6")
+            files.save(old)
+            val payload = File(files.root(old.id).apply { mkdir() }, "project").apply { writeText("saved") }
+            val installer = LinuxInstaller(files, {}, {}, { fail("An unsupported release must not be downloaded") })
+            assertThrows(IllegalArgumentException::class.java) { installer.install(old, {}, {}) }
+            assertEquals(old, files.load().single())
+            assertEquals("saved", payload.readText())
+        } finally {
+            EnvironmentFiles.deleteTree(directory)
+        }
+    }
 }

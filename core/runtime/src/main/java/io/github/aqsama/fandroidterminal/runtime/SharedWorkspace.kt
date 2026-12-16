@@ -18,8 +18,15 @@ class SharedWorkspace(context: Context) {
         check(store.edit().putBoolean("${environmentId ?: "android"}.enabled", enabled)
             .putBoolean("${environmentId ?: "android"}.start", enabled && start).commit())
     }
-    fun permitted() = if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
+    fun permitted(): Boolean = try {
+        if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
         else context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+    } catch (_: IndexOutOfBoundsException) {
+        // No mounted primary volume: some framework implementations index the first volume.
+        false
+    } catch (_: SecurityException) {
+        false
+    }
     fun create() { check(permitted()) { "Allow shared storage access first" }; check(folder.isDirectory || folder.mkdirs()) { "Cannot create shared workspace" } }
     fun folderFor(environmentId: String?): File? {
         if (!grant(environmentId).enabled) return null

@@ -110,4 +110,16 @@ class WorkspaceToolsTest {
         assertEquals(60, restored.name.length)
     }
 
+    @Test fun cancelledDirectoryCopyNeverPublishesATreeOrLeavesStaging() = fixture { files, env ->
+        val root = files.root(env.id)
+        File(root, "root/project").mkdir()
+        File(root, "root/project/one").writeBytes(ByteArray(100_000) { 1 })
+        File(root, "root/project/two").writeBytes(ByteArray(100_000) { 2 })
+        var checks = 0
+        val guest = GuestFiles(root) { if (++checks >= 8) throw CancellationException() }
+        assertThrows(CancellationException::class.java) { guest.transfer("/root/project", "/root/copy", move = false) }
+        assertFalse(File(root, "root/copy").exists())
+        assertEquals(setOf("project"), File(root, "root").list()!!.toSet())
+        assertEquals(100_000L, File(root, "root/project/one").length())
+    }
 }

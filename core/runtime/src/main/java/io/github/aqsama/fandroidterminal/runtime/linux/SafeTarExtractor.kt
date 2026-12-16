@@ -1,11 +1,12 @@
 // Adapted from Horus 02d6fdd (MIT), Copyright (c) 2026 0x1379.
-// Changes: standalone API, cooperative cancellation, checksum/EOF checks, hardlink budget/mode.
+// Changes: standalone API, cooperative cancellation, checksum/EOF checks, shared operation buffer, bounded hardlink copies.
 package io.github.aqsama.fandroidterminal.runtime.linux
 
 import java.io.EOFException
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.OutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.nio.file.Files
@@ -52,6 +53,7 @@ class SafeTarExtractor(
   class UnsafeArchiveException(message: String) : IOException(message)
 
   fun extract(archive: File, destinationRoot: File, format: ArchiveFormat): Summary {
+    if (Files.isSymbolicLink(destinationRoot.toPath())) throw UnsafeArchiveException("destination root is a link")
     val rootCanonical = destinationRoot.canonicalFile
     if (!rootCanonical.isDirectory) throw IOException("destination root is not a directory")
     var entries = 0
@@ -68,12 +70,28 @@ class SafeTarExtractor(
     FileInputStream(archive).use { fileInput ->
       decompress(fileInput, format).use { input ->
         val header = ByteArray(512)
+        // Per-extraction, not per-entry: rootfs images contain tens of thousands of small files.
+        val buffer = ByteArray(1 shl 16)
+        fun skip(size: Long) = transfer(input, null, size, buffer)
         while (true) {
           checkCancelled()
           if (!readFully(input, header)) throw EOFException("missing tar end blocks")
           if (header.all { it == 0.toByte() }) {
             if (!readFully(input, header)) throw UnsafeArchiveException("truncated end-of-archive")
-            if (header.all { it == 0.toByte() }) break
+            if (header.all { it == 0.toByte() }) {
+              // Force decoder footer/CRC checks. A tar writer may add whole zero blocks.
+              while (true) {
+                checkCancelled()
+                val read = input.read(buffer)
+                if (read < 0) break
+                consumed += read
+                if (consumed > maxTotalBytes * 2) throw UnsafeArchiveException("tar stream exceeds byte budget")
+                for (i in 0 until read) if (buffer[i] != 0.toByte()) {
+                  throw UnsafeArchiveException("unexpected data after tar end")
+                }
+              }
+              break
+            }
             throw UnsafeArchiveException("single zero block in tar stream")
           }
           if (++entries > maxEntries) throw UnsafeArchiveException("archive exceeds $maxEntries entries")
@@ -98,19 +116,19 @@ class SafeTarExtractor(
           when (typeFlag) {
             'L'.code.toByte() -> {
               nextPathOverride = readInlineString(input, size).trimEnd('\u0000', '\n')
-              skipRemaining(input, paddedSize - size)
+              skip(paddedSize - size)
               continue
             }
             'x'.code.toByte() -> {
               val records = readInlineBytes(input, size)
               nextPathOverride = parsePaxPath(records)
-              skipRemaining(input, paddedSize - size)
+              skip(paddedSize - size)
               continue
             }
             'g'.code.toByte() -> {
               val records = readInlineBytes(input, size)
               parsePaxPath(records)?.let { globalPathOverride = it }
-              skipRemaining(input, paddedSize - size)
+              skip(paddedSize - size)
               continue
             }
           }
@@ -121,7 +139,7 @@ class SafeTarExtractor(
             // named "./". It has no payload and must not be treated as a
             // filesystem path outside the extraction root.
             if ((name == "." || name == "./") && typeFlag == '5'.code.toByte()) {
-              skipRemaining(input, paddedSize)
+              skip(paddedSize)
               nextPathOverride = null
               continue
             }
@@ -138,7 +156,7 @@ class SafeTarExtractor(
               }
               dirs++
               applyMode(target, header, isDirectory = true)
-              skipRemaining(input, paddedSize)
+              skip(paddedSize)
             }
             '2'.code.toByte() -> {
               val linkTarget = fixedString(header, 157, 100)
@@ -150,7 +168,7 @@ class SafeTarExtractor(
                 java.nio.file.Paths.get(linkTarget),
               )
               symlinks++
-              skipRemaining(input, paddedSize)
+              skip(paddedSize)
             }
             '1'.code.toByte() -> {
               val linkTarget = sanitizeRelativeName(fixedString(header, 157, 100))
@@ -163,23 +181,25 @@ class SafeTarExtractor(
               removeEntry(target)
               total += source.length()
               if (total > maxTotalBytes) throw UnsafeArchiveException("hardlinks exceed byte budget")
-              source.copyTo(target, overwrite = true)
+              source.inputStream().use { sourceInput ->
+                FileOutputStream(target).use { output -> transfer(sourceInput, output, source.length(), buffer) }
+              }
               target.setExecutable(source.canExecute(), false)
               hardlinks++
-              skipRemaining(input, paddedSize)
+              skip(paddedSize)
             }
             '0'.code.toByte(), 0.toByte(), '7'.code.toByte() -> {
               total += size
               if (total > maxTotalBytes) throw UnsafeArchiveException("archive exceeds total byte budget")
               // writeRegularFile consumes exactly `size` bytes from the stream.
-              writeRegularFile(input, target, size, rootCanonical)
-              skipRemaining(input, paddedSize - size)
+              writeRegularFile(input, target, size, rootCanonical, buffer)
+              skip(paddedSize - size)
               applyMode(target, header, isDirectory = false)
               files++
             }
             '3'.code.toByte(), '4'.code.toByte(), '6'.code.toByte() -> {
-              skipped.add("$safeRelative (type ${typeFlag.toInt().toChar()})")
-              skipRemaining(input, paddedSize)
+              if (skipped.size < 32) skipped.add("$safeRelative (type ${typeFlag.toInt().toChar()})")
+              skip(paddedSize)
             }
             else -> throw UnsafeArchiveException("unsupported tar entry type ${typeFlag.toInt().toChar()}")
           }
@@ -187,7 +207,7 @@ class SafeTarExtractor(
         }
       }
     }
-    return Summary(entries, files, dirs, symlinks, hardlinks, skipped.take(32), total)
+    return Summary(entries, files, dirs, symlinks, hardlinks, skipped, total)
   }
 
   private fun decompress(input: InputStream, format: ArchiveFormat): InputStream = when (format) {
@@ -210,7 +230,7 @@ class SafeTarExtractor(
 
   /** Rejects absolute paths, empty names, and any "." or ".." component. */
   fun sanitizeRelativeName(rawName: String): String? {
-    if (rawName.isEmpty()) return null
+    if (rawName.isEmpty() || rawName.length > 4099 || '\u0000' in rawName) return null
     // Tar writers commonly prefix every path with "./". Strip exactly that
     // leading marker; dot components anywhere else remain invalid.
     val relativeName = if (rawName.startsWith("./")) rawName.substring(2) else rawName
@@ -227,7 +247,7 @@ class SafeTarExtractor(
     ensurePathWithinRoot(rootCanonical, parent, "entry escapes the extraction root")
   }
 
-  private fun writeRegularFile(input: InputStream, target: File, size: Long, root: File) {
+  private fun writeRegularFile(input: InputStream, target: File, size: Long, root: File, buffer: ByteArray) {
     ensureParentDirectory(target, root)
     val effectiveParent = target.parentFile?.canonicalFile
     if (effectiveParent != null && effectiveParent != root.canonicalFile &&
@@ -236,18 +256,7 @@ class SafeTarExtractor(
       throw UnsafeArchiveException("resolved parent escapes the extraction root")
     }
     removeEntry(target)
-    FileOutputStream(target, false).use { output ->
-      val buffer = ByteArray(1 shl 16)
-      var remaining = size
-      while (remaining > 0) {
-        checkCancelled()
-        val chunk = minOf(buffer.size.toLong(), remaining).toInt()
-        val read = input.read(buffer, 0, chunk)
-        if (read < 0) throw EOFException("archive ended mid-file")
-        output.write(buffer, 0, read)
-        remaining -= read
-      }
-    }
+    FileOutputStream(target, false).use { output -> transfer(input, output, size, buffer) }
   }
 
   private fun applyMode(target: File, header: ByteArray, isDirectory: Boolean) {
@@ -268,14 +277,14 @@ class SafeTarExtractor(
   private fun readInlineString(input: InputStream, size: Long): String =
     readInlineBytes(input, size).toString(Charsets.UTF_8)
 
-  private fun skipRemaining(input: InputStream, size: Long) {
+  private fun transfer(input: InputStream, output: OutputStream?, size: Long, buffer: ByteArray) {
     var remaining = size
-    val buffer = ByteArray(1 shl 16)
     while (remaining > 0) {
-        checkCancelled()
+      checkCancelled()
       val chunk = minOf(buffer.size.toLong(), remaining).toInt()
       val read = input.read(buffer, 0, chunk)
-      if (read < 0) throw EOFException("archive ended while skipping entry data")
+      if (read <= 0) throw EOFException("archive ended inside entry data")
+      output?.write(buffer, 0, read)
       remaining -= read
     }
   }
@@ -324,7 +333,7 @@ class SafeTarExtractor(
       if (space <= offset) throw UnsafeArchiveException("malformed pax record")
       val recordLength = records.copyOfRange(offset, space).toString(Charsets.US_ASCII).toIntOrNull()
         ?: throw UnsafeArchiveException("malformed pax record length")
-      if (recordLength <= space - offset + 2 || offset + recordLength > records.size) {
+      if (recordLength <= space - offset + 2 || recordLength > records.size - offset) {
         throw UnsafeArchiveException("pax record exceeds its header size")
       }
       if (records[offset + recordLength - 1] != '\n'.code.toByte()) {
@@ -398,7 +407,7 @@ class SafeTarExtractor(
     if (Files.isSymbolicLink(target.toPath())) {
       Files.delete(target.toPath())
     } else {
-      EnvironmentFiles.deleteTree(target)
+      EnvironmentFiles.deleteStaging(target)
     }
   }
 }

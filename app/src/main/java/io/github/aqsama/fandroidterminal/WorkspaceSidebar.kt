@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.aqsama.fandroidterminal.runtime.linux.CliLauncher
 import io.github.aqsama.fandroidterminal.runtime.linux.LinuxEnvironment
@@ -232,16 +233,21 @@ internal fun WorkspaceSidebarContent(
 
         if (!searching) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { navigate(Screen.Environments) }, modifier = Modifier.weight(1f)) {
-                    Icon(painterResource(R.drawable.ic_environments), null, Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.environments_label), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                listOf(Screen.Packages(selectedSession?.environmentId), Screen.Settings).forEach { target ->
-                    IconButton(onClick = { navigate(target) }) {
-                        Icon(painterResource(target.iconRes), stringResource(target.titleRes))
+            Column(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 7.dp, bottom = 3.dp)) {
+                Text(stringResource(R.string.routes_footer_actions), Modifier.padding(horizontal = 6.dp),
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    listOf(Screen.Environments to R.drawable.ic_environments,
+                        Screen.Packages(selectedSession?.environmentId) to R.drawable.ic_list,
+                        Screen.Settings to R.drawable.ic_settings).forEach { (target, icon) ->
+                        TextButton(onClick = { navigate(target) }, modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 5.dp)) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Icon(painterResource(icon), null, Modifier.size(18.dp))
+                                Text(stringResource(target.titleRes), style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center,
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
                     }
                 }
             }
@@ -577,7 +583,7 @@ private fun ContextSection(
                                 envMenu = false
                                 onNavigate(Screen.Files(environment.id))
                             }
-                            ActionMenuItem(stringResource(R.string.packages_title), R.drawable.ic_download, enabled = envReady) {
+                            ActionMenuItem(stringResource(R.string.packages_title), R.drawable.ic_list, enabled = envReady) {
                                 envMenu = false
                                 onNavigate(Screen.Packages(environment.id))
                             }

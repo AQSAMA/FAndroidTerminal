@@ -91,9 +91,14 @@ class WorkspaceController(
         selectedId = active[(index + step + active.size) % active.size].id
     }
 
-    private fun busy(id: String?): Boolean {
-        val progress = service?.environments?.progress?.value.orEmpty()
-        return id != null && (id in progress || "workspace-backup" in progress)
+    // Main-thread ownership must still be current after a provider prompt or filesystem
+    // suspension. Keep the last admission check contiguous with registration, not with I/O.
+    private fun checkLaunch(owner: TerminalService, id: String?, mode: ExecutionMode) {
+        check(service === owner) { resources.getString(R.string.status_starting) }
+        check(sessionList.size < SESSION_LIMIT) { resources.getString(R.string.session_limit_reached, SESSION_LIMIT) }
+        check((id != null) == mode.linux) { resources.getString(R.string.environment_busy) }
+        check(id == null || owner.environments.canLaunch(id)) { resources.getString(R.string.environment_busy) }
+        check(!chrootConflict(id, mode)) { resources.getString(R.string.chroot_switch_blocked) }
     }
 
     private fun chrootConflict(id: String?, mode: ExecutionMode) = sessionList.any {
@@ -109,14 +114,14 @@ class WorkspaceController(
             ?: if (environmentId == null) ExecutionMode.Android else ExecutionMode.PRoot
         scope.launch {
             try {
-                check(!busy(environmentId)) { resources.getString(R.string.environment_busy) }
-                check(!chrootConflict(environmentId, chosen)) { resources.getString(R.string.chroot_switch_blocked) }
+                checkLaunch(owner, environmentId, chosen)
                 val access = ExecutionAccess(context)
                 val sharing = SharedWorkspace(context)
                 val session = when {
                     chosen == ExecutionMode.Shizuku -> {
                         access.authorizeShizuku()
                         val shared = withContext(Dispatchers.IO) { sharing.folderFor(null) }
+                        checkLaunch(owner, environmentId, chosen)
                         TerminalService.ensureStarted(context)
                         owner.sessions.create(mode = chosen, transport = {
                             access.shizukuTransport(if (shared != null && sharing.grant(null).start) shared.path else null).first
@@ -124,11 +129,13 @@ class WorkspaceController(
                     }
                     environmentId != null -> {
                         val spec = owner.environments.specification(environmentId, directory, chosen == ExecutionMode.Chroot)
+                        checkLaunch(owner, environmentId, chosen)
                         TerminalService.ensureStarted(context)
                         owner.sessions.create(environmentId, "Terminal", spec, chosen)
                     }
                     else -> {
                         val spec = access.androidSpec(chosen, sharing)
+                        checkLaunch(owner, environmentId, chosen)
                         TerminalService.ensureStarted(context)
                         owner.sessions.create(null, "Shell", spec, chosen)
                     }
@@ -149,10 +156,9 @@ class WorkspaceController(
         val owner = service ?: return
         scope.launch {
             try {
-                check(sessionList.size < SESSION_LIMIT) { resources.getString(R.string.session_limit_reached, SESSION_LIMIT) }
-                check(sessionList.none { it.environmentId == launcher.environmentId && it.mode == ExecutionMode.Chroot }) { resources.getString(R.string.chroot_switch_blocked) }
-                check(!busy(launcher.environmentId)) { resources.getString(R.string.environment_busy) }
+                checkLaunch(owner, launcher.environmentId, ExecutionMode.PRoot)
                 val spec = owner.environments.launcherSpecification(launcher)
+                checkLaunch(owner, launcher.environmentId, ExecutionMode.PRoot)
                 TerminalService.ensureStarted(context)
                 val session = owner.sessions.create(launcher.environmentId, launcher.name, spec)
                 selectedId = session.id; overlay = null; error = null

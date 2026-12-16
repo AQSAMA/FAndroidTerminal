@@ -27,4 +27,5 @@
     <string name="unkernel_force_title">Stop without saving?</string>
     <string name="unkernel_force_body">Unsaved files and recent disk changes may be lost. This does not erase the VM disk.</string>
     <string name="unkernel_force_stop">Stop without saving</string>
+    <string name="unkernel_exit_hint">Save and exit</string>
 </resources>

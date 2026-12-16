@@ -1,13 +1,32 @@
 pluginManagement {
-    repositories { google(); mavenCentral(); gradlePluginPortal() }
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
 }
-dependencyResolutionManagement {
-    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-    repositories { google(); mavenCentral() }
-}
-rootProject.name = "FAndroidTerminal"
-include(":app", ":core:designsystem", ":core:terminal", ":core:runtime", ":core:sessions")
 
-include(":termlib")
-project(":termlib").projectDir = file("third_party/termlib/lib")
-project(":termlib").buildFileName = "../../termlib.gradle.kts"
+dependencyResolutionManagement {
+    // Do not allow a module or fetched source tree to extend this repository list.
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = "FAndroidTerminal"
+include(
+    ":app",
+    ":core:designsystem",
+    ":core:terminal",
+    ":core:runtime",
+    ":core:sessions",
+    ":termlib",
+)
+
+// Use the app-owned adapter; never execute the fetched project's Gradle scripts.
+project(":termlib").apply {
+    projectDir = file("third_party/termlib/lib")
+    buildFileName = "../../termlib.gradle.kts"
+}

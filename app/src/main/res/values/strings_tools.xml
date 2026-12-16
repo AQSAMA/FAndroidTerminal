@@ -28,7 +28,7 @@
     <string name="backup_mode_export">Export</string>
     <string name="backup_mode_restore">Restore</string>
     <string name="backup_export_heading">Make a workspace backup</string>
-    <string name="backup_export_intro">Choose your settings and Linux environments, then save a backup file.</string>
+    <string name="backup_export_intro">Choose settings and Linux environments. The separate VM disk and shared folders are not included.</string>
     <string name="backup_restore_heading">Restore a workspace</string>
     <string name="backup_restore_intro">Review what to restore after the file is checked. Linux environments are restored as new copies.</string>
     <string name="backup_choose_file">Choose backup file</string>

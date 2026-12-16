@@ -21,4 +21,20 @@ class RootAccessTest {
             files.requireAppAccess(listOf(busy, idle))
         } finally { temp.deleteRecursively() }
     }
+
+    @Test fun uninspectablePendingLinkIsStillTreatedAsPending() {
+        val dir = Files.createTempDirectory("root-marker-test").toFile()
+        try {
+            val files = EnvironmentFiles(dir)
+            val id = UUID.randomUUID().toString()
+            val instance = files.instance(id).apply { mkdir() }
+            val marker = instance.toPath().resolve("root-access.pending")
+            Files.createSymbolicLink(marker, java.nio.file.Paths.get("absent"))
+            assertThrows(IllegalStateException::class.java) { files.requireAppAccess(setOf(id)) }
+            Files.delete(marker)
+            files.requireAppAccess(setOf(id))
+        } finally {
+            EnvironmentFiles.deleteTree(dir)
+        }
+    }
 }

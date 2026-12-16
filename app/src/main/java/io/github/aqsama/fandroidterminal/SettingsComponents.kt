@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.aqsama.fandroidterminal.designsystem.ConnectedGroup
 
@@ -26,9 +27,9 @@ internal fun ltr(value: String) = "\u2066$value\u2069"
 
 /** Scrollable settings body, width-limited on tablets. */
 @Composable
-internal fun SettingsColumn(content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsColumn(horizontalPadding: Dp = 16.dp, content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = 720.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 32.dp),
+        Column(Modifier.widthIn(max = 720.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(start = horizontalPadding, end = horizontalPadding, top = 14.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp), content = content)
     }
 }

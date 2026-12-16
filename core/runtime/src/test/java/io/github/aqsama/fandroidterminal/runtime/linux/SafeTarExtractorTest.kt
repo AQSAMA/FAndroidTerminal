@@ -213,4 +213,14 @@ class SafeTarExtractorTest(private val format: ArchiveFormat) {
   private fun assertNullish(value: String?) {
     assertEquals(null, value)
   }
+
+  @Test
+  fun `reads ordinary zero padding and enforces total bytes at the decoder`() {
+    val archive = temp.newFile()
+    archive.writeBytes(TarFixture.build(listOf(TarFixture.Entry.File("data", ByteArray(256))), format, extraEndBlocks = 4))
+    assertEquals(256, SafeTarExtractor().extract(archive, temp.newFolder(), format).totalBytes)
+    assertThrows(SafeTarExtractor.UnsafeArchiveException::class.java) {
+      SafeTarExtractor(maxTotalBytes = 512).extract(archive, temp.newFolder(), format)
+    }
+  }
 }

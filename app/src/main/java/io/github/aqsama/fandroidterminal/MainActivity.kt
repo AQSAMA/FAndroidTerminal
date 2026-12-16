@@ -52,12 +52,14 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         TerminalService.ensureStarted(this)
-        bound = bindService(Intent(this, TerminalService::class.java), connection, Context.BIND_AUTO_CREATE)
+        if (!bound) bound = bindService(Intent(this, TerminalService::class.java), connection, Context.BIND_AUTO_CREATE)
     }
 
-    override fun onStop() {
-        // Keep borrowed UI state while a SAF chooser temporarily stops this Activity.
+    override fun onDestroy() {
+        // After the last session closes, this binding may be the only owner left. A Storage
+        // Access Framework picker stops, but does not destroy, this Activity. Retain the service
+        // until the picker result can be delivered to its live operation scope.
         if (bound) { unbindService(connection); bound = false }
-        super.onStop()
+        super.onDestroy()
     }
 }

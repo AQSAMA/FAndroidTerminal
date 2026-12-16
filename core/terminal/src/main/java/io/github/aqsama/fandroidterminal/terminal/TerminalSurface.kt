@@ -9,7 +9,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.*
 import kotlin.math.roundToInt
 import androidx.compose.foundation.background
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,53 +45,51 @@ fun TerminalSurface(
     keyboardRequest: Int = 0,
     onHyperlinkClick: (String) -> Unit = {},
 ) {
-    val hostView = LocalView.current
-    val typeface = remember(fontId) { TerminalFonts.typeface(hostView.context, fontId) }
-    LaunchedEffect(emulator, scheme) { emulator.applyColorScheme(scheme.ansi, scheme.foreground, scheme.background) }
-    LaunchedEffect(keyboardRequest, showKeyboard, inputEnabled) {
-        if (keyboardRequest > 0 && inputEnabled) {
-            if (showKeyboard) {
-                focusRequester.requestFocus()
-                withFrameNanos { }
-                // Compose's keyboard controller targets its own editor. This terminal uses
-                // an Android input View; request the served editor even if intent stayed
-                // true while Android Back dismissed the IME.
-                val editor = hostView.rootView.findFocus()
-                if (editor != null && editor.isAttachedToWindow && editor.hasWindowFocus() &&
-                    editor.onCheckIsTextEditor()) {
-                    val imm = editor.context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
-                        as android.view.inputmethod.InputMethodManager
-                    imm.showSoftInput(editor, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
-                }
-            } else {
-                val imm = hostView.context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
-                    as android.view.inputmethod.InputMethodManager
-                imm.hideSoftInputFromWindow(hostView.windowToken, 0)
-            }
-        }
+    val context = LocalContext.current
+    val typeface = remember(context, fontId) { TerminalFonts.typeface(context, fontId) }
+    LaunchedEffect(emulator, scheme) {
+        emulator.applyColorScheme(scheme.enginePalette(), scheme.foreground, scheme.background)
     }
-    var liveFont by remember(emulator) { mutableFloatStateOf(fontSize.toFloat()) }
-    LaunchedEffect(fontSize) { liveFont = fontSize.toFloat() }
+
+    // termlib owns the Android input View, including loss of focus and deferred IME
+    // requests. Never show or hide the keyboard on an arbitrary window's current editor.
+    // The workspace owns IME intent across tab switches and clears it on Android Back.
+    val wantIme = inputEnabled && showKeyboard
+    LaunchedEffect(emulator, focusRequester, keyboardRequest, wantIme) {
+        if (wantIme && keyboardRequest > 0) focusRequester.requestFocus()
+    }
+
+    // Fractional zoom belongs to this pointer sequence. Recompose the grid only
+    // when the rounded font size (and therefore the rendered cell size) changes.
+    var liveFont by remember(emulator, fontSize) { mutableIntStateOf(fontSize.coerceIn(8, 28)) }
     val saveFont by rememberUpdatedState(onFontSizeChanged)
     var controller by remember(emulator) { mutableStateOf<org.connectbot.terminal.SelectionController?>(null) }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         // Insets are outside the measured terminal: grid dimensions, hit tests and IME
         // coordinates use the same reduced viewport; never shift drawn cells alone.
-        Box(modifier.pointerInput(emulator) {
+        Box(modifier.pointerInput(emulator, fontSize) {
             awaitEachGesture {
                 awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 var resizing = false
+                val original = liveFont
+                var zoom = original.toFloat()
                 try {
                     do {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         if (event.changes.count { it.pressed } >= 2) {
                             if (!resizing) controller?.clearSelection()
                             resizing = true
-                            liveFont = (liveFont * event.calculateZoom()).coerceIn(8f, 28f)
+                            val scale = event.calculateZoom()
+                            if (scale.isFinite() && scale > 0f) {
+                                zoom = (zoom * scale).coerceIn(8f, 28f)
+                                liveFont = zoom.roundToInt()
+                            }
                         }
                         if (resizing) event.changes.forEach { it.consume() }
                     } while (event.changes.any { it.pressed })
-                } finally { if (resizing) saveFont(liveFont.roundToInt()) }
+                } finally {
+                    if (resizing && liveFont != original) saveFont(liveFont)
+                }
             }
         }.background(Color(scheme.background)).padding(horizontal = 8.dp, vertical = 4.dp)) {
             Terminal(
@@ -99,10 +97,10 @@ fun TerminalSurface(
                 modifier = Modifier.fillMaxSize(),
                 typeface = typeface,
                 focusRequester = focusRequester,
-                showSoftKeyboard = showKeyboard,
+                showSoftKeyboard = wantIme,
                 onImeVisibilityChanged = onImeVisibility,
-                onTerminalTap = onTap,
-                initialFontSize = liveFont.roundToInt().sp,
+                onTerminalTap = { if (inputEnabled) onTap() },
+                initialFontSize = liveFont.sp,
                 onInterceptKey = onInterceptKey,
                 onSelectionControllerAvailable = { controller = it; onSelection(it) },
                 minFontSize = 8.sp,

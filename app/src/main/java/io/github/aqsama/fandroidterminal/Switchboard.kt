@@ -7,6 +7,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
+import io.github.aqsama.fandroidterminal.runtime.linux.LinuxEnvironment
+import io.github.aqsama.fandroidterminal.sessions.SessionStatus
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -52,14 +54,16 @@ internal fun SearchBox(label: String, query: String, update: (String) -> Unit, m
 
 @Composable
 internal fun Switchboard(sessions: List<SessionListEntry>, selectedId: String?, environmentId: String?,
-    select: (String) -> Unit, navigate: (Screen) -> Unit, commands: () -> Unit,
+    select: (String) -> Unit, navigate: (Screen) -> Unit, commands: () -> Unit, environments: List<LinuxEnvironment>,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val scroll = rememberLazyListState()
     LaunchedEffect(query) { scroll.scrollToItem(0) }
     val tools = studioTools(environmentId).map { it to stringResource(it.titleRes) }
         .filter { (screen, label) -> matchesTool(query, label + " " + screen.encode().substringBefore('\u0000') + if (screen == Screen.Unkernel) " Alpine Linux VM" else "") }
-    val matches = sessions.filter { matchesTool(query, it.title + " " + it.mode.identity) }
+    val guests = environments.associateBy { it.id }
+    val currentName = guests[environmentId]?.name
+    val matches = sessions.filter { matchesTool(query, it.title + " " + it.mode.identity + " " + guests[it.environmentId]?.name.orEmpty()) }
     val commandLabel = stringResource(R.string.settings_saved_commands)
     val showCommands = matchesTool(query, commandLabel)
     SearchBox(stringResource(R.string.jump_hint), query, { query = it })
@@ -68,12 +72,22 @@ internal fun Switchboard(sessions: List<SessionListEntry>, selectedId: String?, 
         if (matches.isNotEmpty()) {
             item { StudioHeading(stringResource(R.string.sessions_label)) }
             items(matches, key = { "session:" + it.id }) { entry ->
-                StudioAction(R.drawable.ic_shell, entry.title, entry.id == selectedId, entry.mode.identity) { select(entry.id) }
+                val guest = guests[entry.environmentId]
+                val mode = entry.mode.identity.substringAfter(" · ")
+                val name = guest?.name ?: stringResource(if (entry.environmentId == null) R.string.android_shell else R.string.linux_environments)
+                val status = if (entry.status == SessionStatus.Running) "" else " · " + statusLabel(entry.status)
+                StudioAction(contextIcon(guest?.distribution), entry.title, entry.id == selectedId, "$name · $mode$status") { select(entry.id) }
             }
         }
         if (tools.isNotEmpty() || showCommands) item { StudioHeading(stringResource(R.string.tools_label)) }
         items(tools, key = { it.first.encode() }) { (screen, label) ->
-            StudioAction(screen.iconRes, label) { navigate(screen) }
+            val scope = when (screen) {
+                is Screen.Files, is Screen.Packages -> currentName
+                Screen.Unkernel -> stringResource(R.string.studio_vm_summary)
+                Screen.Device -> stringResource(R.string.device_tools_summary)
+                else -> null
+            }
+            StudioAction(screen.iconRes, label, detail = scope) { navigate(screen) }
         }
         if (showCommands) item { StudioAction(R.drawable.ic_commands, commandLabel, click = commands) }
         if (tools.isEmpty() && matches.isEmpty() && !showCommands) item {
@@ -97,8 +111,8 @@ internal fun StudioAction(icon: Int, title: String, active: Boolean = false, det
             Icon(painterResource(icon), null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.primary)
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (detail != null) Text(ltr(detail), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Icon(painterResource(if (active) R.drawable.ic_check else R.drawable.ic_chevron), null,
                 Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)

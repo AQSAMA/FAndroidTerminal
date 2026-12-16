@@ -437,3 +437,14 @@ next and cross-row actions remain available for accessibility and short windows.
   request interceptor. Also run UnkernelImageTest. Verify the real Android
   WebView / IME, rotation, disk quota, stopped-state restoration, cancellation
   and mirror transport in a Preview build on the phone.
+
+## PTY failure and encoding boundary
+
+Termux app `8629e632fcb95da272221be327db653fb24befe9`, terminal-emulator
+JNI entry points. The build also applies patches/termux-pty-lifecycle.patch to an isolated copy.
+The local adaptation closes descriptors on failed startup, reports invalid working
+directories and rejects NULs while converting Java strings to standard UTF-8.
+The pinned source and native ABI are retained. Both CMake and
+`scripts/test-native-host.sh` apply the same change before compilation.
+The host fixture uses link-time injected failures; it does not test Android SELinux,
+the IME, terminal renderer or phone suspend behavior.

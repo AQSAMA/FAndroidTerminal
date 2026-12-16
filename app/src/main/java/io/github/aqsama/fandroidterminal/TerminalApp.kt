@@ -45,6 +45,15 @@ fun TerminalApp(service: TerminalService?, workspace: WorkspaceState, preference
     val controller = remember { WorkspaceController(context.applicationContext, workspace.viewModelScope, preferences, navigator, workspace) }
     SideEffect { controller.service = service }
     val pageState = rememberSaveableStateHolder()
+    val previousRoutes = remember { mutableSetOf<String>() }
+    val activeRoutes = navigator.stack.map { it.encode() }.toSet()
+    LaunchedEffect(activeRoutes) {
+        (previousRoutes - activeRoutes).forEach { route ->
+            if (route.startsWith("Packages")) pageState.removeState(route)
+        }
+        previousRoutes.clear()
+        previousRoutes.addAll(activeRoutes)
+    }
     val keyboard = LocalSoftwareKeyboardController.current
     val view = androidx.compose.ui.platform.LocalView.current
 
@@ -177,7 +186,7 @@ private fun Destination(screen: Screen, controller: WorkspaceController, service
                 is Screen.Files -> if (guest != null) FilesPage(service, guest.id, guest.name, preferences, workspace.draft(guest.id),
                     { controller.overlay = Overlay.Owners(guest.id) }, { navigator.home() }) { id, dir -> controller.open(id, dir) }
                 is Screen.Packages -> PackageScreen(service, screen.environmentId, screen.query, environmentsPage = { navigator.push(Screen.Environments) },
-                    manageSessions = { controller.overlay = Overlay.Owners(it) })
+                    manageSessions = { controller.overlay = Overlay.Owners(it) }, vm = { navigator.push(Screen.Unkernel) })
                 Screen.Launchers -> LauncherScreen(preferences, environments, controller::launch, { launcher ->
                     try { service.environments.launcherSpecification(launcher); true } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { false }
                 }, installer = { OpenCodeInstaller(service, preferences) }) { launcher ->
@@ -190,7 +199,11 @@ private fun Destination(screen: Screen, controller: WorkspaceController, service
                 Screen.Appearance -> AppearanceSettings(preferences)
                 Screen.Keyboard -> KeyboardSettings(preferences)
                 Screen.TerminalBehavior -> TerminalBehaviorSettings(preferences, environments)
-                Screen.Access -> SettingsColumn { WorkingModeSettings(environments) }
+                Screen.Access -> {
+                    val sessions by service.sessions.sessions.collectAsStateWithLifecycle()
+                    val occupied = sessions.mapNotNullTo(mutableSetOf()) { it.environmentId }
+                    SettingsColumn { WorkingModeSettings(environments, occupied) }
+                }
                 Screen.About -> AboutSettings { controller.overlay = Overlay.Licenses }
                 Screen.Unkernel, Screen.Terminal -> Unit
             }
@@ -255,7 +268,7 @@ private fun Overlays(controller: WorkspaceController, workspace: WorkspaceState,
             selected?.let(controller::identity) ?: stringResource(R.string.no_selected_session), dismiss) {
             Switchboard(sessions.filterNot { it.archived }.map { key(it.id) { it.listEntry() } }, selected?.id,
                 selected?.environmentId, { id -> sessions.firstOrNull { it.id == id }?.let { dismiss(); controller.select(it) } },
-                { screen -> dismiss(); controller.navigator.push(screen) }, { controller.overlay = Overlay.Commands })
+                { screen -> dismiss(); controller.navigator.push(screen) }, { controller.overlay = Overlay.Commands }, environments)
         }
         Overlay.Commands -> CommandBrowser(selected?.let(controller::identity) ?: stringResource(R.string.no_selected_session),
             controller.preferences.snippetList, selected?.status?.collectAsStateWithLifecycle()?.value == SessionStatus.Running, dismiss,

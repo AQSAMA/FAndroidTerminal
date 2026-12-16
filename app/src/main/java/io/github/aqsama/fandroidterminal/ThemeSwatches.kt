@@ -5,34 +5,24 @@ package io.github.aqsama.fandroidterminal
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.material3.Text
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialShapes
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.toShape
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.unit.dp
-import androidx.core.graphics.ColorUtils
-import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -42,37 +32,23 @@ fun ColorSwatch(
     isSelected: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
-    val swatchShape = if (isSelected) {
-        MaterialShapes.Cookie4Sided.toShape()
-    } else {
-        MaterialShapes.Cookie6Sided.toShape()
-    }
-    val swatchSize = if (isSelected) 44.dp else 40.dp
-
-    Box(
-        modifier = modifier
-            .size(48.dp)
-            .semantics { contentDescription = label }
-            .selectable(selected = isSelected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            modifier = Modifier
-                .size(swatchSize)
-                .clip(swatchShape)
-                .background(Color(color)),
-            contentAlignment = Alignment.Center
-        ) {
-            if (isSelected) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_check),
-                    contentDescription = null,
-                    tint = if (ColorUtils.calculateLuminance(color) > 0.5) Color.Black else Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+    val scheme = MaterialTheme.colorScheme
+    val shape = if (isSelected) MaterialShapes.Cookie4Sided.toShape() else MaterialShapes.Cookie6Sided.toShape()
+    val base = Color(color).compositeOver(scheme.surface)
+    val fill = if (enabled) base else base.copy(alpha = .38f).compositeOver(scheme.surface)
+    // Black and white reach equal WCAG contrast at relative luminance ~0.179.
+    val ink = if (fill.luminance() > .179f) Color.Black else Color.White
+    val description = stringResource(R.string.boundary_accent, ltr(label))
+    Box(modifier.size(48.dp).clip(CircleShape)
+        .semantics { contentDescription = description }
+        .selectable(selected = isSelected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
+        contentAlignment = Alignment.Center) {
+        Box(Modifier.size(if (isSelected) 44.dp else 40.dp)
+            .background(fill, shape).border(1.dp, ink.copy(alpha = .18f), shape),
+            contentAlignment = Alignment.Center) {
+            if (isSelected) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(20.dp), tint = ink)
         }
     }
 }

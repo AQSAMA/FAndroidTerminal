@@ -17,4 +17,27 @@
     <string name="studio_guide">ابحث عن الأدوات، أو افتح جلسة، أو غيّر مظهر الطرفية.</string>
     <string name="remove_saved_command">إزالة الأمر المحفوظ؟</string>
     <string name="studio_vm_summary">ألباين · unkernel · قرص خاص</string>
+    <string name="studio_backup_failed">تعذّرت العملية. تحقق من مساحة التخزين ثم أعد المحاولة.</string>
+    <string name="studio_backup_interrupted">أُعيد تشغيل التطبيق قبل اختيار الملف. اختر الملف مرة أخرى.</string>
+    <string name="studio_backup_partial">استُعيدت نسخ البيئات، لكن تعذّر حفظ الإعدادات. لإعادة محاولة الإعدادات فقط، افتح النسخة وألغِ تحديد جميع البيئات.</string>
+    <string name="studio_files_lock">راجع الجلسات قبل تعديل الملفات أو تثبيت الحزم.</string>
+    <string name="studio_vm_overview">قرص ألباين خاص · نواة مستقلة داخل WebView</string>
+    <string name="studio_distros">بيئات لينكس</string>
+    <string name="studio_distros_detail">ديبيان أو أوبونتو أو ألباين عبر PRoot. أدر الملفات والحزم من داخل التطبيق، دون نواة منفصلة.</string>
+    <string name="studio_files_check">مراجعة الوصول للملفات</string>
+    <string name="studio_package_vm">لإدارة حزم قرص ألباين المنفصل، افتح الحزم داخل جهاز لينكس الافتراضي.</string>
+    <string name="studio_open_vm">فتح جهاز لينكس الافتراضي</string>
+    <string name="studio_inherit">استخدام الإعدادات الافتراضية</string>
+    <string name="studio_no_custom_settings">تُنسخ الإعدادات المعدّلة فقط. أنت تستخدم الإعدادات الافتراضية.</string>
+    <string name="studio_empty_restore">لا توجد إعدادات مخصّصة أو بيئات لينكس محفوظة في هذا الملف.</string>
+    <string name="studio_single_lock">أغلق الجلسة لتعديل الملفات أو حفظ الإعدادات، حتى لو كانت مؤرشفة.</string>
+    <string name="studio_native_install">تثبيت ديبيان أو أوبونتو أو ألباين</string>
+    <string name="studio_files_locked">الملفات مقفلة</string>
+    <string name="studio_installed">البيئات المثبّتة</string>
+    <string name="studio_installed_summary">عرض الحزم المثبّتة والتحديثات</string>
+    <string name="studio_inherit_folder">استخدم المجلد الافتراضي</string>
+    <string name="studio_inherit_shell">استخدم سطر الأوامر الافتراضي</string>
+    <string name="studio_simulated">‏PRoot · جذر محاكى</string>
+    <string name="studio_focus">التركيز على الطرفية وإخفاء علامات التبويب</string>
+    <string name="studio_show_tabs">إظهار علامات تبويب الجلسات</string>
 </resources>

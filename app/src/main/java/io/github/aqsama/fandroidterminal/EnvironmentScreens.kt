@@ -111,9 +111,12 @@ internal fun EnvironmentList(environments: List<LinuxEnvironment>, sessionCounts
                 Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.errorContainer) {
                     Column(Modifier.padding(16.dp)) {
                         Text(message)
-                        Row {
+                        FlowRow {
                             TextButton(onClick = { dismissError() }) { Text(stringResource(R.string.dismiss_error)) }
-                            blockedId?.let { id -> TextButton(onClick = { manageSessions(id) }) { Text(stringResource(R.string.review_sessions)) } }
+                            blockedId?.let { id ->
+                                val count = sessionCounts[id] ?: 0
+                                if (count > 0) TextButton(onClick = { manageSessions(id) }) { Text(reviewSessionLabel(count)) }
+                            }
                         }
                     }
                 }
@@ -131,31 +134,46 @@ internal fun EnvironmentList(environments: List<LinuxEnvironment>, sessionCounts
                     }
                 }
             }
+            val firstUse = environments.isEmpty() && progress.isEmpty()
+            if (firstUse) item(key = "integrated-start") {
+                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (supported) Text(stringResource(R.string.routes_recommended), style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("debian", "ubuntu", "alpine").forEach { ContextBadge(it) }
+                        }
+                        Text(stringResource(R.string.routes_integrated_linux), style = MaterialTheme.typography.titleLarge)
+                        Text(stringResource(R.string.routes_integrated_intro), style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Button(enabled = supported, onClick = install, modifier = Modifier.fillMaxWidth()) {
+                            Icon(painterResource(R.drawable.ic_add), null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.install_linux))
+                        }
+                        TextButton(onClick = restore, modifier = Modifier.fillMaxWidth()) {
+                            Icon(painterResource(R.drawable.ic_restore), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.env_restore))
+                        }
+                    }
+                }
+            }
             item(key = "local-runtimes") {
                 SettingsGroup {
+                    val canOpenShell = sessionCounts.values.sum() < SESSION_LIMIT
                     ListItem(colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                        headlineContent = { Text(stringResource(R.string.android_shell)) },
-                        supportingContent = { Text(stringResource(R.string.device_shell_summary)) },
+                        modifier = Modifier.clickable(enabled = canOpenShell) { open(null) },
+                        headlineContent = { Text(stringResource(R.string.android_shell), style = MaterialTheme.typography.titleMedium) },
+                        supportingContent = { Text(stringResource(R.string.routes_android_shell)) },
                         leadingContent = { ContextBadge(null) },
                         trailingContent = { Row {
                             IconButton(onClick = device) { Icon(painterResource(R.drawable.ic_tools), stringResource(R.string.device_tools_title)) }
-                            IconButton(onClick = { open(null) }, enabled = sessionCounts.values.sum() < SESSION_LIMIT) {
+                            IconButton(onClick = { open(null) }, enabled = canOpenShell) {
                                 Icon(painterResource(R.drawable.ic_add), stringResource(R.string.new_android_shell))
                             }
                         } })
-                    NavigationRow(R.drawable.ic_alpine, stringResource(R.string.unkernel_title),
-                        stringResource(R.string.studio_vm_summary), vm)
+                    NavigationRow(R.drawable.ic_alpine, stringResource(R.string.routes_optional_vm),
+                        stringResource(R.string.routes_vm_intro), vm)
                 }
             }
-            if (environments.isEmpty() && progress.isEmpty()) item {
-                Column(Modifier.fillMaxWidth().padding(top = 32.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Icon(painterResource(R.drawable.ic_environments), null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
-                    Text(stringResource(R.string.environments_welcome), style = MaterialTheme.typography.headlineSmall)
-                    Text(stringResource(R.string.environments_welcome_help), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Button(enabled = supported, onClick = { install() }) { Icon(painterResource(R.drawable.ic_add), null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.install_linux)) }
-                    TextButton(onClick = { restore() }) { Icon(painterResource(R.drawable.ic_restore), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.env_restore)) }
-                }
-            } else item {
+            if (!firstUse) item {
                 Column(Modifier.fillMaxWidth()) {
                     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(stringResource(R.string.linux_environments), Modifier.heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically), style = MaterialTheme.typography.titleSmall)
@@ -193,9 +211,6 @@ internal fun EnvironmentCard(environment: LinuxEnvironment, count: Int, stage: S
                     Text(ltr("${LinuxImages.get(environment.distribution).name} ${environment.release} · ${LinuxImages.get(environment.distribution).packageManager}"), style = MaterialTheme.typography.labelMedium, color = contextColor(environment.distribution))
 
                 }
-                if (count > 0) TextButton(onClick = reviewSessions, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Text(androidx.compose.ui.res.pluralStringResource(R.plurals.session_count, count, count), style = MaterialTheme.typography.labelMedium)
-                }
                 Box {
                     IconButton(onClick = { menu = true }, enabled = !managementBusy) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.env_manage, environment.name)) }
                     EnvironmentActionMenu(menu, { menu = false }, environment.ready) { command -> menu = false; action(command) }
@@ -217,16 +232,18 @@ internal fun EnvironmentCard(environment: LinuxEnvironment, count: Int, stage: S
                     FilledTonalIconButton(onClick = newSession, enabled = !atSessionLimit) { Icon(painterResource(R.drawable.ic_add), stringResource(R.string.new_session_in, environment.name)) }
                     FilledTonalIconButton(onClick = settings) { Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.guest_settings_title)) }
                     }
+                    if (count > 0) Text(stringResource(R.string.routes_environment_lock), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
                     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = files) {
-                            Icon(painterResource(R.drawable.ic_files), null, Modifier.size(18.dp))
+                        TextButton(onClick = if (count > 0) reviewSessions else files) {
+                            Icon(painterResource(if (count > 0) R.drawable.ic_terminal else R.drawable.ic_files), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.files_label))
+                            Text(if (count > 0) reviewSessionLabel(count) else stringResource(R.string.files_label))
                         }
                         if (packages != null) TextButton(onClick = packages) {
-                            Icon(painterResource(R.drawable.ic_download), null, Modifier.size(18.dp))
+                            Icon(painterResource(R.drawable.ic_list), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.packages_title))
+                            Text(stringResource(if (count > 0) R.string.routes_browse_packages else R.string.packages_title))
                         }
                     }
                 }
@@ -286,6 +303,7 @@ internal fun InstallEnvironmentDialog(initialName: String, dismiss: () -> Unit, 
         title = { Text(stringResource(R.string.install_linux)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.routes_integrated_dialog), style = MaterialTheme.typography.bodyMedium)
                 LinuxImages.all.forEach { entry ->
                     val selected = distribution == entry.distribution
                     Surface(shape = RoundedCornerShape(20.dp), color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
@@ -317,3 +335,7 @@ internal fun InstallEnvironmentDialog(initialName: String, dismiss: () -> Unit, 
         }, enabled = name.isNotBlank()) { Text(stringResource(R.string.install_named_distribution, image.name)) } },
         dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel_label)) } })
 }
+
+@Composable
+internal fun reviewSessionLabel(count: Int): String =
+    androidx.compose.ui.res.pluralStringResource(R.plurals.routes_review_sessions, count, count)

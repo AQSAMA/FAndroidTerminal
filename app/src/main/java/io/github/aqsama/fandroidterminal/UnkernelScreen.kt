@@ -206,7 +206,10 @@ internal fun UnkernelScreen(onBack: () -> Unit) {
     }
     BackHandler { back() }
     Column(Modifier.fillMaxSize()) {
-        ScreenBar(stringResource(R.string.unkernel_title), R.drawable.ic_terminal, back = ::back) {
+        ScreenBar(stringResource(R.string.unkernel_title), if (web == null) R.drawable.ic_terminal else null, back = ::back) {
+            if (web != null && phase in setOf("active", "unsaved")) {
+                TextButton(onClick = ::back) { Text(stringResource(R.string.unkernel_exit_hint)) }
+            }
             if (web == null) IconButton(onClick = { licenses = true }) {
                 Icon(painterResource(R.drawable.ic_info), stringResource(R.string.licenses_label))
             }

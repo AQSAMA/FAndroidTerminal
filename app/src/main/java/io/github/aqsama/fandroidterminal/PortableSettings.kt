@@ -18,6 +18,10 @@ internal class PortableSettings(context: Context) {
         )
     }
     private val booleans = listOf("keepAwake", "trueBlack", "dynamicColors", "hapticKeys", "confirmPaste")
+    fun availableGroups(): Set<String> {
+        val keys = store.all.keys
+        return groups.filterValues { group -> group.any { it in keys } }.keys
+    }
     fun export(selected: Set<String>): ByteArray {
         val json = JSONObject()
         groups.filterKeys { it in selected }.values.flatten().forEach { key -> store.all[key]?.let { json.put(key, it) } }

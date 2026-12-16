@@ -13,10 +13,10 @@ val pullRequest = providers.environmentVariable("BUILD_PR").orElse("").get()
     .also { require(it.matches(Regex("[0-9]{0,10}"))) }
 android {
     namespace = "io.github.aqsama.fandroidterminal"
-    compileSdk = 37
+    compileSdk = libs.versions.compileSdk.get().toInt()
     defaultConfig {
         applicationId = "io.github.aqsama.fandroidterminal"
-        minSdk = 29
+        minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = 36
         versionCode = buildCode
         versionName = releaseVersion
@@ -60,7 +60,7 @@ android {
     }
 }
 dependencies {
-    implementation("dev.rikka.shizuku:provider:13.1.5")
+    implementation(libs.shizuku.provider)
     implementation(project(":core:designsystem"))
     implementation(project(":core:terminal"))
     implementation(project(":core:sessions"))

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="boundary_accent">Accent hue: %1$s</string>
+    <string name="boundary_authority">Android sessions use app permissions by default. These checks are optional. Authorizing a provider does not change an existing session.</string>
+    <string name="boundary_shizuku_down">Shizuku is unavailable. Start it in the Shizuku app, then return here.</string>
+    <string name="boundary_shizuku_grant">Shizuku is running. Authorization is required.</string>
+    <string name="boundary_uid">Authorized · %1$s</string>
+    <string name="boundary_denied">Authorization denied. Existing sessions are unchanged.</string>
+    <string name="boundary_repair_help">Close all root sessions for this environment first. Repair requires device root and restores file ownership to this app.</string>
+    <string name="boundary_repair_clear">File ownership no longer needs repair.</string>
+    <string name="boundary_repaired">File ownership restored to this app.</string>
+    <string name="boundary_repair_failed">Could not restore ownership. Close root sessions and try again.</string>
+    <string name="boundary_timeout">Authorization timed out. Try again.</string>
+    <string name="boundary_failed">Operation failed. Try again.</string>
+    <string name="boundary_all_files">Android’s “All files access” covers more than this folder. Grant it only if you need sharing. Each environment still needs its own switch.</string>
+    <string name="boundary_legacy_storage">Android will ask for write access to shared storage. You can keep using private storage without it.</string>
+    <string name="boundary_storage_missing">The folder is missing or inaccessible. Check storage access or turn sharing off.</string>
+    <string name="boundary_opencode_empty">Install a Debian or Ubuntu environment on ARM64 first. Alpine is not supported.</string>
+    <string name="boundary_opencode_review">Review prerequisites</string>
+    <string name="boundary_opencode_installing">Installing OpenCode…</string>
+    <string name="boundary_opencode_ready">Review complete. Check the package plan before installing.</string>
+    <string name="boundary_read_external">Reading a file for Android…</string>
+    <string name="boundary_resolve_folder">Checking the starting folder…</string>
+    <string name="boundary_package_review">Reviewing package installation…</string>
+    <string name="boundary_package_remove">Removing packages…</string>
+    <string name="boundary_package_upgrade">Updating packages…</string>
+    <string name="boundary_package_exit">Package manager exit code: %1$s</string>
+    <string name="boundary_launcher_conflict">Launchers changed. Review and retry.</string>
+    <string name="boundary_launcher_save">Could not save launchers.</string>
+    <string name="boundary_launcher_limit">Launcher limit reached (50). Remove a shortcut before installing.</string>
+    <string name="boundary_key_position">%1$s · %2$d of %3$d</string>
+    <string name="boundary_key_add">Add %1$s to %2$s</string>
+    <string name="boundary_key_limit">All 16 slots are in use. Select a key and remove it to add another.</string>
+    <string name="boundary_key_restore">Undo last change</string>
+    <string name="boundary_command_edit">Edit a copy</string>
+    <string name="boundary_command_review">Select a command to edit a copy. You’ll review the text and destination before it runs.</string>
+    <string name="boundary_command_copy">Edits affect this run only. The saved command and session draft stay unchanged.</string>
+    <string name="boundary_command_invalid">Use one line without control characters or text direction overrides.</string>
+    <string name="boundary_command_length">Saved commands are limited to 16,384 characters. Shorten this copy before review.</string>
+    <string name="boundary_dock_actions">Terminal input actions</string>
+    <string name="boundary_dock_arrows">Arrow keys</string>
+    <string name="boundary_dock_more">Next key page</string>
+    <string name="boundary_dock_previous">Previous key page</string>
+    <string name="boundary_dock_page">Page %1$d of %2$d</string>
+    <string name="boundary_dock_preview">The sample uses the terminal’s real key layout. Preview controls don’t type, paste or open system input.</string>
+</resources>

@@ -8,7 +8,12 @@ import androidx.lifecycle.ViewModel
 class WorkspaceState : ViewModel() {
     private var storedPreferences: Preferences? = null
     fun preferences(context: android.content.Context): Preferences = storedPreferences ?: Preferences(context.applicationContext).also { storedPreferences = it }
-    internal var pendingBackup: BackupRequest? = null
+    internal var pendingBackup by mutableStateOf<BackupRequest?>(null)
+    // Unlock prompts and completion notices follow asynchronous service callbacks across
+    // recreation. Password text remains local to the dialog, never in a Bundle.
+    internal var unlockUri by mutableStateOf<String?>(null)
+    internal var unlockError by mutableStateOf<String?>(null)
+    internal var backupResult by mutableStateOf<String?>(null)
     /** Service generation whose startup preference was already applied (survives recreation). */
     var startupHandled: String? = null
     /** Visible session; kept here so rotation and theme changes do not jump to another tab. */

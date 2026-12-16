@@ -88,4 +88,19 @@ class EnvironmentFilesTest {
         assertFalse(spec.environment.containsKey("LD_LIBRARY_PATH"))
         assertTrue(spec.arguments.containsAll(listOf("--kill-on-exit", "/usr/bin/env", "-i", "HOME=/root", "TMPDIR=/tmp")))
     }
+
+    @Test fun recordPublicationCanRetryWithoutTouchingExistingGuestData() {
+        val store = EnvironmentFiles(temp.newFolder())
+        val env = environment()
+        val instance = store.instance(env.id).apply { mkdir() }
+        val blockedRecord = File(instance, "record.properties").apply { mkdir() }
+        val project = File(store.root(env.id).apply { mkdir() }, "keep").apply { writeText("payload") }
+        assertThrows(java.io.IOException::class.java) { store.save(env) }
+        assertTrue(blockedRecord.isDirectory)
+        assertTrue(instance.listFiles()!!.none { it.name.endsWith(".tmp") })
+        assertTrue(blockedRecord.delete())
+        store.save(env)
+        assertEquals(env, store.load().single())
+        assertEquals("payload", project.readText())
+    }
 }

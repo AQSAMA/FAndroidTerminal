@@ -1,31 +1,47 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.aqsama.fandroidterminal.runtime.linux
 
-/** Relevance is applied before the UI's page limit, so exact names cannot be buried. */
+/** Score each match once; never rescan descriptions or terms inside the sort comparator. */
 object PackageSearch {
+    private val words = Regex("\\s+")
+    private val alphabetical = compareBy<GuestPackage> { it.name }.thenBy { it.architecture }
+    private val descending = compareByDescending<GuestPackage> { it.name }.thenBy { it.architecture }
+    private val bySize = compareByDescending<GuestPackage> { it.installedBytes ?: -1L }.then(alphabetical)
+
     fun results(packages: List<GuestPackage>, query: String, filter: String = "All", sort: String = "Relevance"): List<GuestPackage> {
         val text = query.trim()
-        val terms = text.split(Regex("\\s+")).filter(String::isNotEmpty)
-        val matching = packages.filter { row ->
-            terms.all { row.name.contains(it, ignoreCase = true) || row.description.contains(it, ignoreCase = true) } &&
-                when (filter) { "Installed" -> row.installed != null; "Updates" -> row.updateAvailable; else -> true }
-        }
-        val alphabetical = compareBy<GuestPackage> { it.name }.thenBy { it.architecture }
+        val terms = if (text.isEmpty()) emptyList() else text.split(words).distinct()
         val order = when (sort) {
-            "ZA" -> compareByDescending<GuestPackage> { it.name }.thenBy { it.architecture }
-            "Size" -> compareByDescending<GuestPackage> { it.installedBytes ?: -1L }.then(alphabetical)
+            "ZA" -> descending
+            "Size" -> bySize
             "AZ" -> alphabetical
-            else -> compareBy<GuestPackage> { row ->
-                when {
-                    text.isEmpty() -> 0
-                    row.name.equals(text, ignoreCase = true) -> 0
-                    row.name.startsWith(text, ignoreCase = true) -> 1
-                    terms.all { row.name.contains(it, ignoreCase = true) } -> 2
-                    terms.any { row.name.contains(it, ignoreCase = true) } -> 3
-                    else -> 4
-                }
-            }.then(alphabetical)
+            else -> null
         }
-        return matching.sortedWith(order)
+        val ranked = order == null && terms.isNotEmpty()
+        val buckets = List(if (ranked) 5 else 1) { ArrayList<GuestPackage>() }
+        rows@ for (row in packages) {
+            if (filter == "Installed" && row.installed == null || filter == "Updates" && !row.updateAvailable) continue
+            if (ranked && row.name.startsWith(text, ignoreCase = true)) {
+                buckets[if (row.name.length == text.length) 0 else 1].add(row)
+                continue
+            }
+            var nameHits = 0
+            for (term in terms) {
+                if (row.name.contains(term, ignoreCase = true)) nameHits++
+                else if (!row.description.contains(term, ignoreCase = true)) continue@rows
+            }
+            val bucket = when {
+                !ranked -> 0
+                nameHits == 0 -> 4
+                nameHits == terms.size -> 2
+                else -> 3
+            }
+            buckets[bucket].add(row)
+        }
+        for (bucket in buckets) bucket.sortWith(order ?: alphabetical)
+        if (!ranked) return buckets.single()
+        val first = buckets.firstOrNull { it.isNotEmpty() } ?: return emptyList()
+        for (bucket in buckets) if (bucket !== first && bucket.isNotEmpty()) first.addAll(bucket)
+        return first
     }
 }

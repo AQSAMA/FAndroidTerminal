@@ -2,26 +2,33 @@
 package io.github.aqsama.fandroidterminal.terminal
 
 import android.content.Context
+import android.content.res.Resources
 import android.graphics.Typeface
+import java.util.concurrent.ConcurrentHashMap
 
-/** Bundled OFL monospace fonts (see THIRD_PARTY_NOTICES.md) plus the platform monospace face. */
+/** Persist stable IDs, never generated resource numbers. Bundled fonts are OFL licensed. */
 data class TerminalFont(val id: String, val name: String, val resource: Int?)
 
 object TerminalFonts {
+    val default = TerminalFont("JetBrainsMono", "JetBrains Mono", R.font.jetbrains_mono)
     val all = listOf(
-        TerminalFont("JetBrainsMono", "JetBrains Mono", R.font.jetbrains_mono),
+        default,
         TerminalFont("FiraCode", "Fira Code", R.font.fira_code),
         TerminalFont("IBMPlexMono", "IBM Plex Mono", R.font.ibm_plex_mono),
         TerminalFont("System", "System mono", null),
     )
-    val default = all.first()
-    fun get(id: String?) = all.firstOrNull { it.id == id } ?: default
+    private val catalog = all.associateBy(TerminalFont::id)
+    private val loaded = ConcurrentHashMap<Int, Typeface>()
 
-    private val cache = HashMap<String, Typeface>()
-    fun typeface(context: Context, id: String?): Typeface = synchronized(cache) {
-        val font = get(id)
-        cache.getOrPut(font.id) {
-            font.resource?.let { runCatching { context.resources.getFont(it) }.getOrNull() } ?: Typeface.MONOSPACE
+    fun get(id: String?): TerminalFont = catalog[id] ?: default
+
+    fun typeface(context: Context, id: String?): Typeface {
+        val resource = get(id).resource ?: return Typeface.MONOSPACE
+        // Never cache a fallback as the real font, nor retain an Activity in the cache.
+        return try {
+            loaded.computeIfAbsent(resource) { context.resources.getFont(it) }
+        } catch (_: Resources.NotFoundException) {
+            Typeface.MONOSPACE
         }
     }
 }

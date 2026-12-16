@@ -350,7 +350,7 @@ Repositories refreshed: %2$s. Cached metadata can be stale or offline.</string>
     <string name="package_review_title">Review packages · %1$s</string>
     <string name="package_operation_warning">Review the package manager simulation below. Repository changes can alter the plan. Cancellation stops the manager; completed changes remain and may require Repair. Never remove lock files.</string>
     <string name="share_label">Share</string>
-    <string name="guest_defaults_title">Packages &amp; guest defaults</string>
+    <string name="guest_defaults_title">New Linux defaults</string>
     <string name="guest_defaults_help">Defaults apply to future environments. A distribution package override replaces the global profile; an empty override installs no extra packages. Existing environments keep their settings.</string>
     <string name="inherit_profile">Use global package profile</string>
     <string name="profile_packages">Automatic package names</string>
@@ -488,7 +488,7 @@ Plan: %2$s</string>
     <string name="search_files">Search this folder</string>
     <string name="package_catalog_help">Refresh repositories to browse all available packages. Read uses the cached indexes.</string>
     <string name="quick_rows_help">Tap a row to edit it, then add keys below.</string>
-    <string name="keys_always">Always visible</string>
+    <string name="keys_always">Primary keys</string>
     <string name="keys_expanded">Shown with the arrow</string>
     <string name="keys_add_here">Add keys to this row</string>
     <string name="keys_move_here">Move selected key here</string>
@@ -497,7 +497,7 @@ Plan: %2$s</string>
     <string name="key_next">Move later</string>
     <string name="quick_rows_summary">Always visible and expandable rows</string>
     <string name="terminal_tools">Terminal &amp; tools</string>
-    <string name="terminal_tools_summary">Startup, home, commands and Linux defaults</string>
+    <string name="terminal_tools_summary">Startup, commands and Linux defaults</string>
     <string name="startup_open">Open on startup</string>
     <string name="home_directories">Home &amp; directories</string>
     <string name="home_and_start">HOME and starting directory</string>
@@ -550,11 +550,11 @@ Plan: %2$s</string>
     <string name="while_terminal_visible">While the terminal is visible</string>
     <string name="directory_details">About this folder</string>
     <string name="quick_live_preview">Live terminal preview</string>
-    <string name="quick_drag_help">Drag a key by its grip to reorder it or move it between rows.</string>
+    <string name="quick_drag_help">Tap a key for move and remove actions, or hold its grip to drag it.</string>
     <string name="repair_short">Repair</string>
     <string name="authorize_root_short">Authorize root</string>
     <string name="connect_shizuku_short">Connect Shizuku</string>
-    <string name="quick_keys_summary">%1$d always visible · %2$d on expand</string>
+    <string name="quick_keys_summary">%1$d primary · %2$d more on expand</string>
     <string name="backup_summary">Settings, environments and logins</string>
     <string name="terminal_color_scheme">Terminal colors</string>
     <string name="terminal_font_title">Font</string>
@@ -594,6 +594,6 @@ Plan: %2$s</string>
     <string name="open_link_title">Open this link?</string>
     <string name="open_label">Open</string>
     <string name="link_scheme_blocked">Only http and https links can be opened.</string>
-    <string name="guest_defaults_summary">Defaults for new environments and package sources</string>
+    <string name="guest_defaults_summary">Packages, shell and folder for new environments</string>
     <string name="operations_busy_hint">Install and restore are paused until the active operation finishes.</string>
 </resources>

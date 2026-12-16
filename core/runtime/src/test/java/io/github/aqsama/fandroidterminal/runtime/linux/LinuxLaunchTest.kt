@@ -27,4 +27,21 @@ class LinuxLaunchTest {
             assertEquals("/root", disabled.arguments[disabled.arguments.indexOf("-w") + 1])
         } finally { dir.deleteRecursively() }
     }
+
+    @Test fun aMissingRuntimeDoesNotCreateGuestIntegrationDirectories() {
+        val dir = Files.createTempDirectory("linux-launch-unavailable").toFile()
+        try {
+            val root = File(dir, "rootfs").apply { mkdir() }
+            val native = File(dir, "native").apply { mkdir() }
+            val temporary = File(dir, "runtime-tmp")
+            val env = LinuxEnvironment(UUID.randomUUID().toString(), "Test")
+            assertThrows(IllegalStateException::class.java) {
+                LinuxLaunch.specification(native, root, temporary, env)
+            }
+            assertTrue(root.listFiles()!!.isEmpty())
+            assertFalse(temporary.exists())
+        } finally {
+            EnvironmentFiles.deleteTree(dir)
+        }
+    }
 }

@@ -1,170 +1,260 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.aqsama.fandroidterminal
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.ui.unit.IntOffset
-import kotlin.math.roundToInt
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.Alignment
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.AbsoluteAlignment
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.aqsama.fandroidterminal.runtime.QuickKeyLayout
+import io.github.aqsama.fandroidterminal.terminal.TerminalScheme
+import io.github.aqsama.fandroidterminal.terminal.TerminalSchemes
+import kotlin.math.roundToInt
 
-/** Long-press dragging and explicit actions share the same ordered layout. */
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+private data class Drop(val row: Int, val anchor: String?, val before: String?)
+
+/** The editor and dock use the same physical left-to-right order, including in RTL locales. */
+private fun dropAt(
+    point: Offset, moving: String, layout: QuickKeyLayout, rows: Map<Int, Rect>, keys: Map<String, Rect>,
+): Drop? {
+    val row = rows.entries.firstOrNull { it.value.contains(point) }?.key ?: return null
+    val candidates = layout.row(row).filterNot { it == moving }
+    if (keys[moving]?.contains(point) == true) return null
+    val nearest = candidates.filter { keys[it]?.isEmpty == false }
+        .minByOrNull { (requireNotNull(keys[it]).center - point).getDistance() }
+    val before = nearest?.let {
+        val rect = requireNotNull(keys[it])
+        if (point.y > rect.bottom || (point.y >= rect.top && point.x >= rect.center.x)) {
+            candidates.getOrNull(candidates.indexOf(it) + 1)
+        } else it
+    }
+    return Drop(row, nearest, before)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun QuickControlsEditor(keys: List<String>, scheme: io.github.aqsama.fandroidterminal.terminal.TerminalScheme = io.github.aqsama.fandroidterminal.terminal.TerminalSchemes.default, fontId: String = "JetBrainsMono", change: (List<String>) -> Unit) {
-    val layout = QuickKeyLayout.parse(keys.joinToString(" "))
+internal fun QuickControlsEditor(
+    keys: List<String>,
+    scheme: TerminalScheme = TerminalSchemes.default,
+    fontId: String = "JetBrainsMono",
+    change: (List<String>) -> Unit,
+) {
+    val layout = remember(keys) { QuickKeyLayout.parse(keys.joinToString(" ")) }
+    val latest by rememberUpdatedState(layout)
+    val publish by rememberUpdatedState(change)
     var picked by rememberSaveable { mutableStateOf<String?>(null) }
     var destination by rememberSaveable { mutableIntStateOf(0) }
-    LaunchedEffect(layout) { if (picked !in layout.always + layout.expanded) picked = null }
-    val haptic = LocalHapticFeedback.current
+    var history by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var expected by rememberSaveable { mutableStateOf(layout.encode()) }
     val keyBounds = remember { mutableMapOf<String, Rect>() }
     val rowBounds = remember { mutableMapOf<Int, Rect>() }
+    val haptic = LocalHapticFeedback.current
+    var origin by remember { mutableStateOf(Offset.Zero) }
     var dragging by remember { mutableStateOf<String?>(null) }
-    var dragOffset by remember { mutableStateOf(Offset.Zero) }
     var pointer by remember { mutableStateOf(Offset.Zero) }
-    val currentLayout by rememberUpdatedState(layout)
-    val currentChange by rememberUpdatedState(change)
-    fun put(name: String, row: Int, before: String? = null) {
-        currentChange(currentLayout.move(name, row, before).tokens)
+    var grip by remember { mutableStateOf(Offset.Zero) }
+    val drop = dragging?.let { dropAt(pointer, it, layout, rowBounds, keyBounds) }
+    val titles = listOf(stringResource(R.string.keys_always), stringResource(R.string.keys_expanded))
+
+    LaunchedEffect(layout) {
+        if (layout.encode() != expected) {
+            // A restored workspace is not an undo target for edits made before the restore.
+            history = arrayListOf()
+            expected = layout.encode()
+            picked = null
+        }
     }
-    val dropRow = rowBounds.entries.firstOrNull { it.value.contains(pointer) }?.key
-    val dropKey = dropRow?.let { row ->
-        (if (row == 0) layout.always else layout.expanded).filter { it != dragging }
-            .minByOrNull { keyBounds[it]?.center?.minus(pointer)?.getDistance() ?: Float.MAX_VALUE }
+
+    fun applyEdit(next: QuickKeyLayout, selection: String?, undo: Boolean = false) {
+        if (next == latest) return
+        history = ArrayList(if (undo) history.dropLast(1) else history.takeLast(11) + latest.encode())
+        expected = next.encode()
+        picked = selection
+        selection?.let { next.rowOf(it) }?.let { destination = it }
+        publish(next.tokens)
     }
-    var editorOrigin by remember { mutableStateOf(Offset.Zero) }
-    Box(Modifier.fillMaxWidth().onGloballyPositioned { editorOrigin = it.boundsInRoot().topLeft }) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(stringResource(R.string.quick_live_preview), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                Column {
-                    TerminalPreview(scheme, fontId, 12, Modifier.fillMaxWidth())
-                    TerminalKeyControls(layout, true, remember { TerminalModifiers() })
+
+    fun dragGesture(name: String) = Modifier.pointerInput(name, layout) {
+        detectDragGesturesAfterLongPress(
+            onDragStart = { position ->
+                grip = position
+                pointer = (keyBounds[name]?.topLeft ?: Offset.Zero) + position
+                dragging = name
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            },
+            onDrag = { event, delta -> event.consume(); pointer += delta },
+            onDragCancel = { dragging = null },
+            onDragEnd = {
+                val target = dropAt(pointer, name, latest, rowBounds, keyBounds)
+                dragging = null
+                if (target != null && latest.rowOf(name) != null) {
+                    applyEdit(latest.move(name, target.row, target.before), name)
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 }
+            },
+        )
+    }
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(R.string.quick_live_preview), Modifier.padding(horizontal = 16.dp).semantics { heading() },
+            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        var keyboardSample by rememberSaveable { mutableStateOf(false) }
+        val sampleActions = DockActions({}, {}, {}, {}, {}, toggleKeyboard = { keyboardSample = !keyboardSample },
+            imeVisible = keyboardSample)
+        Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Column {
+                TerminalPreview(scheme, fontId, 12, Modifier.fillMaxWidth(), edgeToEdge = true)
+                val modifiers = remember(layout) { TerminalModifiers() }
+                TerminalKeyControls(layout, true, modifiers, actions = sampleActions, haptics = false,
+                    send = { modifiers.clearTransients() })
             }
-            Text(stringResource(R.string.quick_drag_help), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            listOf(layout.always, layout.expanded).forEachIndexed { index, row ->
-                val active = destination == index
-                val color by animateColorAsState(if (dragging != null && dropRow == index) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow)
-                Surface(onClick = { destination = index; picked = null }, shape = MaterialTheme.shapes.large,
-                    color = color, border = if (active) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
-                    shadowElevation = if (active) 2.dp else 0.dp, modifier = Modifier.fillMaxWidth().onGloballyPositioned { rowBounds[index] = it.boundsInRoot() }.semantics { selected = active; role = Role.RadioButton }) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(painterResource(if (index == 0) R.drawable.ic_keyboard else R.drawable.ic_chevron_up), null, Modifier.size(20.dp))
-                            Text(stringResource(if (index == 0) R.string.keys_always else R.string.keys_expanded), Modifier.weight(1f).padding(horizontal = 8.dp), style = MaterialTheme.typography.titleSmall)
-                            if (active) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(20.dp))
-                        }
-                        CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                row.forEach { name -> key(name) {
-                                    FilterChip(picked == name, { picked = if (picked == name) null else name; destination = index },
-                                        modifier = Modifier.heightIn(min = 48.dp)
-                                        .onGloballyPositioned { keyBounds[name] = it.boundsInRoot() }
-                                        .graphicsLayer {
-                                            alpha = if (dragging == name) 0.35f else 1f
-                                        }
-                                        .pointerInput(name) {
-                                            detectDragGesturesAfterLongPress(
-                                                onDragStart = { position ->
-                                                    dragging = name; dragOffset = Offset.Zero
-                                                    pointer = (keyBounds[name]?.topLeft ?: Offset.Zero) + position
-                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                },
-                                                onDrag = { event, delta -> event.consume(); dragOffset += delta; pointer += delta },
-                                                onDragCancel = { dragging = null; dragOffset = Offset.Zero },
-                                                onDragEnd = {
-                                                    val targetRow = rowBounds.entries.firstOrNull { it.value.contains(pointer) }?.key
-                                                    if (targetRow != null) {
-                                                        val targetKeys = (if (targetRow == 0) currentLayout.always else currentLayout.expanded).filter { it != name }
-                                                        val nearest = targetKeys.minByOrNull { keyBounds[it]?.center?.minus(pointer)?.getDistance() ?: Float.MAX_VALUE }
-                                                        val before = nearest?.let { target ->
-                                                            val bounds = keyBounds[target]
-                                                            if (bounds != null && pointer.x > bounds.center.x) targetKeys.getOrNull(targetKeys.indexOf(target) + 1) else target
-                                                        }
-                                                        put(name, targetRow, before); destination = targetRow; picked = name
-                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+        Text(stringResource(R.string.boundary_dock_preview), Modifier.padding(horizontal = 16.dp),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).onGloballyPositioned { origin = it.positionInRoot() }) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.quick_drag_help), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.quick_keys_summary, layout.always.size, layout.expanded.size),
+                        Modifier.padding(vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.labelLarge)
+                    TextButton(enabled = history.isNotEmpty() && expected == layout.encode(), onClick = {
+                        history.lastOrNull()?.let { applyEdit(QuickKeyLayout.parse(it), null, undo = true) }
+                    }) { Text(stringResource(R.string.boundary_key_restore)) }
+                }
+                Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    for (index in 0..1) {
+                        val row = layout.row(index)
+                        val active = destination == index
+                        val color by animateColorAsState(
+                            if (drop?.row == index) MaterialTheme.colorScheme.secondaryContainer
+                            else MaterialTheme.colorScheme.surfaceContainerLow, label = "Key drop row")
+                        Surface(modifier = Modifier.fillMaxWidth().onGloballyPositioned { rowBounds[index] = it.boundsInRoot() },
+                            shape = MaterialTheme.shapes.large, color = color,
+                            border = if (active) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null) {
+                            Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
+                                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(active, role = Role.RadioButton) {
+                                    destination = index
+                                    picked = null
+                                }, verticalAlignment = Alignment.CenterVertically) {
+                                    RadioButton(active, onClick = null)
+                                    Text(titles[index], Modifier.weight(1f).padding(horizontal = 10.dp), style = MaterialTheme.typography.titleSmall)
+                                }
+                                if (row.isEmpty()) Text(stringResource(R.string.settings_no_keys), Modifier.padding(8.dp))
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        row.forEachIndexed { position, name -> key(name) {
+                                            val selected = picked == name
+                                            val earlier = stringResource(R.string.move_key_up, name)
+                                            val later = stringResource(R.string.move_key_down, name)
+                                            val move = stringResource(R.string.keys_move_other_row)
+                                            val remove = stringResource(R.string.remove_key)
+                                            val description = stringResource(R.string.boundary_key_position, name, position + 1, row.size)
+                                            FilterChip(selected = selected, onClick = {
+                                                destination = index
+                                                picked = if (selected) null else name
+                                            }, modifier = Modifier.heightIn(min = 48.dp)
+                                                .onGloballyPositioned { keyBounds[name] = it.boundsInRoot() }
+                                                .graphicsLayer { alpha = if (dragging == name) .35f else 1f }
+                                                .then(dragGesture(name))
+                                                .semantics {
+                                                    contentDescription = description
+                                                    customActions = buildList {
+                                                        if (position > 0) add(CustomAccessibilityAction(earlier) {
+                                                            applyEdit(layout.shift(name, -1), name); true
+                                                        })
+                                                        if (position < row.lastIndex) add(CustomAccessibilityAction(later) {
+                                                            applyEdit(layout.shift(name, 1), name); true
+                                                        })
+                                                        add(CustomAccessibilityAction(move) {
+                                                            applyEdit(layout.move(name, 1 - index), name); true
+                                                        })
+                                                        add(CustomAccessibilityAction(remove) { applyEdit(layout.remove(name), null); true })
                                                     }
-                                                    dragging = null; dragOffset = Offset.Zero
-                                                })
-                                        },
-                                    border = if (dragging != null && dropKey == name) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else FilterChipDefaults.filterChipBorder(enabled = true, selected = picked == name),
-                                    leadingIcon = { Icon(painterResource(R.drawable.ic_drag_handle), null, Modifier.size(16.dp)) }, shape = MaterialTheme.shapes.medium,
-                                        colors = FilterChipDefaults.filterChipColors(containerColor = MaterialTheme.colorScheme.surface,
-                                            selectedContainerColor = MaterialTheme.colorScheme.primary, selectedLabelColor = MaterialTheme.colorScheme.onPrimary),
-                                        label = { Text(name, maxLines = 1, softWrap = false) })
-                                } }
-                                if (row.isEmpty()) Text(stringResource(R.string.settings_no_keys), Modifier.padding(12.dp))
+                                                },
+                                                border = if (drop?.anchor == name) BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                                                    else FilterChipDefaults.filterChipBorder(enabled = true, selected = selected),
+                                                leadingIcon = { Icon(painterResource(R.drawable.ic_drag_handle), null, Modifier.size(16.dp)) },
+                                                label = { Text(name) })
+                                        } }
+                                    }
+                                }
+                                picked?.takeIf { it in row }?.let { name ->
+                                    val at = row.indexOf(name)
+                                    Text(stringResource(R.string.boundary_key_position, ltr(name), at + 1, row.size),
+                                        Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                                        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(enabled = at > 0, onClick = { applyEdit(layout.shift(name, -1), name) }) {
+                                            Text(stringResource(R.string.key_previous))
+                                        }
+                                        OutlinedButton(enabled = at < row.lastIndex, onClick = { applyEdit(layout.shift(name, 1), name) }) {
+                                            Text(stringResource(R.string.key_next))
+                                        }
+                                        TextButton({ applyEdit(layout.move(name, 1 - index), name) }) { Text(stringResource(R.string.keys_move_other_row)) }
+                                        TextButton({ applyEdit(layout.remove(name), null) }) {
+                                            Text(stringResource(R.string.remove_key), color = MaterialTheme.colorScheme.error)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
-            }
-            picked?.takeIf { it in layout.always + layout.expanded }?.let { name ->
-                val rowIndex = if (name in layout.always) 0 else 1
-                val row = if (rowIndex == 0) layout.always else layout.expanded
-                val index = row.indexOf(name)
-                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer) {
-                    Column(Modifier.fillMaxWidth().animateContentSize().padding(16.dp)) {
-                        Text(name, style = MaterialTheme.typography.titleMedium)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            OutlinedButton(enabled = index > 0, onClick = { put(name, rowIndex, row[index - 1]) }) { Text(stringResource(R.string.key_previous)) }
-                            OutlinedButton(enabled = index < row.lastIndex, onClick = {
-                                val reordered = row.toMutableList().apply { add(index + 1, removeAt(index)) }
-                                change(if (rowIndex == 0) QuickKeyLayout(reordered, layout.expanded).tokens else QuickKeyLayout(layout.always, reordered).tokens)
-                            }) { Text(stringResource(R.string.key_next)) }
-                            TextButton({ put(name, 1 - rowIndex); destination = 1 - rowIndex }) { Text(stringResource(R.string.keys_move_other_row)) }
-                            TextButton({ change(QuickKeyLayout(layout.always - name, layout.expanded - name).tokens); picked = null }) { Text(stringResource(R.string.remove_key)) }
-                        }
+                Text(stringResource(R.string.keys_available_for, titles[destination]), Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.titleSmall)
+                if (layout.size == QuickKeyLayout.LIMIT) Text(stringResource(R.string.boundary_key_limit),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    layout.available.forEach { name ->
+                        val add = stringResource(R.string.boundary_key_add, ltr(name), titles[destination])
+                        SuggestionChip(modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = add },
+                            enabled = layout.size < QuickKeyLayout.LIMIT,
+                            onClick = { applyEdit(layout.move(name, destination), name) }, label = { Text(name) })
+                    }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { applyEdit(QuickKeyLayout.parse(QuickKeyLayout.TERMUX), null) }) {
+                        Text(stringResource(R.string.keys_termux_preset))
+                    }
+                    TextButton(onClick = { applyEdit(QuickKeyLayout.parse(QuickKeyLayout.DEFAULT), null) }) {
+                        Text(stringResource(R.string.settings_reset_keys))
                     }
                 }
             }
-            Text(stringResource(R.string.keys_available_for, stringResource(if (destination == 0) R.string.keys_always else R.string.keys_expanded)), style = MaterialTheme.typography.titleSmall)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                io.github.aqsama.fandroidterminal.runtime.QuickKeyLayout.supported.filterNot { it in layout.always + layout.expanded }.forEach { name ->
-                    SuggestionChip(modifier = Modifier.heightIn(min = 48.dp), enabled = layout.always.size + layout.expanded.size < 16, onClick = { put(name, destination) }, label = { Text(name) })
+            dragging?.let { name ->
+                val at = pointer - grip - origin
+                Surface(modifier = Modifier.align(AbsoluteAlignment.TopLeft)
+                    .absoluteOffset { IntOffset(at.x.roundToInt(), at.y.roundToInt()) }.clearAndSetSemantics {},
+                    shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.primaryContainer,
+                    shadowElevation = 8.dp) {
+                    Text(name, Modifier.padding(14.dp), style = MaterialTheme.typography.labelLarge)
                 }
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                OutlinedButton({ change(QuickKeyLayout.parse(QuickKeyLayout.TERMUX).tokens); picked = null }) { Text(stringResource(R.string.keys_termux_preset)) }
-                TextButton({ change(QuickKeyLayout.parse(QuickKeyLayout.DEFAULT).tokens); picked = null }) { Text(stringResource(R.string.settings_reset_keys)) }
-            }
-        }
-    dragging?.let { name ->
-        val origin = (keyBounds[name]?.topLeft ?: pointer) - editorOrigin + dragOffset
-        Surface(modifier = Modifier.align(androidx.compose.ui.AbsoluteAlignment.TopLeft).absoluteOffset { IntOffset(origin.x.roundToInt(), origin.y.roundToInt()) },
-            shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.primaryContainer,
-            shadowElevation = 8.dp) {
-            Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(painterResource(R.drawable.ic_drag_handle), null, Modifier.size(16.dp))
-                Text(name)
-            }
         }
     }
-    }
-
 }

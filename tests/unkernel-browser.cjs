@@ -87,7 +87,7 @@ async function main() {
       assert.equal(await page.title(), 'off');
     }
     await boot();
-    assert.equal(await page.locator('#status').innerText(), 'Linux running');
+    assert.equal(await page.locator('#status').innerText(), 'Alpine VM');
     assert.equal(await page.locator('#network').innerText(), 'Package downloads allowed');
     assert.deepEqual(await page.locator('footer button').allTextContents(), ['Esc', 'Tab', 'Ctrl', '←', '↑', '↓', '→', '↵']);
     await command('echo $((37 * 37)) > ~/persist; cat ~/persist', '1369');
@@ -125,7 +125,7 @@ async function main() {
     await stop();
     online = false;
     await boot();
-    assert.equal(await page.locator('#status').innerText(), 'Linux running');
+    assert.equal(await page.locator('#status').innerText(), 'Alpine VM');
     assert.equal(await page.locator('#network').innerText(), 'Network off');
     await command('cat ~/persist; tree --version', 'tree v');
     assert.ok(await page.evaluate(() => window.screenText().includes('1369')));
@@ -142,7 +142,7 @@ async function main() {
     await page.waitForFunction(() => document.title === 'active');
     assert.equal(await page.locator('html').getAttribute('dir'), 'rtl');
     assert.equal(await page.locator('main').getAttribute('dir'), 'ltr');
-    assert.equal(await page.locator('#status').innerText(), 'لينكس يعمل');
+    assert.equal(await page.locator('#status').innerText(), 'ألباين الافتراضي');
     assert.equal(await page.locator('#network').innerText(), 'بلا شبكة');
     await command('cat notes/persist', '1369');
     await page.evaluate(() => window.stallSync());

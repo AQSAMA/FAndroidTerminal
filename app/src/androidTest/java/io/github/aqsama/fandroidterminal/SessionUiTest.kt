@@ -5,25 +5,8 @@ import android.content.Intent
 import android.os.ParcelFileDescriptor
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
-import androidx.compose.ui.test.swipeRight
 import io.github.aqsama.fandroidterminal.sessions.TerminalService
 import io.github.aqsama.fandroidterminal.sessions.SessionManager
 import io.github.aqsama.fandroidterminal.sessions.SessionStatus
@@ -72,18 +55,31 @@ class SessionUiTest {
         name, rule.activity.getString(R.string.android_shell),
     )
 
-    @Test fun terminalGridExpandsToTheWholeViewportAfterClosingIme() {
-        var bound: TerminalService? = null
+    /** Keep the binding on the application context; Activity recreation must not lose the owner. */
+    private fun withRunningSession(block: (TerminalService, TerminalSession) -> Unit) {
+        val app = rule.activity.applicationContext
+        val owner = java.util.concurrent.atomic.AtomicReference<TerminalService>()
         val connection = object : android.content.ServiceConnection {
-            override fun onServiceConnected(name: android.content.ComponentName, binder: android.os.IBinder) { bound = (binder as TerminalService.LocalBinder).service }
-            override fun onServiceDisconnected(name: android.content.ComponentName) { bound = null }
+            override fun onServiceConnected(name: android.content.ComponentName, binder: android.os.IBinder) {
+                owner.set((binder as TerminalService.LocalBinder).service)
+            }
+            override fun onServiceDisconnected(name: android.content.ComponentName) { owner.set(null) }
         }
-        fun imeVisible() = androidx.core.view.ViewCompat.getRootWindowInsets(rule.activity.window.decorView)
-            ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
-        rule.runOnIdle { rule.activity.bindService(Intent(rule.activity, TerminalService::class.java), connection, android.content.Context.BIND_AUTO_CREATE) }
+        check(app.bindService(Intent(app, TerminalService::class.java), connection, android.content.Context.BIND_AUTO_CREATE))
         try {
-            rule.waitUntil(10000) { bound?.sessions?.sessions?.value?.firstOrNull()?.status?.value == SessionStatus.Running }
-            val session = bound!!.sessions.sessions.value.first()
+            rule.waitUntil(10_000) { owner.get()?.sessions?.sessions?.value?.firstOrNull()?.status?.value == SessionStatus.Running }
+            val service = requireNotNull(owner.get())
+            block(service, service.sessions.sessions.value.first())
+        } finally {
+            app.unbindService(connection)
+        }
+    }
+
+    private fun imeVisible() = androidx.core.view.ViewCompat.getRootWindowInsets(rule.activity.window.decorView)
+            ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
+
+    @Test fun terminalGridExpandsToTheWholeViewportAfterClosingIme() {
+        withRunningSession { _, session ->
             val emulator = session.emulator
             rule.waitUntil(10000) { !imeVisible() && emulator.dimensions.heightPixels >= rule.onNodeWithTag("terminal-viewport").fetchSemanticsNode().boundsInRoot.height * .9f }
             val fullRows = emulator.dimensions.rows
@@ -94,12 +90,10 @@ class SessionUiTest {
                 rule.waitUntil(10000) { !imeVisible() && emulator.dimensions.rows >= fullRows && emulator.dimensions.heightPixels >= rule.onNodeWithTag("terminal-viewport").fetchSemanticsNode().boundsInRoot.height * .9f }
             }
             rule.runOnIdle { org.junit.Assert.assertSame(emulator, session.emulator) }
-        } finally { rule.runOnIdle { rule.activity.unbindService(connection) } }
+        }
     }
 
     @Test fun keyboardReopensAfterBackAndStaysVisibleWhenAddingSession() {
-        fun imeVisible() = androidx.core.view.ViewCompat.getRootWindowInsets(rule.activity.window.decorView)
-            ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
         val show = rule.activity.getString(R.string.show_keyboard)
         val hide = rule.activity.getString(R.string.hide_keyboard)
         rule.waitUntil(10000) { rule.onAllNodes(hasContentDescription(show)).fetchSemanticsNodes().isNotEmpty() }
@@ -129,7 +123,7 @@ class SessionUiTest {
         ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { it.readBytes() }
     }
 
-    private fun finalOutputSurvivesProcessExit() {
+    @Test fun finalOutputSurvivesProcessExit() {
         lateinit var manager: SessionManager
         lateinit var session: TerminalSession
         rule.runOnIdle {
@@ -153,15 +147,7 @@ class SessionUiTest {
     }
 
     @Test fun confirmedCommandDraftRunsInTheBoundServiceSession() {
-        var bound: TerminalService? = null
-        val connection = object : android.content.ServiceConnection {
-            override fun onServiceConnected(name: android.content.ComponentName, binder: android.os.IBinder) { bound = (binder as TerminalService.LocalBinder).service }
-            override fun onServiceDisconnected(name: android.content.ComponentName) { }
-        }
-        rule.runOnIdle { rule.activity.bindService(Intent(rule.activity, TerminalService::class.java), connection, android.content.Context.BIND_AUTO_CREATE) }
-        try {
-            rule.waitUntil(10000) { bound?.sessions?.sessions?.value?.firstOrNull()?.status?.value == SessionStatus.Running }
-            val session = bound!!.sessions.sessions.value.first()
+        withRunningSession { _, session ->
             val emulator = session.emulator
             openInputMenu()
             rule.onNodeWithText(rule.activity.getString(R.string.write_command)).performClick()
@@ -173,7 +159,7 @@ class SessionUiTest {
                 org.junit.Assert.assertSame(emulator, session.emulator)
                 assertEquals(SessionStatus.Running, session.status.value)
             }
-        } finally { rule.runOnIdle { rule.activity.unbindService(connection) } }
+        }
     }
 
     @Test fun archivingKeepsTheSameProcessAndTerminalUntilRestored() {
@@ -247,23 +233,37 @@ class SessionUiTest {
     }
 
     @Test fun sessionsSurviveActivityRecreationAndCanBeClosed() {
-        rule.waitUntil(10_000) { rule.onAllNodes(hasContentDescription("Session actions") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithContentDescription(rule.activity.getString(R.string.new_session)).performClick()
-        rule.onNodeWithText("Shell 2").assertIsDisplayed()
-        rule.activityRule.scenario.recreate()
-        rule.onNodeWithContentDescription("Open sidebar").performClick()
-        rule.onNodeWithContentDescription(sessionLabel("Shell 1")).assertIsDisplayed()
-        rule.onNodeWithContentDescription(sessionLabel("Shell 2")).assertIsDisplayed()
-        rule.onNodeWithContentDescription(sessionLabel("Shell 2")).performClick()
-        rule.onNodeWithContentDescription("Session actions").performClick()
-        rule.onNodeWithText("Close session…").performClick()
-        rule.onNodeWithText("Close session").performClick()
-        rule.onNodeWithText("Shell 1").assertIsDisplayed()
-        screenshot("terminal-tabs")
-        rule.onNodeWithContentDescription("Session actions").performClick()
-        rule.onNodeWithText(rule.activity.getString(R.string.archive_session)).assertIsDisplayed()
-        rule.onNodeWithText(rule.activity.getString(R.string.close_session_menu)).assertIsDisplayed()
-        screenshot("session-information")
-        finalOutputSurvivesProcessExit()
+        withRunningSession { owner, first ->
+            val actions = rule.activity.getString(R.string.session_actions)
+            rule.onNodeWithContentDescription(rule.activity.getString(R.string.new_session)).performClick()
+            rule.waitUntil(10_000) {
+                val current = owner.sessions.sessions.value
+                current.size == 2 && current.last().status.value == SessionStatus.Running
+            }
+            val second = owner.sessions.sessions.value.last()
+            val emulator = second.emulator
+            rule.activityRule.scenario.recreate()
+            rule.waitUntil(10_000) { rule.onAllNodes(hasContentDescription(actions)).fetchSemanticsNodes().isNotEmpty() }
+            rule.runOnIdle {
+                org.junit.Assert.assertSame(first, owner.sessions.sessions.value.first())
+                org.junit.Assert.assertSame(emulator, owner.sessions.sessions.value.last().emulator)
+            }
+            val sidebar = rule.activity.getString(R.string.open_sidebar)
+            if (rule.onAllNodes(hasContentDescription(sidebar)).fetchSemanticsNodes().isNotEmpty()) {
+                rule.onNodeWithContentDescription(sidebar).performClick()
+            }
+            rule.onNodeWithContentDescription(sessionLabel(first.title)).assertIsDisplayed()
+            rule.onNodeWithContentDescription(sessionLabel(second.title)).assertIsDisplayed().assertIsSelected().performClick()
+            rule.onNodeWithContentDescription(actions).performClick()
+            rule.onNodeWithText(rule.activity.getString(R.string.close_session_menu)).performClick()
+            rule.onNodeWithText(rule.activity.getString(R.string.close_session)).performClick()
+            rule.waitUntil(10_000) { owner.sessions.sessions.value.singleOrNull() === first }
+            rule.onNodeWithTag("terminal-viewport").assertIsDisplayed()
+            screenshot("terminal-tabs")
+            rule.onNodeWithContentDescription(actions).performClick()
+            rule.onNodeWithText(rule.activity.getString(R.string.archive_session)).assertIsDisplayed()
+            rule.onNodeWithText(rule.activity.getString(R.string.close_session_menu)).assertIsDisplayed()
+            screenshot("session-information")
+        }
     }
 }

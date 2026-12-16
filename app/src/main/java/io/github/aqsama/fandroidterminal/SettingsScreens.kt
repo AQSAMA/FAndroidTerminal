@@ -204,13 +204,13 @@ private fun SchemeCard(scheme: TerminalScheme, selected: Boolean, font: FontFami
 
 /** A static sample session in the chosen scheme and font. Also stands in for the live terminal in JVM screenshots. */
 @Composable
-internal fun TerminalPreview(scheme: TerminalScheme, fontId: String, size: Int, modifier: Modifier = Modifier, lines: AnnotatedString? = null) {
+internal fun TerminalPreview(scheme: TerminalScheme, fontId: String, size: Int, modifier: Modifier = Modifier, lines: AnnotatedString? = null, edgeToEdge: Boolean = false) {
     val family = TerminalFonts.get(fontId).composeFamily()
     val text = lines ?: sampleSession(scheme)
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        val shape = RoundedCornerShape(20.dp)
-        Box(modifier.clip(shape).background(Color(scheme.background)).then(if (scheme.dark) Modifier else Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape))
-            .horizontalScroll(rememberScrollState()).padding(14.dp)) {
+        val shape = if (edgeToEdge) androidx.compose.ui.graphics.RectangleShape else MaterialTheme.shapes.large
+        Box(modifier.clip(shape).background(Color(scheme.background)).then(if (scheme.dark || edgeToEdge) Modifier else Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape))
+            .horizontalScroll(rememberScrollState()).padding(if (edgeToEdge) 5.dp else 14.dp)) {
             Text(text, color = Color(scheme.foreground), fontFamily = family, fontSize = size.sp, lineHeight = (size * 1.3f).sp,
                 softWrap = false, style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr))
         }
@@ -230,17 +230,19 @@ internal fun sampleSession(scheme: TerminalScheme): AnnotatedString = buildAnnot
 @Composable
 internal fun KeyboardSettings(preferences: Preferences) {
     val layout = remember(preferences.keys) { QuickKeyLayout.parse(preferences.keys) }
-    SettingsColumn {
+    SettingsColumn(horizontalPadding = 0.dp) {
         QuickControlsEditor(layout.tokens, TerminalSchemes.get(preferences.palette), preferences.terminalFont) { tokens -> runCatching { preferences.setKeys(QuickKeyLayout.parse(tokens.joinToString(" "))) } }
-        SettingsGroup {
-            SwitchRow(stringResource(R.string.haptic_keys), null, preferences.hapticKeys, R.drawable.ic_keyboard, change = preferences::setHapticKeys)
-        }
-        SettingsGroup(stringResource(R.string.hardware_shortcuts)) {
-            listOf(R.string.jump_shortcut to "Ctrl+Shift+K", R.string.commands_title to "Ctrl+Shift+P", R.string.new_session to "Ctrl+Shift+N", R.string.close_session to "Ctrl+Shift+W",
-                R.string.switch_session to "Ctrl+(Shift)+Tab", R.string.copy_label to "Ctrl+Shift+C", R.string.paste_label to "Ctrl+Shift+V",
-                R.string.terminal_text_size to "Ctrl+Shift+= / −").forEach { (label, keys) ->
-                ListItem(colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow), headlineContent = { Text(stringResource(label)) },
-                    trailingContent = { Text(ltr(keys), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) })
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+            SettingsGroup {
+                SwitchRow(stringResource(R.string.haptic_keys), null, preferences.hapticKeys, R.drawable.ic_keyboard, change = preferences::setHapticKeys)
+            }
+            SettingsGroup(stringResource(R.string.hardware_shortcuts)) {
+                listOf(R.string.jump_shortcut to "Ctrl+Shift+K", R.string.commands_title to "Ctrl+Shift+P", R.string.new_session to "Ctrl+Shift+N", R.string.close_session to "Ctrl+Shift+W",
+                    R.string.switch_session to "Ctrl+(Shift)+Tab", R.string.copy_label to "Ctrl+Shift+C", R.string.paste_label to "Ctrl+Shift+V",
+                    R.string.terminal_text_size to "Ctrl+Shift+= / −").forEach { (label, keys) ->
+                    ListItem(colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow), headlineContent = { Text(stringResource(label)) },
+                        trailingContent = { Text(ltr(keys), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) })
+                }
             }
         }
     }

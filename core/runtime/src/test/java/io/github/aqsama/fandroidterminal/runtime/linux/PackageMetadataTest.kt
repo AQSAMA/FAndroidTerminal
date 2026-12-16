@@ -71,4 +71,22 @@ class PackageMetadataTest {
             GuestCommand.run(spec("exec sleep 30"), { throw CancellationException("cancel") })
         }
     }
+
+    @Test fun alreadyCancelledCommandDoesNotLaunchAnything() {
+        val spec = ShellSpec("/not/executable", listOf("/not/executable"), "/tmp", emptyMap())
+        val failure = assertThrows(CancellationException::class.java) {
+            GuestCommand.run(spec, { throw CancellationException("cancelled before startup") })
+        }
+        assertEquals("cancelled before startup", failure.message)
+    }
+
+    @Test(timeout = 5000) fun captureStopsIfOutputCannotBeConsumed() {
+        val spec = ShellSpec("/bin/sh", listOf("/bin/sh", "-c", "printf package; exec sleep 30"),
+            "/tmp", mapOf("PATH" to "/usr/bin:/bin"))
+        val failure = assertThrows(IllegalStateException::class.java) {
+            GuestCommand.run(spec, {}, { throw java.io.IOException("consumer stopped") })
+        }
+        assertEquals("consumer stopped", failure.message)
+        assertTrue(failure.cause is java.io.IOException)
+    }
 }

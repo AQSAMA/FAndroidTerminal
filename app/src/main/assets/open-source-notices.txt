@@ -12,6 +12,10 @@ third_party/termux-pty/UPSTREAM-LICENSE.md; GPL and Apache texts are distributed
 Changes on 2026-10-18: make JNI class public for the adapter; retry interrupted waitpid and
 return a defined failure status. Native symbols and PTY construction are otherwise retained.
 See third_party/termux-pty/README.md and patches/termux-pty.patch.
+The build also applies patches/termux-pty-lifecycle.patch to an isolated copy.
+The local adaptation closes descriptors on failed startup, reports invalid working
+directories and rejects NULs while converting Java strings to standard UTF-8.
+The pinned source and native ABI are retained.
 
 ## ConnectBot Terminal source snapshot
 

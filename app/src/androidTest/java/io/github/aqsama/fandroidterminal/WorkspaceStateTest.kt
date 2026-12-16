@@ -25,4 +25,47 @@ class WorkspaceStateTest {
         assertTrue(state.draft("one").dirty)
         assertNull(state.draft("two").path)
     }
+
+    @Test fun closingAllSessionsKeepsFileDraftsButReleasesCommandText() {
+        val workspace = WorkspaceState()
+        val previous = workspace.command("one").apply { text = "unsent" }
+        val draft = workspace.draft("one").apply { path = "/file"; text = "draft" }
+        workspace.retainSessions(emptySet())
+        assertNotSame(previous, workspace.command("one"))
+        assertEquals("", workspace.command("one").text)
+        assertSame(draft, workspace.draft("one"))
+        assertTrue(draft.dirty)
+        draft.baseline = "draft"
+        assertFalse(draft.dirty)
+    }
+
+    @Test fun editorIsDirtyOnlyWhileAnActualFileDiffersFromItsBaseline() {
+        val draft = WorkspaceState().draft("env")
+        draft.text = "buffer"
+        assertFalse(draft.dirty)
+        draft.path = "/root/note"
+        assertTrue(draft.dirty)
+        draft.baseline = draft.text
+        assertFalse(draft.dirty)
+        draft.text = ""
+        assertTrue(draft.dirty)
+    }
+
+    @Test fun serviceAndBackupStateDoNotLeakToANewWorkspace() {
+        val first = WorkspaceState().apply {
+            selectedSessionId = "selected"
+            startupHandled = "generation"
+            unlockUri = "content://test/backup"
+            pendingBackup = BackupRequest(listOf("input"), emptyList(), null, false)
+        }
+        first.retainSessions(setOf("selected"))
+        assertEquals("generation", first.startupHandled)
+        assertEquals("selected", first.selectedSessionId)
+        assertEquals(listOf("input"), first.pendingBackup?.groups)
+        val fresh = WorkspaceState()
+        assertNull(fresh.selectedSessionId)
+        assertNull(fresh.startupHandled)
+        assertNull(fresh.pendingBackup)
+        assertNull(fresh.unlockUri)
+    }
 }

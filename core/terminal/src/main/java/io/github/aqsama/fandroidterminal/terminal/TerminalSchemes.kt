@@ -6,24 +6,30 @@ package io.github.aqsama.fandroidterminal.terminal
  * Values are the publicly documented palettes of each named scheme (color values only, no code);
  * "Graphite" and "Paper" keep the Terax-derived ANSI data listed in THIRD_PARTY_NOTICES.md.
  */
-data class TerminalScheme(
+class TerminalScheme(
     val id: String,
     val name: String,
     val dark: Boolean,
     val foreground: Int,
     val background: Int,
     val selection: Int,
-    val ansi: IntArray,
+    ansi: IntArray,
 ) {
-    init { require(ansi.size == 16) }
-    override fun equals(other: Any?) = other is TerminalScheme && other.id == id
-    override fun hashCode() = id.hashCode()
+    // Read-only indexed colors for Compose previews; never expose the engine's mutable buffer.
+    val ansi: List<Int> = java.util.Collections.unmodifiableList(ansi.toList())
+
+    init {
+        require(id.isNotBlank() && name.isNotBlank())
+        require(ansi.size == 16) { "The VT palette needs 8 normal and 8 bright colors" }
+    }
+
+    internal fun enginePalette(): IntArray = ansi.toIntArray()
 }
 
-private fun scheme(id: String, name: String, dark: Boolean, fg: Int, bg: Int, sel: Int, vararg ansi: Int) =
-    TerminalScheme(id, name, dark, fg or OPAQUE, bg or OPAQUE, sel or OPAQUE, ansi.map { it or OPAQUE }.toIntArray())
+private fun opaque(rgb: Int): Int = rgb or 0xFF000000.toInt()
 
-private const val OPAQUE = 0xFF000000.toInt()
+private fun scheme(id: String, name: String, dark: Boolean, fg: Int, bg: Int, sel: Int, vararg ansi: Int) =
+    TerminalScheme(id, name, dark, opaque(fg), opaque(bg), opaque(sel), IntArray(ansi.size) { opaque(ansi[it]) })
 
 object TerminalSchemes {
     val all: List<TerminalScheme> = listOf(

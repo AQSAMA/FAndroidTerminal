@@ -34,24 +34,26 @@ internal fun GuestDefaultsScreen(defaults: GuestDefaults, packages: () -> Unit =
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
 
-        Text(stringResource(R.string.new_environment_defaults), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-        FilledTonalButton(packages) { Icon(painterResource(R.drawable.ic_download), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.manage_installed_packages)) }
+        Text(stringResource(R.string.defaults_scope_help), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        StudioHeading(stringResource(R.string.package_guest_scope))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("global", "debian", "ubuntu", "alpine").forEach {
                 FilterChip(it == target, { target = it; result = null }, enabled = !saving, label = { Text(if (it == "global") stringResource(R.string.all_environments) else it.replaceFirstChar(Char::titlecase)) }, leadingIcon = { if (it != "global") ContextBadge(it, small = true) })
             }
         }
-        if (target != "global") Row {
-            Checkbox(inherit, { inherit = it }); Text(stringResource(R.string.inherit_profile))
+        if (target != "global") SwitchRow(stringResource(R.string.inherit_profile), checked = inherit, enabled = !saving) {
+            inherit = it; result = null
         }
-        OutlinedTextField(profile, { if (it.length <= 16384) profile = it }, enabled = !inherit, label = { Text(stringResource(R.string.profile_packages)) }, modifier = Modifier.fillMaxWidth())
+        val code = MaterialTheme.typography.bodyMedium.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+            textDirection = androidx.compose.ui.text.style.TextDirection.Ltr)
+        OutlinedTextField(profile, { if (it.length <= 16384) { profile = it; result = null } }, textStyle = code, enabled = !inherit && !saving, label = { Text(stringResource(R.string.profile_packages)) }, modifier = Modifier.fillMaxWidth())
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton({ profile = "git curl ca-certificates"; inherit = false }) { Text(stringResource(R.string.profile_essentials)) }
-            FilledTonalButton({ profile = if (target == "alpine") "git curl python3 py3-pip build-base" else "git curl python3 python3-venv build-essential"; inherit = false }) { Text(stringResource(R.string.profile_development)) }
+            FilledTonalButton(onClick = { profile = "git curl ca-certificates"; inherit = false; result = null }, enabled = !saving) { Text(stringResource(R.string.profile_essentials)) }
+            FilledTonalButton(onClick = { profile = if (target == "alpine") "git curl python3 py3-pip build-base" else "git curl python3 python3-venv build-essential"; inherit = false; result = null }, enabled = !saving) { Text(stringResource(R.string.profile_development)) }
         }
-        Text(stringResource(R.string.defaults_scope_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedTextField(shell, { shell = it }, placeholder = { Text(defaults.shell(target) ?: if (target == "alpine") "/bin/sh" else "/bin/bash") }, supportingText = { Text(stringResource(R.string.inherit_empty_help)) }, label = { Text(stringResource(R.string.default_guest_shell)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        OutlinedTextField(directory, { directory = it }, placeholder = { Text(defaults.directory(target)) }, supportingText = { Text(stringResource(R.string.inherit_empty_help)) }, label = { Text(stringResource(R.string.default_guest_directory)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        StudioHeading(stringResource(R.string.guest_start))
+        OutlinedTextField(shell, { shell = it; result = null }, textStyle = code, enabled = !saving, placeholder = { Text(defaults.shell(target) ?: if (target == "alpine") "/bin/sh" else "/bin/bash") }, supportingText = { Text(stringResource(R.string.inherit_empty_help)) }, label = { Text(stringResource(R.string.default_guest_shell)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(directory, { directory = it; result = null }, textStyle = code, enabled = !saving, placeholder = { Text(defaults.directory(target)) }, supportingText = { Text(stringResource(R.string.inherit_empty_help)) }, label = { Text(stringResource(R.string.default_guest_directory)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
 
         result?.let { Text(it) }
         val savedMessage = stringResource(R.string.changes_saved)
@@ -65,6 +67,11 @@ internal fun GuestDefaultsScreen(defaults: GuestDefaults, packages: () -> Unit =
                 finally { saving = false }
             }
         }) { Icon(painterResource(R.drawable.ic_check), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.save_label)) }
+        HorizontalDivider(Modifier.padding(top = 12.dp))
+        SettingsGroup(stringResource(R.string.studio_installed)) {
+            NavigationRow(R.drawable.ic_download, stringResource(R.string.manage_installed_packages),
+                stringResource(R.string.studio_installed_summary), packages)
+        }
     }
     }
 }

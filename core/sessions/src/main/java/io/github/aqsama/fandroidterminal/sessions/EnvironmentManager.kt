@@ -35,9 +35,10 @@ class EnvironmentManager(private val context: Context, private val scope: Corout
     private val mutableError = MutableStateFlow<String?>(null)
     val error = mutableError.asStateFlow()
     fun closePreparedRestore() {
-        val prepared = workspaceRestore.value
-        workspaceRestore.value = null
-        if (prepared != null) scope.launch(NonCancellable + Dispatchers.IO) { prepared.close() }
+        val prepared = workspaceRestore.value ?: return
+        if (workspaceRestore.compareAndSet(prepared, null)) {
+            scope.launch(NonCancellable + Dispatchers.IO) { prepared.close() }
+        }
     }
     fun reportError(message: String) { mutableError.value = message }
     fun dismissError() { mutableError.value = null }
@@ -57,10 +58,8 @@ class EnvironmentManager(private val context: Context, private val scope: Corout
                 mutableEnvironments.value = withContext(Dispatchers.IO) {
                     context.cacheDir.listFiles().orEmpty().filter { (it.name.startsWith("clone-") || it.name.startsWith("backup-bundle-")) && it.name.endsWith(".partial") }.forEach { java.nio.file.Files.deleteIfExists(it.toPath()) }
                     files.recoverRestores()
-                    files.load().map { environment ->
-                        if ((environment.state == "Installing" || environment.state.startsWith("Interrupted")) &&
-                            File(files.root(environment.id), ".fandroid-ready").isFile) environment.copy(state = "Ready") else environment
-                    }
+                    // Storage owns readiness and checks the root and marker without following links.
+                    files.load()
                 }
                 loaded = true; isLoaded = true
             } catch (error: Exception) { mutableError.value = "Cannot read environments: ${error.message}. Restart after checking storage." }
@@ -74,6 +73,12 @@ class EnvironmentManager(private val context: Context, private val scope: Corout
         withContext(Dispatchers.IO) { files.save(environment) }
         publish(environment)
     }
+    /** Called on main before and after building a launch spec across I/O. */
+    fun canLaunch(id: String): Boolean {
+        val queued = if (packageBatchRunning.value) packageBatchOutcomes.value.keys else emptySet()
+        return canStartGuest(id, progress.value.keys, queued, environments.value.any { it.id == id && it.ready })
+    }
+
     private fun admit(targets: Set<String> = emptySet()) {
         files.requireAppAccess(targets)
         check(!packageBatchRunning.value || batchAdvancing) { "Wait for the current operation to finish" }
@@ -123,7 +128,7 @@ class EnvironmentManager(private val context: Context, private val scope: Corout
                 else applyDefaults(environment.copy(state = "Ready"))
 
             } catch (error: Exception) {
-                recoverInstallation(environment, error, files, ::update) { result, saveError ->
+                recoverInstallation(environments.value.firstOrNull { it.id == id } ?: environment, error, files, ::update) { result, saveError ->
                     publish(result)
                     mutableError.value = "Cannot save environment status: ${saveError.message}. Files are preserved; check storage and reopen the app."
                 }
@@ -158,9 +163,10 @@ class EnvironmentManager(private val context: Context, private val scope: Corout
             } finally { mutableProgress.value = emptyMap() }
         }
     }
-    fun operation(id: String, label: String, completed: (Exception?) -> Unit = {}, targets: Set<String>? = null, work: suspend (EnvironmentFiles, () -> Unit, (String) -> Unit) -> Unit) {
+    fun operation(id: String, label: String, completed: (Exception?) -> Unit = {}, targets: Set<String>? = null, onAccepted: () -> Unit = {}, work: suspend (EnvironmentFiles, () -> Unit, (String) -> Unit) -> Unit) {
         admit(targets ?: if (id == "workspace-backup") environments.value.map { it.id }.toSet() else if (id == "restore") emptySet() else setOf(id))
         TerminalService.ensureStarted(context)
+        onAccepted()
         mutableProgress.value = mapOf(id to label)
         job = scope.launch {
             var failure: Exception? = null
@@ -173,7 +179,7 @@ class EnvironmentManager(private val context: Context, private val scope: Corout
             } catch (e: Exception) {
                 failure = e
                 mutableError.value = if (e is CancellationException) "Operation cancelled. Completed deletions cannot be undone; partial exports can be discarded." else "${e.message}. Check storage and retry."
-            } finally { withContext(NonCancellable) { operationResults.value = operationResults.value + (id to (failure?.message ?: "Complete")); mutableProgress.value = emptyMap(); completed(failure) } }
+            } finally { withContext(NonCancellable) { operationResults.value = operationResults.value + (id to (if (failure == null) "Complete" else failure.message ?: "Failed")); mutableProgress.value = emptyMap(); completed(failure) } }
         }
     }
     fun fileOperation(id: String, sessions: SessionManager, label: String, completed: (Exception?) -> Unit = {}, work: (GuestFiles) -> Unit) {
@@ -186,7 +192,7 @@ class EnvironmentManager(private val context: Context, private val scope: Corout
         operation(environment.id, "Saving settings…", completed) { files, _, _ ->
             val guest = GuestFiles(files.root(environment.id))
             if (!java.nio.file.Files.isDirectory(guest.resolve(environment.startDirectory))) throw GuestSettingsFailure(GuestSettingsFailure.Field.StartingFolder, "Starting directory does not exist")
-            if (!java.nio.file.Files.isExecutable(guest.resolve(environment.shell))) throw GuestSettingsFailure(GuestSettingsFailure.Field.ShellProgram, "Guest shell is not executable")
+            if (!EnvironmentStartup.acceptsExecutable(guest, environment.shell)) throw GuestSettingsFailure(GuestSettingsFailure.Field.ShellProgram, "Guest shell is not executable")
             guest.write("/etc/resolv.conf", "nameserver ${environment.dns}\n".byteInputStream(), true)
             files.save(environment)
         }
@@ -243,10 +249,10 @@ class EnvironmentManager(private val context: Context, private val scope: Corout
     private suspend fun applyDefaults(environment: LinuxEnvironment) {
         val configured = withContext(Dispatchers.IO) {
             val guest = GuestFiles(files.root(environment.id))
-            val preferred = defaults.shell(environment.distribution)
-            val directory = defaults.directory(environment.distribution)
-            environment.copy(shell = preferred?.takeIf { runCatching { java.nio.file.Files.isExecutable(guest.resolve(it)) }.getOrDefault(false) } ?: environment.shell,
-                startDirectory = directory.takeIf { runCatching { java.nio.file.Files.isDirectory(guest.resolve(it)) }.getOrDefault(false) } ?: environment.startDirectory)
+            val preferences = defaults.resolve(environment.distribution)
+            EnvironmentStartup.resolve(environment, guest,
+                preferences.shell?.takeIf { environment.inheritShell },
+                preferences.directory?.takeIf { environment.inheritDirectory })
         }
         update(configured)
     }
@@ -256,8 +262,17 @@ class EnvironmentManager(private val context: Context, private val scope: Corout
         plan?.let { PackageMetadata.names(it) }
         operation(id, "Provisioning packages…") { _, cancel, _ ->
             withContext(Dispatchers.Main) {
-                if (plan == null || plan.isBlank()) applyDefaults(environment.copy(packagePlan = plan ?: environment.packagePlan, provisioning = "Skipped"))
-                else provision(environment.copy(packagePlan = plan), cancel)
+                if (plan.isNullOrBlank()) {
+                    update(environment.copy(packagePlan = plan ?: environment.packagePlan, provisioning = "Skipped"))
+                } else {
+                    // Even a partial provisioning attempt invalidates the previous package review.
+                    mutablePackages.value = mutablePackages.value - id
+                    packageReviewActions.remove(id)
+                    packageReview.value = packageReview.value - id
+                    packageResults.value = packageResults.value - id
+                    mutablePackageOutput.value = mutablePackageOutput.value - id
+                    provision(environment.copy(packagePlan = plan), cancel)
+                }
             }
         }
     }
@@ -266,6 +281,7 @@ class EnvironmentManager(private val context: Context, private val scope: Corout
     val packages = mutablePackages.asStateFlow()
     private val mutablePackageOutput = MutableStateFlow<Map<String, String>>(emptyMap())
     val packageOutput = mutablePackageOutput.asStateFlow()
+    val packageResults = MutableStateFlow<Map<String, String>>(emptyMap())
     val packageReview = MutableStateFlow<Map<String, List<String>>>(emptyMap())
     private val packageReviewActions = java.util.concurrent.ConcurrentHashMap<String, String>()
     fun batchPackages(plans: Map<String, List<String>>, sessions: SessionManager, action: String) {
@@ -304,10 +320,17 @@ class EnvironmentManager(private val context: Context, private val scope: Corout
             val expected = when (action) { "Remove" -> "Review removal"; "Upgrade" -> "Review upgrades"; else -> "Review" }
             check(packageReview.value[id] == selected && packageReviewActions[id] == expected) { "Review this operation first" }
         }
-        packageReviewActions.remove(id)
-        packageReview.value = packageReview.value - id
         val alpine = environment.distribution == "alpine"
-        operation(id, "Packages: $action") { _, cancel, report ->
+        operation(id, "Packages: $action", onAccepted = {
+            // A busy manager or denied foreground start must not consume a completed review.
+            packageReviewActions.remove(id)
+            packageReview.value = packageReview.value - id
+            mutablePackageOutput.value = mutablePackageOutput.value - id
+            packageResults.value = packageResults.value - id
+        }, completed = { failure ->
+            val outcome = if (failure == null) "Complete" else failure.message ?: "Failed"
+            packageResults.value = packageResults.value + (id to outcome)
+        }) { _, cancel, report ->
             fun run(argv: List<String>, visible: Boolean = true): String {
                 val spec = LinuxLaunch.specification(File(context.applicationInfo.nativeLibraryDir), files.root(id),
                     File(files.instance(id), "runtime-tmp"), environment.copy(startDirectory = "/root"), argv)
@@ -383,7 +406,7 @@ class EnvironmentManager(private val context: Context, private val scope: Corout
         return withContext(Dispatchers.IO) {
             val guest = GuestFiles(files.root(environment.id))
             check(java.nio.file.Files.isDirectory(guest.resolve(launcher.directory))) { "Launcher directory unavailable. Edit the shortcut." }
-            check(java.nio.file.Files.isExecutable(guest.resolve(launcher.arguments.first()))) { "Tool unavailable. Install a compatible package in Packages, or repair its executable path." }
+            check(EnvironmentStartup.acceptsExecutable(guest, launcher.arguments.first())) { "Tool unavailable. Install a compatible package in Packages, or repair its executable path." }
             LinuxLaunch.specification(File(context.applicationInfo.nativeLibraryDir), files.root(environment.id),
                 File(files.instance(environment.id), "runtime-tmp"), environment.copy(startDirectory = launcher.directory), launcher.arguments, shared = io.github.aqsama.fandroidterminal.runtime.SharedWorkspace(context).folderFor(environment.id))
         }
@@ -394,9 +417,10 @@ class EnvironmentManager(private val context: Context, private val scope: Corout
         fileOperation(id, sessions, "Resolving starting directory…", { error ->
             completed(if (error == null) Result.success(directory) else Result.failure(error))
         }) { guest ->
+            val preferences = defaults.resolve(environment.distribution)
             directory = EnvironmentStartup.resolve(environment, guest,
-                if (environment.inheritShell) defaults.shell(environment.distribution) else null,
-                if (environment.inheritDirectory) defaults.directory(environment.distribution) else null).startDirectory
+                preferences.shell.takeIf { environment.inheritShell },
+                preferences.directory.takeIf { environment.inheritDirectory }).startDirectory
         }
     }
     suspend fun specification(id: String, directory: String? = null, chroot: Boolean = false): io.github.aqsama.fandroidterminal.runtime.ShellSpec {
@@ -405,8 +429,9 @@ class EnvironmentManager(private val context: Context, private val scope: Corout
         check(environment.ready && id !in progress.value && "workspace-backup" !in progress.value) { "Environment is not ready" }
         return withContext(Dispatchers.IO) {
             val guest = GuestFiles(files.root(id))
-            val preferredShell = if (environment.inheritShell) defaults.shell(environment.distribution) else null
-            val preferredDirectory = if (environment.inheritDirectory) defaults.directory(environment.distribution) else null
+            val preferences = defaults.resolve(environment.distribution)
+            val preferredShell = preferences.shell.takeIf { environment.inheritShell }
+            val preferredDirectory = preferences.directory.takeIf { environment.inheritDirectory }
             val workspace = io.github.aqsama.fandroidterminal.runtime.SharedWorkspace(context)
             val shared = workspace.folderFor(id)
             val start = if (shared != null && workspace.grant(id).start && directory == null) "/shared" else directory
@@ -473,19 +498,4 @@ class EnvironmentManager(private val context: Context, private val scope: Corout
             output.delete()
         }
     }
-}
-
-/** Recovery must publish even when its calling install job has already been cancelled. */
-internal suspend fun recoverInstallation(
-    environment: LinuxEnvironment,
-    failure: Exception,
-    files: EnvironmentFiles,
-    save: suspend (LinuxEnvironment) -> Unit,
-    saveFailed: (LinuxEnvironment, Exception) -> Unit,
-) = withContext(NonCancellable) {
-    val ready = withContext(Dispatchers.IO) { File(files.root(environment.id), ".fandroid-ready").isFile }
-    val result = environment.copy(state = if (ready) "Ready" else if (failure is CancellationException)
-        "Cancelled — retry when ready" else "${failure.message ?: "Installation failed"}. Check storage/network and retry.")
-    try { save(result) }
-    catch (error: Exception) { saveFailed(result, error) }
 }

@@ -1,13 +1,34 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.aqsama.fandroidterminal.runtime
 
-/** A byte transport, independent of VT emulation and Compose. */
+/** One reader and one ordered writer, independent of VT emulation and Compose. */
 interface SessionTransport : AutoCloseable {
+    /** Reads raw bytes; -1 is EOF, which need not coincide with process exit. */
     suspend fun read(buffer: ByteArray): Int
+    /** Completes only after the whole batch has been handed to the transport. */
     suspend fun write(bytes: ByteArray)
     fun resize(rows: Int, columns: Int, widthPixels: Int = 0, heightPixels: Int = 0)
     suspend fun awaitExit(): Int
     override fun close()
 }
 
-data class ShellSpec(val executable: String, val arguments: List<String>, val cwd: String, val environment: Map<String, String>, val cleanupOnHangup: Boolean = false)
+/** Explicit argv (including argv[0]) and a replacement environment, never a shell command string. */
+data class ShellSpec(
+    val executable: String,
+    val arguments: List<String>,
+    val cwd: String,
+    val environment: Map<String, String>,
+    val cleanupOnHangup: Boolean = false,
+) {
+    init {
+        require(executable.isNotEmpty() && '\u0000' !in executable) { "Invalid executable" }
+        require(cwd.isNotEmpty() && '\u0000' !in cwd) { "Invalid working directory" }
+        require(arguments.isNotEmpty() && arguments.none { '\u0000' in it }) { "Invalid argument vector" }
+        require(environment.all { (name, value) ->
+            name.isNotEmpty() && '=' !in name && '\u0000' !in name && '\u0000' !in value
+        }) { "Invalid process environment" }
+    }
+
+    internal fun environmentVector(): Array<String> =
+        environment.map { (name, value) -> "$name=$value" }.toTypedArray()
+}

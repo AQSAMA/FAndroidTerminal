@@ -17,4 +17,27 @@
     <string name="studio_guide">Find tools, open a session or change how your terminal looks.</string>
     <string name="remove_saved_command">Remove saved command?</string>
     <string name="studio_vm_summary">Alpine · unkernel · private disk</string>
+    <string name="studio_backup_failed">Backup operation failed. Check available storage and try again.</string>
+    <string name="studio_backup_interrupted">The app restarted before the file was selected. Choose the file again.</string>
+    <string name="studio_backup_partial">The environment copies were restored, but settings could not be saved. To retry settings only, reopen the backup and deselect every environment.</string>
+    <string name="studio_files_lock">Review sessions before editing files or installing packages.</string>
+    <string name="studio_vm_overview">Private Alpine disk · runs its own kernel in WebView</string>
+    <string name="studio_distros">Linux environments</string>
+    <string name="studio_distros_detail">Debian, Ubuntu or Alpine with PRoot. Use the Android Files and Packages screens. No separate kernel.</string>
+    <string name="studio_files_check">Review files access</string>
+    <string name="studio_package_vm">Use Packages inside Linux VM for its separate Alpine disk.</string>
+    <string name="studio_open_vm">Open Linux VM</string>
+    <string name="studio_inherit">Use defaults</string>
+    <string name="studio_no_custom_settings">Only changed settings are backed up. You are using the defaults.</string>
+    <string name="studio_empty_restore">No saved custom settings or Linux environments in this file.</string>
+    <string name="studio_single_lock">Close the session to edit files or save settings, even if it is archived.</string>
+    <string name="studio_native_install">Install Debian, Ubuntu or Alpine</string>
+    <string name="studio_files_locked">Files locked</string>
+    <string name="studio_installed">Current environments</string>
+    <string name="studio_installed_summary">See installed packages and updates</string>
+    <string name="studio_inherit_folder">Use the default folder</string>
+    <string name="studio_inherit_shell">Use the default shell</string>
+    <string name="studio_simulated">PRoot · simulated root</string>
+    <string name="studio_focus">Focus terminal, hide tabs</string>
+    <string name="studio_show_tabs">Restore session tabs</string>
 </resources>

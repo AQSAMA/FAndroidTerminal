@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="routes_recommended">Recommended</string>
+    <string name="routes_integrated_linux">Integrated Linux</string>
+    <string name="routes_integrated_intro">Install Debian, Ubuntu, or Alpine to use Files, Packages, and workspace backups in this app.</string>
+    <string name="routes_integrated_dialog">This installs an integrated environment with Files, Packages, and workspace backups. It does not create a VM.</string>
+    <string name="routes_android_shell">Opens immediately. No Linux download; runs with app permissions.</string>
+    <string name="routes_optional_vm">Alpine Linux VM</string>
+    <string name="routes_vm_intro">Optional. Has its own kernel, private disk, and separate packages.</string>
+    <string name="routes_environment_lock">Close all sessions in this environment, including archived ones, to use Files or manage packages.</string>
+    <string name="routes_guest_lock">Close all sessions in this environment, including archived ones, to use Files, manage packages, or save settings.</string>
+    <string name="routes_packages_lock">Close all sessions in this environment, including archived ones, before changing packages or refreshing the list.</string>
+    <string name="routes_package_empty">Install integrated Linux to use Packages</string>
+    <string name="routes_package_empty_hint">Choose Debian, Ubuntu, or Alpine. These packages are installed inside Linux, not as Android apps.</string>
+    <string name="routes_package_empty_pending">No Linux environment is ready yet</string>
+    <string name="routes_package_pending_hint">Check an unfinished installation in Environments, or install a new one.</string>
+    <string name="routes_package_unsupported_hint">Integrated Linux is unavailable on this device. Packages inside the Alpine VM are separate.</string>
+    <string name="routes_browse_packages">Browse packages</string>
+    <string name="routes_footer_actions">Actions</string>
+    <plurals name="routes_review_sessions">
+        <item quantity="one">Review %1$d session</item>
+        <item quantity="other">Review %1$d sessions</item>
+    </plurals>
+</resources>

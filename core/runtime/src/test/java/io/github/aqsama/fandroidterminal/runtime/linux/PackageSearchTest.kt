@@ -36,4 +36,19 @@ class PackageSearchTest {
         assertEquals(listOf("all", "arm64"), PackageSearch.results(packages, "fish").map { it.architecture })
         assertTrue(PackageSearch.results(packages, "not-a-package").isEmpty())
     }
+
+    @Test fun rankedBucketsApplyFilterAndKeepOrderAcrossDifferentMatchKinds() {
+        val packages = listOf(
+            row("aaa", "fish shell", installed = "1"),
+            row("a-fish", "shell", installed = "1"),
+            row("a-shell-fish", installed = "1"),
+            row("fish shell-doc", installed = "1"),
+            row("fish shell"),
+            row("fish shell", installed = "1"),
+        )
+        assertEquals(
+            listOf("fish shell", "fish shell-doc", "a-shell-fish", "a-fish", "aaa"),
+            PackageSearch.results(packages, "FISH shell", filter = "Installed").map { it.name }
+        )
+    }
 }

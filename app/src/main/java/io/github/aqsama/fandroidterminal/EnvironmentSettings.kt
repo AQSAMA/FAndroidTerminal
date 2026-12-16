@@ -33,10 +33,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.aqsama.fandroidterminal.designsystem.ConnectedGroup
 import io.github.aqsama.fandroidterminal.sessions.TerminalService
 import io.github.aqsama.fandroidterminal.sessions.GuestSettingsFailure
+import io.github.aqsama.fandroidterminal.runtime.linux.EnvironmentStartup
 import io.github.aqsama.fandroidterminal.runtime.linux.EnvironmentFiles
 import io.github.aqsama.fandroidterminal.runtime.linux.LinuxEnvironment
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun GuestSettingsPage(service: TerminalService, id: String, packages: () -> Unit = {}, files: () -> Unit = {}, manageSessions: () -> Unit) {
     val environments by service.environments.environments.collectAsStateWithLifecycle()
@@ -48,9 +50,15 @@ internal fun GuestSettingsPage(service: TerminalService, id: String, packages: (
     val resources = androidx.compose.ui.platform.LocalResources.current
     var discoveryError by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(onClick = packages) { Icon(painterResource(R.drawable.ic_download), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.packages_title)) }
-            OutlinedButton(onClick = files) { Icon(painterResource(R.drawable.ic_files), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.files_label)) }
+        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(onClick = packages) {
+                Icon(painterResource(R.drawable.ic_list), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                Text(stringResource(if (count > 0) R.string.routes_browse_packages else R.string.packages_title))
+            }
+            if (count == 0) OutlinedButton(onClick = files) {
+                Icon(painterResource(R.drawable.ic_files), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.files_label))
+            }
         }
         discoveryError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Box(Modifier.weight(1f)) {
@@ -63,7 +71,7 @@ internal fun GuestSettingsPage(service: TerminalService, id: String, packages: (
                     }) { guest ->
                         found = (runCatching { guest.read("/etc/shells").lines() }.getOrDefault(emptyList()) + listOf("/bin/sh", "/bin/bash", "/bin/zsh", "/usr/bin/fish"))
                             .map { it.trim() }.filter { it.startsWith('/') }.distinct().take(100)
-                            .filter { runCatching { java.nio.file.Files.isExecutable(guest.resolve(it)) }.getOrDefault(false) }
+                            .filter { EnvironmentStartup.acceptsExecutable(guest, it) }
                     }
                 } catch (e: Exception) { discoveryError = e.message ?: resources.getString(R.string.check_values) }
             }) { value, completed -> service.environments.saveSettings(value, service.sessions, completed) }
@@ -92,7 +100,7 @@ internal fun GuestSettingsContent(environment: LinuxEnvironment, count: Int,
     val resources = androidx.compose.ui.platform.LocalResources.current
     Page(environment.name, stringResource(R.string.guest_settings_title), showTitle = false) {
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).animateContentSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         ContextBadge(environment.distribution)
@@ -101,29 +109,21 @@ internal fun GuestSettingsContent(environment: LinuxEnvironment, count: Int,
                     Text("${environment.shell}  •  ${environment.startDirectory}", style = MaterialTheme.typography.labelMedium.copy(textDirection = TextDirection.Ltr))
                 }
             }
-            if (count > 0) ConnectedGroup {
-                ListItem(colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                    headlineContent = { Text(stringResource(R.string.review_sessions)) },
-                    supportingContent = { Text(stringResource(R.string.env_access_lock, count)) },
-                    leadingContent = { Icon(painterResource(R.drawable.ic_shell), null) },
-                    trailingContent = { Icon(painterResource(R.drawable.ic_chevron), null) },
-                    modifier = Modifier.clickable(onClick = manageSessions))
+            if (count > 0) SettingsGroup {
+                NavigationRow(R.drawable.ic_terminal, reviewSessionLabel(count),
+                    stringResource(R.string.routes_guest_lock), manageSessions)
             }
             Text(stringResource(R.string.guest_network), style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(dns, { dns = it; message = null; dnsError = null }, label = { Text(stringResource(R.string.guest_dns)) }, isError = dnsError != null, supportingText = dnsError?.let { error -> ({ Text(error) }) }, singleLine = true, modifier = Modifier.fillMaxWidth(), textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr))
             Text(stringResource(R.string.guest_start), style = MaterialTheme.typography.titleMedium)
-            OutlinedTextField(directory, { directory = it; message = null; directoryError = null }, label = { Text(stringResource(R.string.guest_folder)) }, isError = directoryError != null, supportingText = directoryError?.let { error -> ({ Text(error) }) }, singleLine = true, modifier = Modifier.fillMaxWidth(), textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr))
-            Row(Modifier.fillMaxWidth().toggleable(inheritShell, role = Role.Checkbox) { inheritShell = it; message = null }) {
-                Checkbox(inheritShell, null); Text(stringResource(R.string.inherit_guest_shell))
-            }
-            Row(Modifier.fillMaxWidth().toggleable(inheritDirectory, role = Role.Checkbox) { inheritDirectory = it; message = null }) {
-                Checkbox(inheritDirectory, null); Text(stringResource(R.string.inherit_guest_directory))
-            }
+            OutlinedTextField(directory, { directory = it; message = null; directoryError = null }, enabled = !inheritDirectory, label = { Text(stringResource(R.string.guest_folder)) }, isError = directoryError != null, supportingText = directoryError?.let { error -> ({ Text(error) }) }, singleLine = true, modifier = Modifier.fillMaxWidth(), textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr))
+            InheritanceChoice(inheritDirectory, R.string.studio_inherit_folder) { inheritDirectory = it; message = null }
             discover?.let { action -> TextButton(enabled = count == 0 && progress.isEmpty(), onClick = action) { Text(stringResource(R.string.discover_shells)) } }
             shells.forEach { candidate ->
-                TextButton(onClick = { shell = candidate; shellError = null; message = null }) { Text(candidate) }
+                TextButton(onClick = { shell = candidate; inheritShell = false; shellError = null; message = null }) { Text(candidate) }
             }
-            OutlinedTextField(shell, { shell = it; message = null; shellError = null }, label = { Text(stringResource(R.string.guest_shell)) }, isError = shellError != null, supportingText = shellError?.let { error -> ({ Text(error) }) }, singleLine = true, modifier = Modifier.fillMaxWidth(), textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr))
+            OutlinedTextField(shell, { shell = it; message = null; shellError = null }, enabled = !inheritShell, label = { Text(stringResource(R.string.guest_shell)) }, isError = shellError != null, supportingText = shellError?.let { error -> ({ Text(error) }) }, singleLine = true, modifier = Modifier.fillMaxWidth(), textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr))
+            InheritanceChoice(inheritShell, R.string.studio_inherit_shell) { inheritShell = it; message = null }
             Text(stringResource(R.string.guest_compatibility), style = MaterialTheme.typography.titleMedium)
             ConnectedGroup {
             ListItem(colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow), headlineContent = { Text(stringResource(R.string.guest_compatibility_mode)) }, supportingContent = { Text(stringResource(R.string.guest_compatibility_help)) }, leadingContent = { Icon(painterResource(R.drawable.ic_shield), null) }, trailingContent = { Switch(compatibility, onCheckedChange = null) }, modifier = Modifier.toggleable(value = compatibility, role = Role.Switch, onValueChange = { compatibility = it; message = null }))
@@ -180,3 +180,12 @@ internal fun SettingsSaveArea(dirty: Boolean, saving: Boolean, error: String?, s
     } else if (saved) Text(stringResource(R.string.changes_saved), style = MaterialTheme.typography.bodyMedium)
 }
 
+
+@Composable
+private fun InheritanceChoice(checked: Boolean, label: Int, set: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox, onValueChange = set).heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Checkbox(checked, onCheckedChange = null)
+        Text(stringResource(label), style = MaterialTheme.typography.bodyMedium)
+    }
+}

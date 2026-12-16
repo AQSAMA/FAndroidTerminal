@@ -12,6 +12,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -21,25 +23,35 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.aqsama.fandroidterminal.runtime.QuickKeyLayout
 import io.github.aqsama.fandroidterminal.sessions.SessionStatus
+import kotlinx.coroutines.launch
 import org.connectbot.terminal.ModifierManager
 import org.connectbot.terminal.SelectionController
 import org.connectbot.terminal.VTermKey
@@ -73,7 +85,7 @@ internal fun SessionStatusMark(status: SessionStatus, modifier: Modifier = Modif
     Box(modifier.size(8.dp).background(color, CircleShape))
 }
 
-/** Actions the live dock offers next to the keys. The settings preview passes none. */
+/** Actions the live dock offers next to the keys. The settings preview uses the same action slots but has no terminal attached. */
 internal class DockActions(
     val paste: () -> Unit,
     val commands: () -> Unit,
@@ -92,12 +104,44 @@ internal fun quickKeyCode(label: String): Int? = when (label) {
     else -> null
 }
 
-/**
- * Termux-style quick keys: the first row is always visible; the chevron reveals the second row
- * together with Paste, Commands and the dock menu. While text is selected the first row becomes
- * a selection bar, so Copy is one tap away.
- */
-@OptIn(ExperimentalMaterial3Api::class)
+
+private val arrows = mapOf(
+    "Up" to R.drawable.ic_key_up, "Down" to R.drawable.ic_key_down,
+    "Left" to R.drawable.ic_key_left, "Right" to R.drawable.ic_key_right,
+)
+private val keySlot = 44.dp
+private val control = 48.dp
+private val line = 52.dp
+private val divider = 1.dp
+
+private fun List<String>.keyWidth(widths: Map<String, Dp>): Dp =
+    fold(0.dp) { width, key -> width + widths.getValue(key) }
+
+/** If overflow needs a pager, account for its pinned button before placing the first key. */
+internal fun dockKeyPages(row: List<String>, width: Dp, widths: Map<String, Dp>): List<List<String>> {
+    if (row.isEmpty() || row.keyWidth(widths) <= width) return listOf(row)
+    val usable = (width - control).coerceAtLeast(0.dp)
+    return buildList {
+        var page = mutableListOf<String>()
+        var occupied = 0.dp
+        for (name in row) {
+            val keyWidth = widths.getValue(name)
+            if (page.isNotEmpty() && occupied + keyWidth > usable) {
+                add(page)
+                page = mutableListOf()
+                occupied = 0.dp
+            }
+            page.add(name)
+            occupied += keyWidth
+        }
+        if (page.isNotEmpty()) add(page)
+    }
+}
+
+@Composable
+private fun DockDivider() = VerticalDivider(Modifier.height(20.dp), thickness = divider)
+
+/** A physical key strip. Navigation and input actions stay pinned outside scrolling keys. */
 @Composable
 internal fun TerminalKeyControls(
     layout: QuickKeyLayout, enabled: Boolean, modifiers: TerminalModifiers,
@@ -111,62 +155,152 @@ internal fun TerminalKeyControls(
         if (label == "Ctrl" || label == "Alt") modifiers.tap(label) else send(label)
     }
     val selecting = selection?.isSelectionActive == true
-    // The dock is a physical keyboard strip: same order in every locale.
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) { CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Column(Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
-                AnimatedContent(selecting, Modifier.weight(1f), label = "dock row",
-                    transitionSpec = { fadeIn() togetherWith fadeOut() }) { selectionBar ->
-                    if (selectionBar && selection != null) SelectionBar(selection, actions)
-                    else KeyRow(layout.always, enabled, modifiers, press)
-                }
-                VerticalDivider(Modifier.height(20.dp))
-                actions?.toggleKeyboard?.let { toggle ->
-                    IconButton(toggle, Modifier.size(48.dp), enabled = enabled) {
-                        Icon(
-                            painterResource(if (actions.imeVisible) R.drawable.ic_keyboard_hide else R.drawable.ic_keyboard),
-                            stringResource(if (actions.imeVisible) R.string.hide_keyboard else R.string.show_keyboard),
-                            Modifier.size(20.dp),
-                            tint = if (actions.imeVisible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                val state = stringResource(if (expanded) R.string.keys_row_expanded_state else R.string.keys_row_collapsed_state)
-                IconButton({ expanded = !expanded }, Modifier.size(48.dp).semantics { stateDescription = state }) {
-                    Icon(painterResource(if (expanded) R.drawable.ic_chevron_down else R.drawable.ic_chevron_up),
-                        stringResource(if (expanded) R.string.hide_extra_keys else R.string.show_extra_keys))
-                }
-            }
-            AnimatedVisibility(expanded, enter = expandVertically(), exit = shrinkVertically()) {
-                Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (actions != null) {
-                        DockIcon(R.drawable.ic_paste, stringResource(R.string.paste_label), enabled, actions.paste)
-                        DockIcon(R.drawable.ic_commands, stringResource(R.string.commands_title), true, actions.commands)
-                        VerticalDivider(Modifier.height(20.dp).padding(horizontal = 2.dp))
-                    }
-                    KeyRow(layout.expanded, enabled, modifiers, press, Modifier.weight(1f))
-                    if (actions != null) {
-                        VerticalDivider(Modifier.height(20.dp))
-                        DockMenu(enabled, selection, actions)
-                    }
-                }
+    val density = LocalDensity.current
+    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+    val measurer = rememberTextMeasurer(cacheSize = QuickKeyLayout.supported.size)
+    val style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.SemiBold, textDirection = TextDirection.Ltr)
+    val widths = remember(measurer, density, style) {
+        QuickKeyLayout.supported.associateWith { name ->
+            if (name in arrows) keySlot else with(density) {
+                (measurer.measure(name, style = style, maxLines = 1, softWrap = false).size.width.toDp() + 10.dp)
+                    .coerceAtLeast(keySlot)
             }
         }
-    } }
-}
-
-@Composable
-private fun KeyRow(row: List<String>, enabled: Boolean, modifiers: TerminalModifiers, press: (String) -> Unit, modifier: Modifier = Modifier) {
-    // Key order is physical, not text: it never mirrors in RTL.
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Row(modifier.fillMaxHeight().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-            row.forEach { label -> QuickKey(label, enabled, modifiers, press) }
+    }
+    val primaryTitle = stringResource(R.string.keys_always)
+    val expandedTitle = stringResource(R.string.keys_expanded)
+    val actionsTitle = stringResource(R.string.boundary_dock_actions)
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val hasKeyboard = actions?.toggleKeyboard != null
+                val width = (maxWidth - divider - control * (if (hasKeyboard) 2 else 1)).coerceAtLeast(0.dp)
+                val suffix = layout.always.takeLast(4)
+                // Keep arrows together when the pane is tall; when short, page as one strip.
+                val split = minOf(maxHeight, screenHeight) >= 400.dp && layout.always.size > 4 &&
+                    layout.always.keyWidth(widths) > width && suffix.toSet() == arrows.keys
+                val first = if (split) layout.always.dropLast(4) else layout.always
+                var spare = width - first.keyWidth(widths)
+                val additional = if (!expanded && !split && maxWidth >= 570.dp) layout.expanded.takeWhile {
+                    spare -= widths.getValue(it)
+                    spare >= 0.dp
+                } else emptyList()
+                val compactActions = actions != null &&
+                    layout.expanded.keyWidth(widths) > maxWidth - (control * 3 + divider * 2)
+                Column(Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth().height(line), verticalAlignment = Alignment.CenterVertically) {
+                        AnimatedContent(selecting, Modifier.weight(1f), label = "dock row",
+                            transitionSpec = { fadeIn() togetherWith fadeOut() }) { selectionBar ->
+                            if (selectionBar && selection != null) SelectionBar(selection, actions)
+                            else KeyRow(first + additional, widths, primaryTitle, enabled, modifiers, press)
+                        }
+                        DockDivider()
+                        actions?.toggleKeyboard?.let { toggle ->
+                            IconButton(toggle, Modifier.size(control), enabled = enabled) {
+                                Icon(painterResource(if (actions.imeVisible) R.drawable.ic_keyboard_hide else R.drawable.ic_keyboard),
+                                    stringResource(if (actions.imeVisible) R.string.hide_keyboard else R.string.show_keyboard),
+                                    Modifier.size(20.dp),
+                                    tint = if (actions.imeVisible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        val state = stringResource(if (expanded) R.string.keys_row_expanded_state else R.string.keys_row_collapsed_state)
+                        IconButton({ expanded = !expanded }, Modifier.size(control).semantics { stateDescription = state }) {
+                            Icon(painterResource(if (expanded) R.drawable.ic_chevron_down else R.drawable.ic_chevron_up),
+                                stringResource(if (expanded) R.string.hide_extra_keys else R.string.show_extra_keys))
+                        }
+                    }
+                    if (split && !selecting) Box(Modifier.fillMaxWidth().height(line)) {
+                        KeyRow(suffix, widths, stringResource(R.string.boundary_dock_arrows), enabled, modifiers, press)
+                    }
+                    AnimatedVisibility(expanded, enter = expandVertically(), exit = shrinkVertically()) {
+                        Row(Modifier.fillMaxWidth().height(line).semantics {
+                            if (actions != null) contentDescription = actionsTitle
+                        }, verticalAlignment = Alignment.CenterVertically) {
+                            if (actions != null && !compactActions) {
+                                DockIcon(R.drawable.ic_paste, stringResource(R.string.paste_label), enabled, actions.paste)
+                                DockIcon(R.drawable.ic_commands, stringResource(R.string.commands_title), true, actions.commands)
+                                DockDivider()
+                            }
+                            KeyRow(layout.expanded, widths, expandedTitle, enabled, modifiers, press, Modifier.weight(1f))
+                            if (actions != null) {
+                                DockDivider()
+                                DockMenu(enabled, selection, actions, compactActions)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun QuickKey(label: String, enabled: Boolean, modifiers: TerminalModifiers, press: (String) -> Unit) {
+private fun KeyRow(
+    row: List<String>, widths: Map<String, Dp>, title: String, enabled: Boolean,
+    modifiers: TerminalModifiers, press: (String) -> Unit, modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier.fillMaxHeight().fillMaxWidth().semantics { contentDescription = title },
+        contentAlignment = Alignment.CenterStart) {
+        val width = maxWidth
+        val pages = remember(row, width, widths) { dockKeyPages(row, width, widths) }
+        if (pages.size == 1) {
+            KeyPage(row, widths, width, enabled, modifiers, press)
+        } else {
+            val pager = rememberPagerState { pages.size }
+            val scope = rememberCoroutineScope()
+            val pageWidth = (width - control).coerceAtLeast(0.dp)
+            val index = pager.currentPage.coerceIn(pages.indices)
+            val more = stringResource(R.string.boundary_dock_more)
+            val previous = stringResource(R.string.boundary_dock_previous)
+            val position = stringResource(R.string.boundary_dock_page, index + 1, pages.size)
+            fun advance(step: Int) {
+                val next = (pager.currentPage + step + pages.size) % pages.size
+                scope.launch { pager.animateScrollToPage(next) }
+            }
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                HorizontalPager(pager, Modifier.weight(1f).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) { page ->
+                    KeyPage(pages[page], widths, pageWidth, enabled, modifiers, press)
+                }
+                Box(Modifier.size(control).clip(MaterialTheme.shapes.small)
+                    .combinedClickable(role = Role.Button, onClickLabel = more, onLongClickLabel = previous,
+                        onClick = { advance(1) }, onLongClick = { advance(-1) })
+                    .semantics {
+                        contentDescription = more
+                        stateDescription = position
+                        customActions = listOf(CustomAccessibilityAction(previous) { advance(-1); true })
+                    }, contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_more), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+            val indicator = MaterialTheme.colorScheme.primary
+            Box(Modifier.width(pageWidth).height(2.dp).align(Alignment.BottomStart).drawBehind {
+                val length = size.width / pages.size
+                drawRect(indicator, topLeft = Offset(length * index, 0f), size = Size(length, size.height))
+            })
+        }
+    }
+}
+
+@Composable
+private fun KeyPage(
+    keys: List<String>, widths: Map<String, Dp>, width: Dp, enabled: Boolean,
+    modifiers: TerminalModifiers, press: (String) -> Unit,
+) {
+    if (keys.isEmpty()) return
+    val spare = (width - keys.keyWidth(widths)).coerceAtLeast(0.dp) / keys.size
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        for (label in keys) {
+            key(label) {
+                QuickKey(label, enabled, modifiers, press,
+                    Modifier.width((widths.getValue(label) + spare).coerceAtMost(width)))
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickKey(label: String, enabled: Boolean, modifiers: TerminalModifiers, press: (String) -> Unit, modifier: Modifier) {
     val state = when (label) { "Ctrl" -> modifiers.ctrl; "Alt" -> modifiers.alt; else -> null }
     val container by animateColorAsState(when (state) {
         TerminalModifiers.KeyState.Armed -> MaterialTheme.colorScheme.secondaryContainer
@@ -175,16 +309,19 @@ private fun QuickKey(label: String, enabled: Boolean, modifiers: TerminalModifie
     }, label = "modifier")
     val content = if (state == TerminalModifiers.KeyState.Locked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
     val stateText = state?.let { stringResource(when (it) { TerminalModifiers.KeyState.Off -> R.string.modifier_idle; TerminalModifiers.KeyState.Armed -> R.string.modifier_armed; TerminalModifiers.KeyState.Locked -> R.string.modifier_locked }) }
-    val arrow = when (label) { "Up" -> R.drawable.ic_key_up; "Down" -> R.drawable.ic_key_down; "Left" -> R.drawable.ic_key_left; "Right" -> R.drawable.ic_key_right; else -> null }
+    val arrow = arrows[label]
     val description = when (label) { "Up" -> R.string.key_arrow_up; "Down" -> R.string.key_arrow_down; "Left" -> R.string.key_arrow_left; "Right" -> R.string.key_arrow_right; else -> null }?.let { stringResource(it) } ?: label
-    Box(Modifier.padding(horizontal = 2.dp).widthIn(min = 38.dp).height(46.dp).background(container, MaterialTheme.shapes.small)
-        .combinedClickable(enabled = enabled, onClick = { press(label) })
-        .semantics { contentDescription = description; role = Role.Button; stateText?.let { stateDescription = it } }
-        .padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
-        if (arrow != null) Icon(painterResource(arrow), null, Modifier.size(20.dp), tint = content.copy(alpha = if (enabled) 1f else .38f))
-        else Text(label, color = content.copy(alpha = if (enabled) 1f else .38f), maxLines = 1, softWrap = false,
-            fontFamily = FontFamily.Monospace, fontWeight = if (state != null) FontWeight.SemiBold else FontWeight.Medium,
-            style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Ltr))
+    Box(modifier.height(control).clip(MaterialTheme.shapes.small)
+        .combinedClickable(enabled = enabled, role = Role.Button, onClick = { press(label) })
+        .semantics { contentDescription = description; stateText?.let { stateDescription = it } }
+        .padding(horizontal = 2.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().background(container, MaterialTheme.shapes.small).padding(horizontal = 3.dp),
+            contentAlignment = Alignment.Center) {
+            if (arrow != null) Icon(painterResource(arrow), null, Modifier.size(20.dp), tint = content.copy(alpha = if (enabled) 1f else .38f))
+            else Text(label, color = content.copy(alpha = if (enabled) 1f else .38f), maxLines = 1, softWrap = false,
+                fontFamily = FontFamily.Monospace, fontWeight = if (state != null) FontWeight.SemiBold else FontWeight.Medium,
+                style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Ltr))
+        }
     }
 }
 
@@ -202,15 +339,20 @@ private fun SelectionBar(selection: SelectionController, actions: DockActions?) 
 
 @Composable
 private fun DockIcon(icon: Int, label: String, enabled: Boolean, click: () -> Unit) {
-    IconButton(click, enabled = enabled) { Icon(painterResource(icon), label, Modifier.size(20.dp)) }
+    IconButton(click, Modifier.size(control), enabled = enabled) { Icon(painterResource(icon), label, Modifier.size(20.dp)) }
 }
 
 @Composable
-private fun DockMenu(enabled: Boolean, selection: SelectionController?, actions: DockActions) {
+private fun DockMenu(enabled: Boolean, selection: SelectionController?, actions: DockActions, compactActions: Boolean) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton({ open = true }) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.terminal_input_menu)) }
+        IconButton({ open = true }, Modifier.size(control)) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.terminal_input_menu)) }
         DropdownMenu(open, { open = false }) {
+            if (compactActions) {
+                ActionMenuItem(stringResource(R.string.paste_label), R.drawable.ic_paste, enabled) { open = false; actions.paste() }
+                ActionMenuItem(stringResource(R.string.commands_title), R.drawable.ic_commands) { open = false; actions.commands() }
+                HorizontalDivider()
+            }
             ActionMenuItem(stringResource(R.string.select_visible_text), R.drawable.ic_copy, selection != null) { open = false; selection?.selectAllVisible() }
             ActionMenuItem(stringResource(R.string.write_command), R.drawable.ic_edit, enabled) { open = false; actions.compose() }
             ActionMenuItem(stringResource(R.string.terminal_text_size), R.drawable.ic_text_size) { open = false; actions.textSize() }

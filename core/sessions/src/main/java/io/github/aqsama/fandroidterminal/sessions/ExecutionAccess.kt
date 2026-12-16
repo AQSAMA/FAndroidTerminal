@@ -32,7 +32,7 @@ class ExecutionAccess(private val context: Context) {
         check(Shizuku.pingBinder()) { shizukuStatus() }
         if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) return
         var callback: Shizuku.OnRequestPermissionResultListener? = null
-        try { withTimeout(60_000) {
+        try { withTimeoutOrNull(60_000) {
             suspendCancellableCoroutine<Unit> { continuation ->
                 val listener = Shizuku.OnRequestPermissionResultListener { code, result ->
                     if (code == 431 && continuation.isActive) {
@@ -45,7 +45,7 @@ class ExecutionAccess(private val context: Context) {
                 continuation.invokeOnCancellation { Shizuku.removeRequestPermissionResultListener(listener) }
                 Shizuku.requestPermission(431)
             }
-        } } finally { callback?.let { Shizuku.removeRequestPermissionResultListener(it) } }
+        } ?: error("Shizuku authorization timed out") } finally { callback?.let { Shizuku.removeRequestPermissionResultListener(it) } }
     }
     suspend fun shizukuTransport(directory: String?): Pair<SessionTransport, Int> {
         authorizeShizuku()
@@ -53,14 +53,14 @@ class ExecutionAccess(private val context: Context) {
             .tag(UUID.randomUUID().toString()).daemon(false).processNameSuffix("terminal").version(1)
         var connection: ServiceConnection? = null
         try {
-            val remote = withTimeout(20_000) { suspendCancellableCoroutine<IRemoteTerminal> { cont ->
+            val remote = withTimeoutOrNull(20_000) { suspendCancellableCoroutine<IRemoteTerminal> { cont ->
                 val conn = object : ServiceConnection {
                     override fun onServiceConnected(name: ComponentName, binder: IBinder) { if (cont.isActive) cont.resumeWith(Result.success(IRemoteTerminal.Stub.asInterface(binder))) }
                     override fun onServiceDisconnected(name: ComponentName) { if (cont.isActive) cont.resumeWith(Result.failure(IllegalStateException("Shizuku disconnected"))) }
                 }
                 connection = conn
                 Shizuku.bindUserService(args, conn)
-            } }
+            } } ?: error("Shizuku service timed out")
             return withContext(Dispatchers.IO) {
                 val owner = Binder()
                 val fd = remote.open(owner, "${context.applicationInfo.nativeLibraryDir}/libtermux.so", directory ?: "/data/local/tmp")
@@ -69,6 +69,7 @@ class ExecutionAccess(private val context: Context) {
         } catch (e: Throwable) { connection?.let { runCatching { Shizuku.unbindUserService(args, it, true) } }; throw e }
     }
     suspend fun androidSpec(mode: ExecutionMode, workspace: SharedWorkspace): ShellSpec {
+        mode.requireAndroidShell()
         val shared = withContext(Dispatchers.IO) { workspace.folderFor(null) }
         val base = AndroidShell.specification(context.filesDir, context.cacheDir)
         val cwd = if (shared != null && workspace.grant(null).start) shared.path else base.cwd

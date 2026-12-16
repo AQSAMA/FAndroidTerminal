@@ -27,4 +27,5 @@
     <string name="unkernel_force_title">هل تريد الإيقاف دون حفظ؟</string>
     <string name="unkernel_force_body">قد تفقد الملفات غير المحفوظة وآخر التغييرات. لن يُمسح قرص لينكس الافتراضي.</string>
     <string name="unkernel_force_stop">إيقاف دون حفظ</string>
+    <string name="unkernel_exit_hint">حفظ وخروج</string>
 </resources>

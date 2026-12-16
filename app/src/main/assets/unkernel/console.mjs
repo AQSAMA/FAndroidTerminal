@@ -126,7 +126,7 @@ window.requestSyncAndStop = async () => {
   status(t('Save not confirmed', 'لم يتأكد الحفظ'));
 };
 window.syncDisk = sync;
-const runningLabel = t('Linux running', 'لينكس يعمل');
+const runningLabel = t('Alpine VM', 'ألباين الافتراضي');
 const packButtons = ['install', 'update', 'upgrade'];
 byId('about').textContent = mirror
   ? t('Install and update Linux tools from the Alpine repository. Your Android apps won’t change.',

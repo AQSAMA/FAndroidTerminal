@@ -35,12 +35,12 @@ import io.github.aqsama.fandroidterminal.runtime.linux.PackageMetadata
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun PackageScreen(service: TerminalService, initialTarget: String? = null, initialQuery: String = "", environmentsPage: () -> Unit, manageSessions: (String) -> Unit) {
+internal fun PackageScreen(service: TerminalService, initialTarget: String? = null, initialQuery: String = "", environmentsPage: () -> Unit, manageSessions: (String) -> Unit, vm: () -> Unit = {}) {
     val sessions by service.sessions.sessions.collectAsStateWithLifecycle()
     val environments by service.environments.environments.collectAsStateWithLifecycle()
     val snapshots by service.environments.packages.collectAsStateWithLifecycle()
     val progress by service.environments.progress.collectAsStateWithLifecycle()
-    val outcomes by service.environments.operationResults.collectAsStateWithLifecycle()
+    val outcomes by service.environments.packageResults.collectAsStateWithLifecycle()
     val batchBusy by service.environments.packageBatchRunning.collectAsStateWithLifecycle()
     val batchOutcomes by service.environments.packageBatchOutcomes.collectAsStateWithLifecycle()
     var batchOperation by remember { mutableStateOf("Install") }
@@ -55,6 +55,7 @@ internal fun PackageScreen(service: TerminalService, initialTarget: String? = nu
     var compact by rememberSaveable { mutableStateOf(false) }
     var details by rememberSaveable { mutableStateOf<String?>(null) }
     var limit by rememberSaveable { mutableIntStateOf(100) }
+    var installing by rememberSaveable { mutableStateOf(false) }
     var importing by rememberSaveable { mutableStateOf(false) }
     var editingProfile by rememberSaveable { mutableStateOf<String?>(null) }
     var imported by rememberSaveable { mutableStateOf("") }
@@ -65,9 +66,17 @@ internal fun PackageScreen(service: TerminalService, initialTarget: String? = nu
     val resources = androidx.compose.ui.platform.LocalResources.current
     val ready = environments.filter { it.ready }
     val targets = ready.filter { target == null || it.id == target }
+    val targetsById = targets.associateBy { it.id }
     val blocked = sessions.mapNotNull { it.environmentId }.toSet()
     val targetLabels: List<Pair<String?, String>> = listOf(null to stringResource(R.string.all_environments)) + ready.map { it.id to it.name }
     fun chooseTarget(id: String?) {
+        if (id == target) return
+        // A selection from the previous scope must never appear in a new install plan.
+        selected = emptyList()
+        details = null
+        review = null
+        batchReview = null
+        error = null
         target = id
         limit = 100
     }
@@ -75,10 +84,19 @@ internal fun PackageScreen(service: TerminalService, initialTarget: String? = nu
         try { service.environments.packageAction(id, service.sessions, operation, names); error = null }
         catch (e: Exception) { error = e.message }
     }
+    // Walk each catalog once per selection change, off the UI thread. Retain only selected
+    // rows, not a second complete index for every installed distribution.
+    val selectionIndex by produceState<Map<String, GuestPackage>>(emptyMap(), snapshots, selected) {
+        val requested = selected.toSet()
+        value = emptyMap()
+        if (requested.isNotEmpty()) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            selectedRows(requested) { snapshots[it]?.packages.orEmpty() }
+        }
+    }
     fun selectionText(): String = selected.joinToString("\n") { key ->
         val id = key.substringBefore('|'); val name = key.substringAfter('|')
         val env = environments.firstOrNull { it.id == id }
-        val row = snapshots[id]?.packages?.firstOrNull { it.name == name.substringBefore(':') && (':' !in name || it.architecture == name.substringAfter(':')) }
+        val row = selectionIndex[key]
         "$name\t${row?.installed ?: "—"} → ${row?.candidate ?: "—"}\t${row?.architecture.orEmpty()}\t${env?.name.orEmpty()} ${env?.distribution.orEmpty()} ${env?.release.orEmpty()}\t${row?.repository.orEmpty()}"
     }
     val catalogs by produceState<Map<String, List<GuestPackage>>>(emptyMap(), snapshots, query, filter, sort, target, environments) {
@@ -89,6 +107,9 @@ internal fun PackageScreen(service: TerminalService, initialTarget: String? = nu
         } }
     }
     val busy = progress.isNotEmpty() || batchBusy
+    if (installing) InstallEnvironmentDialog("Debian ${environments.size + 1}", { installing = false }) { name, distribution ->
+        service.environments.create(name, distribution)
+    }
     val attempted = remember { mutableStateListOf<String>() }
     LaunchedEffect(target, busy, snapshots.size, blocked, environments, review, batchReview, importing) {
         if (!busy && review == null && batchReview == null && !importing) targets.firstOrNull { it.id !in snapshots && it.id !in attempted && sessions.none { session -> session.environmentId == it.id } }?.let {
@@ -133,7 +154,7 @@ internal fun PackageScreen(service: TerminalService, initialTarget: String? = nu
                                             onClick = { compact = !compact; menu = false })
                                         DropdownMenuItem(text = { Text(stringResource(R.string.import_package_names)) },
                                             enabled = !busy && targets.size == 1 && targets.single().id !in blocked,
-                                            onClick = { target = targets.single().id; editingProfile = null; importing = true; menu = false })
+                                            onClick = { chooseTarget(targets.single().id); editingProfile = null; importing = true; menu = false })
                                         DropdownMenuItem(text = { Text(stringResource(R.string.package_batch_upgrade)) },
                                             enabled = targets.isNotEmpty() && !busy && targets.none { it.id in blocked }, onClick = {
                                                 val plans = targets.associate { it.id to emptyList<String>() }
@@ -149,8 +170,27 @@ internal fun PackageScreen(service: TerminalService, initialTarget: String? = nu
                 }
                 error?.let { item(key = "package_error") { Text(operationLabel(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) } }
                 if (ready.isEmpty()) item {
-                    FeatureEmptyState(R.drawable.ic_download, stringResource(R.string.package_no_environment), stringResource(R.string.package_guest_explanation))
-                    Button(environmentsPage, Modifier.fillMaxWidth()) { Text(stringResource(R.string.manage_environments)) }
+                    val supported = service.environments.supported
+                    val canInstall = supported && environments.size < 20
+                    val title = if (environments.isEmpty() && supported) R.string.routes_package_empty else R.string.routes_package_empty_pending
+                    val hint = when {
+                        !supported -> R.string.routes_package_unsupported_hint
+                        environments.isNotEmpty() -> R.string.routes_package_pending_hint
+                        else -> R.string.routes_package_empty_hint
+                    }
+                    FeatureEmptyState(R.drawable.ic_list, stringResource(title), stringResource(hint))
+                    if (canInstall) Button({ installing = true }, Modifier.fillMaxWidth(), enabled = !busy) {
+                        Icon(painterResource(R.drawable.ic_add), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.install_linux))
+                    }
+                    if (!canInstall || environments.isNotEmpty()) TextButton(environmentsPage, Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.manage_environments))
+                    }
+                    if (busy) Text(stringResource(R.string.operations_busy_hint), Modifier.padding(vertical = 8.dp),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(16.dp))
+                    SettingsGroup { NavigationRow(R.drawable.ic_alpine, stringResource(R.string.routes_optional_vm),
+                        stringResource(R.string.routes_vm_intro), vm) }
                 }
                 targets.forEach { environment ->
                     val canManage = !busy && environment.id !in blocked
@@ -184,7 +224,12 @@ internal fun PackageScreen(service: TerminalService, initialTarget: String? = nu
                                 }
                                 val sessionCount = sessions.count { it.environmentId == environment.id }
                                 if (sessionCount > 0) {
-                                    TextButton({ manageSessions(environment.id) }) { Icon(painterResource(R.drawable.ic_shell), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.package_sessions_lock, sessionCount)) }
+                                    Text(stringResource(R.string.routes_packages_lock), style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    TextButton({ manageSessions(environment.id) }) {
+                                        Icon(painterResource(R.drawable.ic_terminal), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                                        Text(reviewSessionLabel(sessionCount))
+                                    }
                                 }
                                 if (snapshot == null && sessionCount == 0) Text(stringResource(R.string.package_catalog_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 if (filter == "Updates" && environment.distribution == "alpine") {
@@ -192,12 +237,12 @@ internal fun PackageScreen(service: TerminalService, initialTarget: String? = nu
                                 }
                                 val lastRead = snapshot?.readAt
                                 if (lastRead != null) Text(stringResource(R.string.package_loaded_at, java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(lastRead))), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                val outcome = batchOutcomes[environment.id] ?: outcomes[environment.id]?.takeUnless { it == "Complete" }
+                                val outcome = outcomes[environment.id]?.takeUnless { it == "Complete" }
                                 outcome?.let { Text(operationLabel(it), style = MaterialTheme.typography.bodySmall) }
                                 if (environment.provisioning.isNotBlank()) {
                                     Text(stringResource(R.string.provisioning_status, operationLabel(environment.provisioning), environment.packagePlan), style = MaterialTheme.typography.bodySmall)
                                     FlowRow {
-                                        TextButton(enabled = canManage, onClick = { imported = environment.packagePlan; target = environment.id; editingProfile = environment.id; importing = true }) { Text(stringResource(R.string.edit_label)) }
+                                        TextButton(enabled = canManage, onClick = { chooseTarget(environment.id); imported = environment.packagePlan; editingProfile = environment.id; importing = true }) { Text(stringResource(R.string.edit_label)) }
                                         TextButton(enabled = canManage, onClick = { try { service.environments.retryProvision(environment.id, service.sessions, environment.packagePlan) } catch (e: Exception) { error = e.message } }) { Text(stringResource(R.string.retry_label)) }
                                         TextButton(enabled = canManage, onClick = { try { service.environments.retryProvision(environment.id, service.sessions, null) } catch (e: Exception) { error = e.message } }) { Text(stringResource(R.string.profile_skip)) }
                                     }
@@ -248,10 +293,9 @@ internal fun PackageScreen(service: TerminalService, initialTarget: String? = nu
                             listOf("Upgrade" to R.string.package_review_selected_updates, "Remove" to R.string.package_remove_review).forEach { (operation, label) ->
                                 val eligible = selected.filter { key ->
                                     val id = key.substringBefore('|')
-                                    val name = key.substringAfter('|')
-                                    if (id in blocked || ready.none { it.id == id } ||
-                                        operation == "Upgrade" && ready.any { it.id == id && it.distribution == "alpine" }) return@filter false
-                                    snapshots[id]?.packages?.any { row -> row.name == name.substringBefore(':') && (':' !in name || row.architecture == name.substringAfter(':')) && row.installed != null && (operation != "Upgrade" || row.updateAvailable) } == true
+                                    if (id in blocked || id !in targetsById ||
+                                        operation == "Upgrade" && targetsById[id]?.distribution == "alpine") return@filter false
+                                    selectionIndex[key]?.let { row -> row.installed != null && (operation != "Upgrade" || row.updateAvailable) } == true
                                 }
                                 OutlinedButton(enabled = !busy && eligible.isNotEmpty(), onClick = {
                                     val plans = eligible.groupBy({ it.substringBefore('|') }, { it.substringAfter('|') })
@@ -265,9 +309,9 @@ internal fun PackageScreen(service: TerminalService, initialTarget: String? = nu
                         if (selected.any { key -> key.substringBefore('|') in blocked }) {
                             Text(stringResource(R.string.package_close_sessions), style = MaterialTheme.typography.bodySmall)
                         }
-                        Button(enabled = !busy && selected.all { key ->
+                        Button(enabled = !busy && selected.isNotEmpty() && selected.all { key ->
                             val id = key.substringBefore('|')
-                            id !in blocked && ready.any { it.id == id }
+                            id !in blocked && id in targetsById
                         }, onClick = {
                             val plans = selected.groupBy({ it.substringBefore('|') }, { it.substringAfter('|') })
                             try { service.environments.batchPackages(plans, service.sessions, "Review"); batchOperation = "Install"; batchReview = plans } catch (e: Exception) { error = e.message }
@@ -281,7 +325,7 @@ internal fun PackageScreen(service: TerminalService, initialTarget: String? = nu
         Prompt(stringResource(R.string.package_repair), label = "",
             message = stringResource(R.string.package_repair_warning, environments.firstOrNull { it.id == id }?.name ?: id),
             confirm = stringResource(R.string.continue_label), dismiss = { repair = null }) {
-            require(!busy && id !in blocked && ready.any { it.id == id }) { resources.getString(R.string.package_close_sessions) }
+            require(!busy && id !in blocked && id in targetsById) { resources.getString(R.string.package_close_sessions) }
             action(id, "Repair")
         }
     }
@@ -296,6 +340,8 @@ internal fun PackageScreen(service: TerminalService, initialTarget: String? = nu
         confirmButton = { TextButton(onClick = {
             try {
                 val id = target ?: error(resources.getString(R.string.package_choose_target))
+                require(id in targetsById) { resources.getString(R.string.package_target_unavailable) }
+                require(!busy && id !in blocked) { resources.getString(R.string.package_close_sessions) }
                 val names = PackageMetadata.importNames(imported)
                 require(names.isNotEmpty() || editingProfile == id) { resources.getString(R.string.package_import_empty) }
                 if (editingProfile == id) service.environments.retryProvision(id, service.sessions, names.joinToString(" "))
@@ -311,7 +357,7 @@ internal fun PackageScreen(service: TerminalService, initialTarget: String? = nu
                 else if (reviewed[id] != names) item { Text(operationLabel(outcomes[id].orEmpty()), color = MaterialTheme.colorScheme.error) }
                 item { SelectionContainer { Text(outputs[id].orEmpty(), fontFamily = FontFamily.Monospace) } }
             } },
-            confirmButton = { TextButton(enabled = progress.isEmpty() && !batchBusy && id !in blocked && reviewed[id] == names, onClick = {
+            confirmButton = { TextButton(enabled = progress.isEmpty() && !batchBusy && id in targetsById && id !in blocked && reviewed[id] == names, onClick = {
                 action(id, if (names.isEmpty()) "Upgrade" else "Install", names); review = null
             }) { Text(stringResource(if (names.isEmpty()) R.string.package_apply_updates else R.string.package_apply_install)) } }, dismissButton = { TextButton({ review = null }) { Text(stringResource(R.string.cancel_label)) } })
     }
@@ -328,7 +374,7 @@ internal fun PackageScreen(service: TerminalService, initialTarget: String? = nu
                     SelectionContainer { Text(outputs[id].orEmpty(), fontFamily = FontFamily.Monospace) }
                 } }
             } },
-            confirmButton = { TextButton(enabled = !batchBusy && progress.isEmpty() && plans.all { (id, names) -> id !in blocked && reviewed[id] == names }, onClick = {
+            confirmButton = { TextButton(enabled = !batchBusy && progress.isEmpty() && plans.all { (id, names) -> id in targetsById && id !in blocked && reviewed[id] == names }, onClick = {
                 try { service.environments.batchPackages(plans, service.sessions, batchOperation); batchReview = null }
                 catch (e: Exception) { error = e.message }
             }) { Text(stringResource(when (batchOperation) { "Remove" -> R.string.package_apply_remove; "Upgrade" -> R.string.package_apply_updates; else -> R.string.package_apply_install })) } },

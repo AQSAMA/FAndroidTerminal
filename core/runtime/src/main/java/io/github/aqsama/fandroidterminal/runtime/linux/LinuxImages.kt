@@ -4,7 +4,15 @@ package io.github.aqsama.fandroidterminal.runtime.linux
 /** Pinned ARM64 userlands. Identity is persisted separately from user-supplied names. */
 data class LinuxImage(val distribution: String, val name: String, val version: String, val imageId: String,
     val url: String, val sha256: String, val bytes: Long, val format: ArchiveFormat, val shell: String,
-    val packageManager: String, val minimumFreeMiB: Int)
+    val packageManager: String, val minimumFreeMiB: Int) {
+    internal fun expectedDigest(): ByteArray {
+        require(sha256.length == 64) { "Invalid image digest" }
+        return ByteArray(32) { index ->
+            val start = index * 2
+            ((sha256[start].digitToInt(16) shl 4) or sha256[start + 1].digitToInt(16)).toByte()
+        }
+    }
+}
 
 object LinuxImages {
     val all = listOf(
@@ -19,6 +27,16 @@ object LinuxImages {
             "36091efacd083c1cf5a8c837272530bff4fc72db1fbfdef559f52de0d890bca4", 3971704L,
             ArchiveFormat.TAR_GZ, "/bin/sh", "apk", 128),
     )
-    fun get(id: String): LinuxImage = all.firstOrNull { it.distribution == id }
+    private val catalog = all.associateBy { it.distribution }.also { entries ->
+        check(entries.size == all.size && all.map { it.imageId }.distinct().size == all.size)
+        all.forEach { image ->
+            check(image.bytes > 0 && image.minimumFreeMiB > 0 && image.url.startsWith("https://"))
+            image.expectedDigest()
+        }
+    }
+    internal fun forInstall(environment: LinuxEnvironment): LinuxImage = get(environment.distribution).also { image ->
+        require(environment.release == image.version) { "This installer requires ${image.name} ${image.version}" }
+    }
+    fun get(id: String): LinuxImage = catalog[id]
         ?: throw IllegalArgumentException("Unsupported Linux distribution: $id")
 }

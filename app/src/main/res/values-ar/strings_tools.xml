@@ -28,7 +28,7 @@
     <string name="backup_mode_export">تصدير</string>
     <string name="backup_mode_restore">استعادة</string>
     <string name="backup_export_heading">أنشئ نسخة احتياطية لمساحة العمل</string>
-    <string name="backup_export_intro">اختر الإعدادات وبيئات لينكس، ثم احفظ ملف النسخة الاحتياطية.</string>
+    <string name="backup_export_intro">اختر الإعدادات وبيئات لينكس. لا تشمل النسخة قرص الجهاز الافتراضي أو المجلدات المشتركة.</string>
     <string name="backup_restore_heading">استعد مساحة عمل</string>
     <string name="backup_restore_intro">راجع ما تريد استعادته بعد التحقق من الملف. تُستعاد بيئات لينكس كنسخ جديدة.</string>
     <string name="backup_choose_file">اختر ملف النسخة الاحتياطية</string>

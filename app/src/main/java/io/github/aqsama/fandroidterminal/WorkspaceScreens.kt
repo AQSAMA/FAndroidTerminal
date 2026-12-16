@@ -139,7 +139,8 @@ internal fun FilesPage(service: TerminalService, id: String, environmentName: St
         }.onFailure { error = it.message; completed(it as? Exception ?: IllegalStateException(it)) }
     }
     val sessions by service.sessions.sessions.collectAsStateWithLifecycle()
-    val occupied = sessions.any { it.environmentId == id }
+    val owners = sessions.count { it.environmentId == id }
+    val occupied = owners > 0
     var listedPath by remember(id) { mutableStateOf<String?>(null) }
     val available = !occupied && progress.isEmpty() && listedPath == path
     val canNavigate = !occupied && progress.isEmpty()
@@ -215,7 +216,7 @@ internal fun FilesPage(service: TerminalService, id: String, environmentName: St
                 Text(stringResource(R.string.files_terminal_help), style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = returnToTerminal) { Text(stringResource(R.string.return_to_terminal)) }
                 Text(stringResource(R.string.files_blocked), style = MaterialTheme.typography.bodyMedium)
-                OutlinedButton(onClick = manageSessions) { Icon(painterResource(R.drawable.ic_shell), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.manage_owned_sessions)) }
+                OutlinedButton(onClick = manageSessions) { Icon(painterResource(R.drawable.ic_shell), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(reviewSessionLabel(owners)) }
             } else error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (editorLimitError) Text(stringResource(R.string.editor_size_limit), color = MaterialTheme.colorScheme.error)
             OutlinedTextField(text, { editorLimitError = it.toByteArray(Charsets.UTF_8).size > 1048576; if (!editorLimitError) text = it }, isError = editorLimitError, label = { Text(stringResource(R.string.file_contents)) }, modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp, max = 480.dp), textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr))
@@ -228,7 +229,7 @@ internal fun FilesPage(service: TerminalService, id: String, environmentName: St
                     FeatureEmptyState(R.drawable.ic_files, stringResource(R.string.files_paused), stringResource(R.string.files_blocked))
                     SettingsGroup {
                         NavigationRow(R.drawable.ic_terminal, stringResource(R.string.return_to_terminal), onClick = returnToTerminal)
-                        NavigationRow(R.drawable.ic_shell, stringResource(R.string.manage_owned_sessions), onClick = manageSessions)
+                        NavigationRow(R.drawable.ic_shell, reviewSessionLabel(owners), onClick = manageSessions)
                     }
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {

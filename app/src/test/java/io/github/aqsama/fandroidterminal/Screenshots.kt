@@ -79,7 +79,11 @@ class Screenshots {
             showLinuxHint = false, progress = null, actions = noActions) {
             Column(Modifier.fillMaxSize()) {
                 val scheme = TerminalSchemes.get(prefs.palette)
-                TerminalPreview(scheme, prefs.terminalFont, prefs.font, Modifier.weight(1f).fillMaxWidth())
+                val entry = tabs.first { it.entry.id == selected }.entry
+                val shellSample = if (entry.environmentId == null) androidx.compose.ui.text.AnnotatedString(
+                    "$ pwd\n/data/user/0/io.github.aqsama.fandroidterminal/files\n$ ls\nprojects   notes.txt\n$ "
+                ) else sampleSession(scheme)
+                TerminalPreview(scheme, prefs.terminalFont, prefs.font, Modifier.weight(1f).fillMaxWidth(), shellSample, edgeToEdge = true)
                 TerminalKeyControls(QuickKeyLayout.parse(prefs.keys), true, remember { TerminalModifiers() }, null,
                     DockActions({}, {}, {}, {}, {}, toggleKeyboard = {}, imeVisible = false), initiallyExpanded = expanded)
             }
@@ -179,7 +183,7 @@ class Screenshots {
     @Test fun switcher() = shot("13-switcher") {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             StudioHeading(stringResource(R.string.jump_title))
-            Switchboard(sessions.filterNot { it.archived }, "s2", "d1", {}, {}, {})
+            Switchboard(sessions.filterNot { it.archived }, "s2", "d1", {}, {}, {}, listOf(debian, ubuntu))
         }
     }
 

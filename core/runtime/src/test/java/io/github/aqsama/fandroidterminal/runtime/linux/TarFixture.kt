@@ -73,7 +73,8 @@ object TarFixture {
     return block
   }
 
-  fun build(entries: List<Entry>): ByteArray {
+  fun build(entries: List<Entry>, extraEndBlocks: Int = 0): ByteArray {
+    require(extraEndBlocks in 0..32)
     val output = ByteArrayOutputStream()
     fun emit(entry: Entry) {
       when (entry) {
@@ -100,25 +101,25 @@ object TarFixture {
       }
     }
     for (entry in entries) emit(entry)
-    output.write(ByteArray(1024))
+    output.write(ByteArray(512 * (2 + extraEndBlocks)))
     return output.toByteArray()
   }
 
-  fun buildGzip(entries: List<Entry>): ByteArray {
+  fun buildGzip(entries: List<Entry>, extraEndBlocks: Int = 0): ByteArray {
     val compressed = ByteArrayOutputStream()
-    GZIPOutputStream(compressed).use { it.write(build(entries)) }
+    GZIPOutputStream(compressed).use { it.write(build(entries, extraEndBlocks)) }
     return compressed.toByteArray()
   }
 
-  fun buildXz(entries: List<Entry>): ByteArray {
+  fun buildXz(entries: List<Entry>, extraEndBlocks: Int = 0): ByteArray {
     val compressed = ByteArrayOutputStream()
-    XZOutputStream(compressed, LZMA2Options()).use { it.write(build(entries)) }
+    XZOutputStream(compressed, LZMA2Options()).use { it.write(build(entries, extraEndBlocks)) }
     return compressed.toByteArray()
   }
 
-  fun build(entries: List<Entry>, format: ArchiveFormat): ByteArray = when (format) {
-    ArchiveFormat.TAR_GZ -> buildGzip(entries)
-    ArchiveFormat.TAR_XZ -> buildXz(entries)
+  fun build(entries: List<Entry>, format: ArchiveFormat, extraEndBlocks: Int = 0): ByteArray = when (format) {
+    ArchiveFormat.TAR_GZ -> buildGzip(entries, extraEndBlocks)
+    ArchiveFormat.TAR_XZ -> buildXz(entries, extraEndBlocks)
   }
 
   private fun paxPathRecord(path: String): ByteArray {
