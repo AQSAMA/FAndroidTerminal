@@ -1,9 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-only
 from pathlib import Path
+import runpy
 import tempfile
 import unittest
 
-from perf.launch_report import COMPONENT, TRIALS, observe, report
+# Some CI distributions ship a top-level "perf" extension. Resolve the
+# script by path, without changing the import order of unrelated tests.
+module = runpy.run_path(str(Path(__file__).parent / "perf" / "launch_report.py"))
+COMPONENT, TRIALS = module["COMPONENT"], module["TRIALS"]
+observe, report = module["observe"], module["report"]
 
 
 class LaunchReportTest(unittest.TestCase):
