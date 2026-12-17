@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="unkernel_title">Linux VM</string>
+    <string name="unkernel_title">Alpine VM</string>
     <string name="unkernel_summary">Run Linux in a separate virtual machine. Files and installed tools stay on its private disk. The guest cannot control Android.</string>
     <string name="unkernel_packages">Allow Alpine package downloads</string>
     <string name="unkernel_packages_hint">For this session only. Install or update Linux tools from the Alpine mirror. All other guest networking stays off.</string>

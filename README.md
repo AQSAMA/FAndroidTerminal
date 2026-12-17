@@ -1,11 +1,11 @@
 # FAndroidTerminal
 
 A native Android terminal with persistent Linux workspaces and a separate Linux VM.
-Start in a real Android shell. Tap the terminal or **Type** for full-height input;
-hide the header to keep that layout when the keyboard closes. Tap the session
+Start in a real Android shell. Tap the terminal or the keyboard button for full-height input;
+choose **Focus mode** from session actions to keep that layout when the keyboard closes. Tap the session
 name to open the searchable **Sessions** list. **+** opens another ordinary shell in the same
 environment. Hold it, or use **New** in **Sessions**,
-to pick a different one. In PRoot, open **Files** above or beside your running
+to pick a different one. In PRoot, open **Files** below or beside your running
 terminal to read a file, open a shell in a folder or review a guest editor launch.
 The folder is a browsing location, not a guess at the shell's working directory.
 

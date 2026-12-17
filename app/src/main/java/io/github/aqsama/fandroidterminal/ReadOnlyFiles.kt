@@ -87,6 +87,7 @@ internal fun ReadOnlyFilesPage(
     launchEditor: (CliLauncher) -> Unit,
     rememberDirectory: (String) -> Unit,
     newShell: (String) -> Unit,
+    sendPath: ((String) -> Unit)? = null,
 ) {
     // Both layouts share the navigation hint only. Every new pane and owner roster
     // re-reads through the service; neither retaining a path nor expansion lends a lease.
@@ -173,6 +174,12 @@ internal fun ReadOnlyFilesPage(
     ReadOnlyFilesContent(environmentName, owners, path, request.snapshot, preview, request.loading,
         ::open, ::refresh, manageSessions, returnToTerminal, onEditInTerminal = onEdit, editBlockedReason = editorBlock,
         onEditDraft = if (source == null) null else ::editDraft, draftBlockedReason = draftBlock,
+        onSendPath = if (active && idle && folder != null && sendPath != null) ({ candidate ->
+            if (!showingReview && service.sessions.sessions.value === sessions &&
+                state.liveLocation(id, service.sessions.generation, initialPath) == location &&
+                request.snapshot === folder && folder.entries.any { path.trimEnd('/') + "/" + it.name == candidate }
+            ) sendPath(candidate)
+        }) else null,
         onNewShell = if (active && folder != null && idle && !editorLaunchPending && sessions.size < SESSION_LIMIT)
             ({ newShell(path) }) else null)
     if (active && showingReview && text != null) {
@@ -199,6 +206,7 @@ internal fun ReadOnlyFilesContent(
     manageSessions: () -> Unit,
     returnToTerminal: () -> Unit,
     onNewShell: (() -> Unit)? = null,
+    onSendPath: ((String) -> Unit)? = null,
     onEditInTerminal: (() -> Unit)? = null,
     editBlockedReason: Int? = null,
     onEditDraft: (() -> Unit)? = null,
@@ -211,16 +219,22 @@ internal fun ReadOnlyFilesContent(
     var menu by remember(path) { mutableStateOf(false) }
     var hidden by rememberSaveable { mutableStateOf(false) }
     var search by rememberSaveable(if (preview) parentFolder(path) else path) { mutableStateOf("") }
+    var searching by rememberSaveable(if (preview) parentFolder(path) else path) { mutableStateOf(false) }
     val visible = remember(directory, hidden, search) {
         directory?.entries.orEmpty().filter { (hidden || !it.name.startsWith('.')) && it.name.contains(search, true) }
     }
     val context = LocalContext.current
     val resources = LocalResources.current
     var copyFeedback by remember(path, snapshot) { mutableStateOf<Int?>(null) }
-    fun copyPath() {
+    fun copyPath(target: String = path) {
         if (snapshot == null) return
+        val quoted = if (target == "/") "'/'" else InputReview.guestArgument(target)
+        if (quoted == null) {
+            copyFeedback = R.string.live_context_copy_failed
+            return
+        }
         copyFeedback = try {
-            val clip = ClipData.newPlainText(resources.getString(R.string.live_context_clip_label), quoteLiveGuestPath(path))
+            val clip = ClipData.newPlainText(resources.getString(R.string.live_context_clip_label), quoted)
             // Same key as ClipDescription.EXTRA_IS_SENSITIVE (API 33).
             clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
             checkNotNull(context.getSystemService(ClipboardManager::class.java)).setPrimaryClip(clip)
@@ -258,6 +272,13 @@ internal fun ReadOnlyFilesContent(
                                     Text(path, fontFamily = FontFamily.Monospace, maxLines = 1,
                                         style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr))
                                 }
+                            }
+                            if (directory != null) IconButton(onClick = {
+                                searching = !searching
+                                if (!searching) search = ""
+                            }) {
+                                Icon(painterResource(if (searching) R.drawable.ic_close else R.drawable.ic_search),
+                                    stringResource(if (searching) R.string.clear_search else R.string.search_files))
                             }
                             IconButton(onClick = refresh, enabled = !loading) {
                                 Icon(painterResource(R.drawable.ic_refresh), stringResource(R.string.refresh_label))
@@ -336,7 +357,7 @@ internal fun ReadOnlyFilesContent(
                     }
                     directory != null -> {
                         item {
-                            OutlinedTextField(search, { search = it.take(255) }, singleLine = true,
+                            if (searching || search.isNotEmpty()) OutlinedTextField(search, { search = it.take(255) }, singleLine = true,
                                 modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.search_files)) },
                                 leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
                                 trailingIcon = if (search.isNotEmpty()) ({
@@ -360,6 +381,7 @@ internal fun ReadOnlyFilesContent(
                         }
                         items(visible, key = { it.name }) { entry ->
                             val tooLarge = !entry.directory && entry.bytes > ReadOnlyGuestFiles.TEXT_LIMIT
+                            val candidate = path.trimEnd('/') + "/" + entry.name
                             ListItem(
                                 modifier = Modifier.clickable(enabled = !tooLarge) {
                                     onOpen(path.trimEnd('/') + "/" + entry.name, !entry.directory)
@@ -372,9 +394,28 @@ internal fun ReadOnlyFilesContent(
                                 },
                                 supportingContent = if (tooLarge) ({ Text(stringResource(R.string.live_too_large)) }) else null,
                                 trailingContent = {
-                                    if (entry.directory) Icon(painterResource(R.drawable.ic_chevron),
-                                        stringResource(R.string.open_folder), Modifier.size(18.dp))
-                                    else Text(Formatter.formatShortFileSize(context, entry.bytes))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (entry.directory) Icon(painterResource(R.drawable.ic_chevron),
+                                            stringResource(R.string.open_folder), Modifier.size(18.dp))
+                                        else Text(Formatter.formatShortFileSize(context, entry.bytes))
+                                        if (onSendPath != null) Box {
+                                            var actions by remember(candidate, snapshot) { mutableStateOf(false) }
+                                            IconButton(onClick = { actions = true }) {
+                                                Icon(painterResource(R.drawable.ic_more),
+                                                    stringResource(R.string.file_actions_a11y, entry.name))
+                                            }
+                                            DropdownMenu(actions, { actions = false }) {
+                                                ActionMenuItem(stringResource(R.string.path_insert), R.drawable.ic_terminal) {
+                                                    actions = false
+                                                    onSendPath(candidate)
+                                                }
+                                                ActionMenuItem(stringResource(R.string.live_context_copy_path), R.drawable.ic_copy) {
+                                                    actions = false
+                                                    copyPath(candidate)
+                                                }
+                                            }
+                                        }
+                                    }
                                 })
                         }
                     }

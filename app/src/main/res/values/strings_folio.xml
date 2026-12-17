@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="folio_home">Workbench</string>
-    <string name="folio_collapse_header">Collapse workbench header</string>
-    <string name="folio_restore_header">Show workbench header</string>
+    <string name="folio_collapse_header">Focus mode</string>
+    <string name="folio_restore_header">Show workbench</string>
     <string name="folio_return_terminal">Return to terminal</string>
     <string name="folio_choose_environment">Choose environment</string>
     <string name="folio_new_shell">New shell</string>
     <string name="folio_index">Workspaces</string>
     <string name="folio_split">Browse beside this terminal</string>
     <string name="folio_full_files">Open full file browser</string>
-    <string name="folio_draft">Draft</string>
+    <string name="folio_draft">Draft command</string>
     <string name="folio_file_draft">Unsaved · %1$s</string>
     <string name="folio_type">Type</string>
     <string name="folio_device">Device</string>
@@ -22,8 +22,8 @@
     <string name="folio_remind_files">Pin Files for later</string>
     <string name="folio_instant">Try commands now</string>
     <string name="folio_sandbox">Android shell · app permissions · no download</string>
-    <string name="folio_build">Install Linux tools</string>
-    <string name="folio_vm">Run an isolated VM</string>
+    <string name="folio_build">Linux tools</string>
+    <string name="folio_vm">Alpine VM</string>
     <string name="folio_vm_description">Alpine Linux · separate kernel, packages and disk</string>
     <string name="folio_new_project">Choose an environment</string>
     <string name="folio_phone_hint">App permissions · no download</string>

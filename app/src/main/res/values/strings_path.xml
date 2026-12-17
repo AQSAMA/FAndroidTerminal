@@ -1,0 +1,5 @@
+<resources>
+    <string name="path_confirm">Insert path into the terminal?</string>
+    <string name="path_hint">Paste only this quoted path into the current program. Enter will not be pressed. Check that the right program is waiting for input.</string>
+    <string name="path_insert">Insert path</string>
+</resources>

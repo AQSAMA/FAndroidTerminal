@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.aqsama.fandroidterminal
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import io.github.aqsama.fandroidterminal.runtime.linux.ReadOnlyGuestFiles
 
 /**
@@ -42,10 +45,29 @@ internal val EditorDraft.canStartLiveDraft: Boolean
     get() = path == null && files.running == null && files.form == null && files.picker == null
 
 internal fun EditorDraft.startEditor(target: String, canonical: String, contents: String) {
+    files.resetEditorIdentity()
     files.page = 0
     files.offset = 0
     files.canonical = canonical
     text = contents
     baseline = contents
     path = target
+}
+
+/** One immutable rendered document, not a path to be read later. Keep this out of toString and saved state. */
+internal class LiveDraftCopySource(val identity: Any, val path: String, val text: String) {
+    fun matches(draft: EditorDraft): Boolean =
+        draft.files.editorIdentity === identity && draft.path == path && draft.text == text
+}
+
+internal class LiveDraftAndroidCopy(val picker: FilePicker, val source: LiveDraftCopySource) {
+    var writing by mutableStateOf(false)
+        private set
+
+    /** The picker result, even if delivered twice, can only be spent once. */
+    fun claim(draft: EditorDraft): Boolean {
+        if (writing || draft.files.androidCopy !== this || !source.matches(draft)) return false
+        writing = true
+        return true
+    }
 }

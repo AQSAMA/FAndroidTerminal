@@ -202,7 +202,7 @@
     <string name="installation_paused">Installation interrupted</string>
     <string name="terminal_text_size">Terminal text size</string>
     <string name="customize_quick_keys">Customize keys</string>
-    <string name="install_linux">Install Linux</string>
+    <string name="install_linux">Linux tools</string>
     <string name="download_mebibytes">%1$d MiB download</string>
     <string name="install_storage_required">Keep at least %1$d MiB of internal storage free.</string>
     <string name="install_named_distribution">Install %1$s</string>

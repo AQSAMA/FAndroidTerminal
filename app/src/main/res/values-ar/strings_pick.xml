@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="pick_android">صلاحيات التطبيق · بلا تنزيل</string>
-    <string name="pick_vm">جهاز افتراضي منفصل</string>
+    <string name="pick_vm">ألباين الافتراضي</string>
     <string name="pick_vm_summary">نواة مستقلة وقرص خاص وحزم منفصلة</string>
     <string name="pick_manage">تثبيت لينكس أو تغيير الإعدادات أو استعادة نسخة احتياطية</string>
     <string name="pick_switch_session">تبديل الجلسة</string>
@@ -21,5 +21,5 @@
     <string name="pick_columns">عرض المعاينة: نحو %1$d عمودًا</string>
     <string name="pick_owner_gone">لا توجد جلسة طرفية عادية قيد التشغيل في هذه البيئة. لم تتغير جلساتك الأخرى.</string>
     <string name="pick_resume_archived">استعادة جلسة PRoot هذه وهي قيد التشغيل</string>
-    <string name="new_shell_here">صدفة جديدة هنا</string>
+    <string name="new_shell_here">افتح طرفية هنا</string>
 </resources>

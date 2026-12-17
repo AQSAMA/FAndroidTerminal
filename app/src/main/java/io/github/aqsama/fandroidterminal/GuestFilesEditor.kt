@@ -41,15 +41,27 @@ internal fun GuestFilesEditor(
     close: () -> Unit = {},
     active: Boolean = true,
     reload: (() -> Unit)? = null,
+    androidCopy: ((LiveDraftCopySource) -> Unit)? = null,
 ) {
     val path = draft.path ?: return
     val state = draft.files
-    val writable = active && owners == 0 && busy == null && state.running == null
-    var validation by remember(path) { mutableStateOf<Int?>(null) }
+    val copyingToAndroid = state.androidCopy != null
+    val writable = active && owners == 0 && busy == null && state.running == null && !copyingToAndroid
+    val canSaveOriginal = writable && !state.conflict && draft.dirty
+    val identity = state.editorIdentity
+    var validation by remember(identity) { mutableStateOf<Int?>(null) }
     val rendered = draft.text
-    var confirmReload by remember(draft, path, rendered, writable) { mutableStateOf(false) }
+    fun stillShowingDraft() = state.editorIdentity === identity && draft.path == path && draft.text == rendered
+    fun saveOriginal() {
+        if (canSaveOriginal && stillShowingDraft()) save()
+    }
+    val canCopyToAndroid = active && !copyingToAndroid && state.running == null && state.picker == null && state.form == null
+    fun requestAndroidCopy() {
+        if (canCopyToAndroid) androidCopy?.invoke(LiveDraftCopySource(identity, path, rendered))
+    }
+    var confirmReload by remember(identity, rendered, writable) { mutableStateOf(false) }
     fun requestReload() {
-        if (!writable || reload == null || draft.path != path) return
+        if (!writable || reload == null || !stillShowingDraft()) return
         if (draft.dirty) confirmReload = true else reload()
     }
     if (confirmReload && writable && reload != null) {
@@ -59,7 +71,7 @@ internal fun GuestFilesEditor(
             confirmButton = {
                 TextButton(onClick = {
                     confirmReload = false
-                    if (draft.path == path && draft.text == rendered) reload()
+                    if (stillShowingDraft()) reload()
                 }) { Text(stringResource(R.string.live_draft_reload)) }
             },
             dismissButton = {
@@ -72,7 +84,7 @@ internal fun GuestFilesEditor(
     val pages = remember(path, rendered) { draftPages(rendered) }
     val pageIndex = state.page.coerceIn(0, pages.lastIndex)
     val page = pages[pageIndex]
-    var cursor by remember(draft, path, pageIndex) { mutableStateOf(TextFieldValue(page.slice(rendered),
+    var cursor by remember(identity, pageIndex) { mutableStateOf(TextFieldValue(page.slice(rendered),
         TextRange(state.offset.coerceIn(0, page.end - page.start)))) }
     val code = page.slice(rendered)
     val value = if (cursor.text == code) cursor else TextFieldValue(code, TextRange(state.offset.coerceIn(0, code.length)))
@@ -81,10 +93,10 @@ internal fun GuestFilesEditor(
         state.offset = 0
     }
     // A disposed split pane must not send a final IME update into its replacement.
-    val input = remember(draft, path, pageIndex, active) { DraftInput(active) }
+    val input = remember(identity, pageIndex, active) { DraftInput(active) }
     DisposableEffect(input) { onDispose { input.active = false } }
     fun edit(next: TextFieldValue) {
-        if (!input.active || state.running != null || draft.path != path) return
+        if (!input.active || state.editorIdentity !== identity || state.running != null || state.androidCopy != null || draft.path != path) return
         // Two IME edits may land before recomposition. The page offsets belong to the
         // immutable source that the editor displayed, not the preceding callback's draft.
         if (next.text != cursor.text || cursor.text != code) {
@@ -95,6 +107,7 @@ internal fun GuestFilesEditor(
                 else -> null
             }
             if (validation != null) return
+            if (draft.text != updated) state.androidCopyFeedback = null
             draft.text = updated
             state.notice = null
             val position = page.start + next.selection.end
@@ -107,46 +120,58 @@ internal fun GuestFilesEditor(
     Column(Modifier.widthIn(max = 920.dp).fillMaxSize().imePadding().padding(horizontal = 12.dp, vertical = 4.dp)
         .onPreviewKeyEvent {
             if (it.isCtrlPressed && it.key == Key.S && it.type == KeyEventType.KeyDown) {
-                if (writable && draft.dirty) save()
+                saveOriginal()
                 true
             } else false
         }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = close, enabled = state.running == null) {
+            IconButton(onClick = close, enabled = active && state.running == null && !copyingToAndroid) {
                 Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close_label))
             }
             Column(Modifier.weight(1f)) {
                 Text(path.substringAfterLast('/'), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleSmall.copy(textDirection = TextDirection.Ltr), fontFamily = FontFamily.Monospace)
-                Text(stringResource(if (draft.dirty) R.string.ff_dirty else R.string.ff_clean),
-                    color = if (draft.dirty) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                Text(stringResource(when {
+                    owners > 0 -> R.string.live_draft_memory_only
+                    state.conflict -> R.string.live_draft_conflict_label
+                    draft.dirty -> R.string.ff_dirty
+                    else -> R.string.ff_clean
+                }), color = if (draft.dirty) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (owners > 0) {
-                // Keep both exits in reach even with the IME up in a split pane.
-                if (browse != null) IconButton(onClick = browse) {
-                    Icon(painterResource(R.drawable.ic_files), stringResource(R.string.live_browse))
+            when {
+                owners > 0 && androidCopy != null -> FilledTonalButton(onClick = ::requestAndroidCopy,
+                    enabled = canCopyToAndroid, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                    Text(stringResource(R.string.live_draft_android_copy))
                 }
-                IconButton(onClick = terminal) {
-                    Icon(painterResource(R.drawable.ic_terminal), stringResource(R.string.return_to_terminal))
+                owners == 0 && state.conflict -> FilledTonalButton(onClick = copy, enabled = writable,
+                    contentPadding = PaddingValues(horizontal = 12.dp)) {
+                    Text(stringResource(R.string.ff_save_copy))
                 }
-            } else {
-                Button(onClick = save, enabled = writable && draft.dirty, contentPadding = PaddingValues(horizontal = 14.dp)) {
+                owners == 0 -> Button(onClick = ::saveOriginal, enabled = canSaveOriginal, contentPadding = PaddingValues(horizontal = 14.dp)) {
                     Text(stringResource(R.string.save_label))
                 }
             }
             Box {
                 var menu by remember { mutableStateOf(false) }
-                IconButton(onClick = { menu = true }) {
+                IconButton(onClick = { menu = true }, enabled = active && !copyingToAndroid) {
                     Icon(painterResource(R.drawable.ic_more), stringResource(R.string.file_actions_a11y, path.substringAfterLast('/')))
                 }
                 DropdownMenu(menu, { menu = false }) {
-                    ActionMenuItem(stringResource(R.string.ff_save_copy), R.drawable.ic_copy, writable) { menu = false; copy() }
-                    if (reload != null) ActionMenuItem(stringResource(R.string.live_draft_reload), R.drawable.ic_refresh, writable) {
+                    if (owners == 0 && !state.conflict) ActionMenuItem(stringResource(R.string.ff_save_copy), R.drawable.ic_copy, writable) {
+                        menu = false; copy()
+                    }
+                    if (owners == 0 && reload != null) ActionMenuItem(stringResource(R.string.live_draft_reload), R.drawable.ic_refresh, writable) {
                         menu = false
                         requestReload()
                     }
                     ActionMenuItem(stringResource(R.string.full_path), R.drawable.ic_info) { menu = false; pathInfo() }
+                    if (owners > 0) {
+                        if (browse != null) ActionMenuItem(stringResource(R.string.live_browse), R.drawable.ic_files) {
+                            menu = false; browse()
+                        }
+                        ActionMenuItem(stringResource(R.string.return_to_terminal), R.drawable.ic_terminal) { menu = false; terminal() }
+                    }
                 }
             }
         }
@@ -154,30 +179,39 @@ internal fun GuestFilesEditor(
             val limit = maxHeight * .42f
             Column(Modifier.fillMaxSize()) {
                 Column(Modifier.heightIn(max = limit).verticalScroll(rememberScrollState())) {
-                    if (owners > 0) {
+                    if (copyingToAndroid) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        SettingsHint(stringResource(R.string.live_draft_android_copying))
+                    } else if (owners > 0) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(R.string.live_draft_memory), Modifier.weight(1f),
+                            Text(stringResource(if (androidCopy == null) R.string.live_draft_memory else R.string.live_draft_android_policy),
+                                Modifier.weight(1f),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             TextButton(onClick = manage) { Text(stringResource(R.string.ff_sessions)) }
                         }
                     } else if (busy != null) {
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                         SettingsHint(busy)
-                    } else if (problem != null) {
-                        FileFeedback(problem, error = true)
+                    } else if (problem != null || state.conflict) {
+                        FileFeedback(problem ?: stringResource(R.string.ff_conflict), error = true)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilledTonalButton(onClick = copy, enabled = writable) { Text(stringResource(R.string.ff_save_copy)) }
+                            if (!state.conflict) FilledTonalButton(onClick = copy, enabled = writable) { Text(stringResource(R.string.ff_save_copy)) }
                             if (reload != null) TextButton(onClick = ::requestReload, enabled = writable) {
                                 Text(stringResource(R.string.live_draft_reload))
                             }
                         }
-                    } else if (notice != null) FileFeedback(notice, action = { state.notice = null })
+                    }
+                    if (!copyingToAndroid) state.androidCopyFeedback?.let {
+                        FileFeedback(stringResource(it), error = it != R.string.live_draft_android_saved,
+                            action = { state.androidCopyFeedback = null })
+                    }
+                    if (notice != null && busy == null && owners == 0) FileFeedback(notice, action = { state.notice = null })
                     validation?.let { FileFeedback(stringResource(it), true, { validation = null }) }
                 }
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     key(pageIndex) {
                         TextField(value, ::edit, modifier = Modifier.fillMaxWidth().weight(1f),
-                            readOnly = !active || state.running != null,
+                            readOnly = !active || state.running != null || copyingToAndroid,
                             textStyle = MaterialTheme.typography.bodyMedium.copy(
                                 fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, autoCorrectEnabled = false),

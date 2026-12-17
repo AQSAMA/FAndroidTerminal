@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="pick_android">App permissions · no download</string>
-    <string name="pick_vm">Separate VM</string>
+    <string name="pick_vm">Alpine VM</string>
     <string name="pick_vm_summary">Own kernel, private disk and separate packages</string>
     <string name="pick_manage">Install Linux, change settings or restore a backup</string>
     <string name="pick_switch_session">Switch session</string>

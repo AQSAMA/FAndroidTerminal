@@ -18,6 +18,13 @@ internal object InputReview {
         return Decision.Direct
     }
 
+    fun guestArgument(path: String): String? {
+        if (!path.startsWith('/') || path.length >= 4096 || path.any(Char::isISOControl) ||
+            path.split('/').drop(1).any { it == "." || it == ".." || it.isEmpty() } ||
+            paste(path, true) != Decision.Direct) return null
+        return quoteLiveGuestPath(path).takeIf { it.toByteArray().size <= 8192 }
+    }
+
     /** Reject user-info, hidden direction changes, platform schemes and malformed authorities.
      * A browser receives the same parsed ASCII URL whose host the user reviewed. */
     fun link(text: String): URI? {

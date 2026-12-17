@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="unkernel_title">آلة لينكس الافتراضية</string>
+    <string name="unkernel_title">ألباين الافتراضي</string>
     <string name="unkernel_summary">شغّل لينكس داخل جهاز افتراضي مستقل. تبقى الملفات والأدوات المثبّتة على قرصه الخاص، ولا يمكنه التحكم بأندرويد.</string>
     <string name="unkernel_packages">السماح بتنزيل حزم ألباين</string>
     <string name="unkernel_packages_hint">لهذه الجلسة فقط، يمكنك تثبيت أدوات لينكس وتحديثها من مستودع ألباين. تبقى بقية اتصالات الشبكة معطّلة.</string>

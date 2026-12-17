@@ -33,7 +33,7 @@ verify this APK on the phone. This is a checklist, not a record of completed tes
   and scrim dismiss it without hidden input leaking into the terminal. Test
   collapse and restore by button and a vertical drag on the session strip;
   reopen the activity to check the manual header choice survives.
-- Open **Files** above a live PRoot terminal. Switch to landscape, confirm the
+- Open **Files** below a live PRoot terminal. Switch to landscape, confirm the
   same session remains beside the folder, and try **New shell here** followed by
   **Edit in terminal** on a disposable text file. Confirm the command is not
   typed into the original process. Cancel once, then verify Editor, path and
@@ -43,7 +43,11 @@ verify this APK on the phone. This is a checklist, not a record of completed tes
   the keyboard open and in manually collapsed mode. Enter and direction keys in the guest stay in LTR
   order. In the Files preview, try a disposable filename with spaces and an
   apostrophe. Confirm Copy path never sends anything and Return to terminal
-  does not start a new shell or revive an archived one.
+  does not start a new shell or revive an archived one. In the split view, try
+  inserting that path from a row. Cancel first; confirm once in the named
+  disposable session and check quotation and that no Enter is sent. Then edit
+  a draft and Save Android copy. Verify cancellation, a stale picker result,
+  file contents and that changing the draft invalidates the saved-copy message.
 - Repeat the core journeys at narrow width, in landscape, with larger text,
   TalkBack, dark/light appearance and Arabic. Confirm navigation and labels
   mirror while ANSI cells, code and paths stay readable.

@@ -18,6 +18,7 @@ class WorkspaceState : ViewModel() {
     internal var unlockError by mutableStateOf<String?>(null)
     internal var backupResult by mutableStateOf<String?>(null)
 
+    internal val paints = io.github.aqsama.fandroidterminal.terminal.TerminalPaints()
     private var serviceGeneration: String? = null
     internal var lastOwner by mutableStateOf<SessionScope?>(null)
     internal val launchSlot = LaunchSlot()

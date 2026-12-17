@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import io.github.aqsama.fandroidterminal.runtime.linux.GuestDocumentId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -19,12 +20,13 @@ import java.nio.file.Files
 
 internal class GuestPickers(
     val importFile: () -> Unit, val export: (FileForm) -> Unit, val external: () -> Unit,
+    val copyDraftToAndroid: (LiveDraftCopySource) -> Unit,
 )
 
 /** Registrations stay mounted through live/read-only transitions. A result is one-shot,
  * tied to its original guest, service generation, path and direction, not the current row. */
 @Composable
-internal fun guestPickers(files: GuestFileWork): GuestPickers {
+internal fun guestPickers(files: GuestFileWork, active: Boolean): GuestPickers {
     val context = LocalContext.current
     val service = files.service
     val state = files.state
@@ -32,7 +34,7 @@ internal fun guestPickers(files: GuestFileWork): GuestPickers {
     val resolver = context.applicationContext.contentResolver
     val authority = context.packageName + ".documents"
     val scope = rememberCoroutineScope()
-    val unavailable = androidx.compose.ui.res.stringResource(R.string.external_browser_unavailable)
+    val unavailable = stringResource(R.string.external_browser_unavailable)
     fun failed() { state.problem = unavailable }
     fun request(path: String) = FilePicker(id, service.sessions.generation, service.launchGeneration, path)
     fun consume(external: Boolean = false, export: Boolean = false): FilePicker? {
@@ -43,6 +45,7 @@ internal fun guestPickers(files: GuestFileWork): GuestPickers {
         return pending
     }
     fun launch(picker: FilePicker, action: () -> Unit) {
+        if (state.androidCopy != null) return
         state.picker = picker
         try { action() }
         catch (_: Exception) { state.picker = null; failed() }
@@ -113,5 +116,6 @@ internal fun guestPickers(files: GuestFileWork): GuestPickers {
             launch(request(selected.path).copy(entry = entry)) { exporter.launch(entry.name) }
         },
         external = ::browse,
+        copyDraftToAndroid = rememberDraftAndroidCopy(files, active),
     )
 }

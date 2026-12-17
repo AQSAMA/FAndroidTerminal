@@ -201,7 +201,7 @@
     <string name="installation_paused">انقطع التثبيت</string>
     <string name="terminal_text_size">حجم نص الطرفية</string>
     <string name="customize_quick_keys">تخصيص المفاتيح</string>
-    <string name="install_linux">تثبيت Linux</string>
+    <string name="install_linux">أدوات لينكس</string>
     <string name="download_mebibytes">تنزيل بحجم %1$d MiB</string>
     <string name="install_storage_required">اترك مساحة داخلية خالية لا تقل عن %1$d MiB.</string>
     <string name="install_named_distribution">تثبيت %1$s</string>

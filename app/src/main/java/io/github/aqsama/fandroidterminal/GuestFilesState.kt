@@ -48,6 +48,10 @@ internal data class LiveFilesLocation(val guest: String, val generation: String,
  * callbacks, file listing, or sensitive saved-state bundle are held here. */
 internal class GuestFilesState {
     var canonical: String? = null
+    var editorIdentity by mutableStateOf(Any())
+    var conflict by mutableStateOf(false)
+    var androidCopy by mutableStateOf<LiveDraftAndroidCopy?>(null)
+    var androidCopyFeedback by mutableStateOf<Int?>(null)
     var page by mutableIntStateOf(0)
     var offset = 0
     var running by mutableStateOf<String?>(null)
@@ -123,6 +127,7 @@ internal class GuestFilesState {
         ticket++
         running = null
         canonical = null
+        resetEditorIdentity()
         page = 0
         offset = 0
         form = null
@@ -134,6 +139,13 @@ internal class GuestFilesState {
         revokeLiveReview()
         browsingLiveWithDraft = false
         clearFeedback()
+    }
+
+    fun resetEditorIdentity() {
+        editorIdentity = Any()
+        androidCopy = null
+        androidCopyFeedback = null
+        conflict = false
     }
 }
 
@@ -152,6 +164,7 @@ internal class GuestFileWork(
         reload: Boolean = false,
         success: Int? = null,
         completed: () -> Unit = {},
+        originalDraft: Boolean = false,
         work: (GuestFiles) -> Unit,
     ) {
         if (state.running != null) return
@@ -169,7 +182,10 @@ internal class GuestFileWork(
                     completed()
                 }
                 is CancellationException -> state.problem = app.getString(R.string.operation_cancelled)
-                is GuestFileChanged -> state.problem = app.getString(if (draft.path == null) R.string.ff_changed else R.string.ff_conflict)
+                is GuestFileChanged -> {
+                    if (originalDraft && draft.path != null) state.conflict = true
+                    state.problem = app.getString(if (state.conflict) R.string.ff_conflict else R.string.ff_changed)
+                }
                 else -> state.problem = failure.message ?: app.getString(R.string.boundary_failed)
             }
         }
@@ -187,11 +203,12 @@ internal class GuestFileWork(
     }
 
     fun closeEditor() {
-        if (state.running != null) return
+        if (state.running != null || state.androidCopy != null) return
         draft.path = null
         draft.baseline = ""
         draft.text = ""
         state.canonical = null
+        state.resetEditorIdentity()
         state.form = null
         state.clearFeedback()
         state.revision++
@@ -200,6 +217,7 @@ internal class GuestFileWork(
     /** Only after explicit confirmation. Don't clear a draft until the admitted
      * read succeeds; a failed or cancelled reload keeps even the cursor intact. */
     fun reloadDraft() {
+        if (state.androidCopy != null) return
         val path = draft.path ?: return
         val expected = state.canonical ?: return
         val edits = draft.text
@@ -208,10 +226,11 @@ internal class GuestFileWork(
             if (draft.path == path && state.canonical == expected && draft.text == edits) {
                 draft.startEditor(path, expected, contents)
             }
-        }) { guest -> contents = guest.readDraft(path, expected) }
+        }, originalDraft = true) { guest -> contents = guest.readDraft(path, expected) }
     }
 
     fun save(copy: String? = null) {
+        if (state.androidCopy != null || copy == null && state.conflict) return
         val path = draft.path ?: return
         val expected = state.canonical
         val baseline = draft.baseline
@@ -220,7 +239,7 @@ internal class GuestFileWork(
             completed = {
                 if (copy != null) state.form = null
                 else if (draft.path == path && draft.baseline == baseline) draft.baseline = text
-            }) { guest ->
+            }, originalDraft = copy == null) { guest ->
             if (copy == null) guest.saveDraft(path, expected, baseline, text)
             else guest.putFile(copy, text.byteInputStream())
         }

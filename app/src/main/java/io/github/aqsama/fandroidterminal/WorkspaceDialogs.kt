@@ -137,13 +137,13 @@ internal fun Overlays(controller: WorkspaceController, workspace: WorkspaceState
                 controller.preferences.snippetList, owner?.status?.collectAsStateWithLifecycle()?.value == SessionStatus.Running, dismiss,
                 { owner?.let { controller.overlay = Overlay.ComposeCommand(it.id) } },
                 { dismiss(); controller.navigator.push(Screen.TerminalBehavior) },
-                { command -> owner?.let { controller.overlay = Overlay.Send(it.id, command, run = true, fromDraft = false) } },
+                { command -> owner?.let { controller.overlay = Overlay.Send(it, command, run = true, fromDraft = false) } },
                 launchers = { dismiss(); controller.navigator.push(Screen.Launchers) }, authority = owner?.executionIdentity)
         }
         is Overlay.ComposeCommand -> if (selected != null && overlay.sessionId == selected.id) {
             CommandDraftSheet(workspace.command(selected.id), controller.identity(selected),
                 selected.status.collectAsStateWithLifecycle().value == SessionStatus.Running, dismiss, selected.executionIdentity) { command ->
-                controller.overlay = Overlay.Send(selected.id, command, run = true, fromDraft = true)
+                controller.overlay = Overlay.Send(selected, command, run = true, fromDraft = true)
             }
         } else LaunchedEffect(overlay) { dismiss() }
         Overlay.Licenses -> {
@@ -192,14 +192,16 @@ internal fun Overlays(controller: WorkspaceController, workspace: WorkspaceState
                 })
         }
         is Overlay.Send -> {
-            val target = controller.session(overlay.sessionId)
-            val canSend = target?.status?.collectAsStateWithLifecycle()?.value == SessionStatus.Running
-            val previewLimit = if (overlay.run) 16384 else 1000
+            val target = controller.session(overlay.sessionId)?.takeIf { it === overlay.owner && it === selected && !it.archived }
+            val canSend = target?.status?.collectAsStateWithLifecycle()?.value == SessionStatus.Running &&
+                (!overlay.path || controller.navigator.current == Screen.Terminal)
+            val previewLimit = if (overlay.run || overlay.path) 16384 else 1000
             AlertDialog(onDismissRequest = dismiss,
-                title = { Text(stringResource(if (!overlay.run) R.string.paste_multiple_lines else if (overlay.fromDraft) R.string.run_command else R.string.run_saved_command)) },
+                title = { Text(stringResource(if (overlay.path) R.string.path_confirm else if (!overlay.run) R.string.paste_multiple_lines else if (overlay.fromDraft) R.string.run_command else R.string.run_saved_command)) },
                 text = {
                     Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (target != null) CommandAuthority(target.executionIdentity)
+                        if (overlay.path) Text(stringResource(R.string.path_hint), style = MaterialTheme.typography.bodyMedium)
                         Text(target?.let(controller::identity) ?: stringResource(R.string.no_selected_session), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                         Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
                             Text(overlay.text.take(previewLimit), Modifier.fillMaxWidth().padding(12.dp), fontFamily = FontFamily.Monospace,
@@ -208,7 +210,7 @@ internal fun Overlays(controller: WorkspaceController, workspace: WorkspaceState
                         if (overlay.text.length > previewLimit) Text(stringResource(R.string.paste_preview_truncated, previewLimit, overlay.text.length), style = MaterialTheme.typography.bodySmall)
                     }
                 },
-                confirmButton = { Button(enabled = canSend, onClick = { controller.send(overlay, workspace) }) { Text(stringResource(if (overlay.run) R.string.run_label else R.string.paste_label)) } },
+                confirmButton = { Button(enabled = canSend, onClick = { controller.send(overlay, workspace) }) { Text(stringResource(if (overlay.path) R.string.path_insert else if (overlay.run) R.string.run_label else R.string.paste_label)) } },
                 dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel_label)) } })
         }
     }

@@ -78,6 +78,42 @@ Host resources were shared; these medians are observations, not performance guar
   dimensions, input, control signals and exit status. Injecting 64 grant and 64 fork failures
   previously grew the host descriptor count by 128; the rebuilt path had zero net growth.
 
+## First paired Android run: checkpoint 61962e3
+
+[Run 84, device job](https://github.com/AQSAMA/FAndroidTerminal/actions/runs/49935495951/job/153910028972)
+completed [four matched trials](../tests/perf/README.md) on a single disposable
+Pixel 6 profile, x86_64 API 35, 60 Hz, both builds Debug. The base above and
+`61962e31a83f2d5f3f83ad51278830b514178add` ran ABBA. The subsequent functional
+suite failed one test: immediate keyboard reopening after Back. These are not
+results for any newer UI, a physical phone, or a release APK.
+
+| Visible response, including PixelCopy | Per side | Main median / p95 ms | Checkpoint median / p95 ms |
+| --- | ---: | ---: | ---: |
+| New shell, tap + to synthetic command output | 20 | 630.5 / 943.1 | 652.7 / 853.7 |
+| Tap another session | 40 | 270.5 / 404.9 | 227.5 / 332.8 |
+| Ctrl+Tab with IME | 20 | 115.4 / 168.2 | 100.0 / 139.5 |
+| Hardware key echo | 20 | 89.7 / 101.5 | 51.9 / 75.7 |
+| InputConnection commit echo | 20 | 82.9 / 96.8 | 53.6 / 89.1 |
+| Readback cost during key tests | 40 | 53.3 / 64.3 | 23.5 / 53.8 |
+
+The new-shell median was **worse**. Readback cost differed substantially:
+do not subtract percentiles or interpret these as pure input latency. Neither
+build required an IME reopen across the 24 Ctrl+Tab trials including warmups.
+
+Separate, unprobed app-window frame durations:
+
+| Activity | Main median / p95 ms | Checkpoint median / p95 ms | Main / checkpoint over deadline |
+| --- | ---: | ---: | ---: |
+| Opening and hiding the IME | 173.4 / 258.9 | 139.2 / 260.3 | 160/161 (99.4%) / 192/216 (88.9%) |
+| Burst typing | 106.6 / 155.3 | 91.7 / 136.1 | 265/273 (97.1%) / 246/276 (89.1%) |
+| Switching | 116.8 / 185.6 | 54.5 / 139.7 | 87.7–94.2% / 67.9–70.6% |
+
+For switching, 334/381 and 358/527 frames missed their deadlines and
+25 and 14 had nonpositive budgets, respectively. The bounds account for all
+unclassified frames. No listener reports were lost. These are app-window
+deadline misses, not compositor drop counts. Both builds missed most deadlines
+on this emulator; these results do not establish smoothness on a phone.
+
 ### Android acceptance still required
 
 Use [the phone checklist](phone-acceptance.md). Compare the same build type, device,

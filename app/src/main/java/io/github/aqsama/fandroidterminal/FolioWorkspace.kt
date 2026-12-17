@@ -2,8 +2,6 @@
 package io.github.aqsama.fandroidterminal
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -21,7 +19,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalFocusManager
@@ -37,7 +34,7 @@ import io.github.aqsama.fandroidterminal.runtime.ExecutionMode
 import io.github.aqsama.fandroidterminal.sessions.SessionStatus
 
 /**
- * The folder and session index unfold above (or beside) one continuous emulator slot.
+ * The folder and session index unfold below (or beside) one continuous emulator slot.
  * Only the seam handles vertical drags. Settle on release, never reflow the VT on every
  * pointer move. Files are browser locations, not guesses about the shell's current directory.
  */
@@ -117,7 +114,9 @@ internal fun FolioWorkspace(
     BackHandler(enabled = page != StudioMode.Default && !WindowInsets.isImeVisible) { home() }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= 700.dp || (maxWidth >= 620.dp && maxHeight < 480.dp)
+        // Never reparent a focused file editor or picker on an IME-only resize.
+        // At 620dp the narrowest side pane still leaves a 327dp terminal.
+        val wide = maxWidth >= 620.dp
         val focus = mode == StudioMode.Focus
         val pane = mode == StudioMode.Sessions || mode == StudioMode.Files
         val side = wide && !focus
@@ -130,8 +129,8 @@ internal fun FolioWorkspace(
             visibleSessions = if (mode == StudioMode.Sessions && !tools) model.tabs.size else null,
             hasArchive = model.sessionCount > model.tabs.size, expanded = expandedPane, editing = editing)
         val colors = MaterialTheme.colorScheme
-        val titleColor = if (mode == StudioMode.Default) colors.primaryContainer else colors.surface
-        val titleInk = if (mode == StudioMode.Default) colors.onPrimaryContainer else colors.onSurface
+        val titleColor = if (side && mode == StudioMode.Default) colors.primaryContainer else colors.surface
+        val titleInk = if (side && mode == StudioMode.Default) colors.onPrimaryContainer else colors.onSurface
         val sessionsPane: @Composable ((() -> Unit)?) -> Unit = { close ->
             Surface(Modifier.fillMaxSize(), color = colors.surface) {
                 Box(Modifier.fillMaxSize().onFocusChanged { browserFocus = it.hasFocus }.focusGroup()) {
@@ -143,7 +142,7 @@ internal fun FolioWorkspace(
             when (mode) {
                 StudioMode.Files -> {
                     if (guestId != null) {
-                        FolioPaneTitle(stringResource(R.string.files_label), ::home, current?.environmentName) {
+                        FolioPaneTitle(stringResource(R.string.files_label), ::home, current.environmentName) {
                             IconButton(actions.openFiles) {
                                 Icon(painterResource(R.drawable.ic_focus), stringResource(R.string.folio_full_files))
                             }
@@ -156,7 +155,7 @@ internal fun FolioWorkspace(
                 StudioMode.Sessions -> sessionsPane(::home)
                 StudioMode.Default -> {
                     if (!short && !shortWide) {
-                        FolioMasthead(model, actions, side, ::browse, openTools = { openDirectory(true) })
+                        WideShortcuts(model, actions, ::browse)
                     }
                     if (side) sessionsPane(null)
                 }
@@ -171,12 +170,10 @@ internal fun FolioWorkspace(
                 VerticalDivider(color = colors.outlineVariant)
             }
             Column(Modifier.weight(1f).fillMaxHeight()) {
-                if (!side && !focus) {
-                    CompositionLocalProvider(LocalContentColor provides titleInk) {
-                        Column(if (pane) Modifier.fillMaxWidth().height(panelHeight) else Modifier.fillMaxWidth()) { panel() }
-                    }
-                }
-                FolioSeam(model, actions, mode, side, short, shortWide, seamWidth,
+                val tray = pane && !side
+                val shelf = !side && !short && mode == StudioMode.Default
+                val seam: @Composable () -> Unit = {
+                    FolioSeam(model, actions, mode, side, short, shortWide, seamWidth,
                     ::home, ::index, ::browse,
                     resize = if (pane && !side && !editing) ({ expandedPane = !expandedPane }) else null,
                     expanded = expandedPane,
@@ -189,6 +186,8 @@ internal fun FolioWorkspace(
                             else -> index()
                         }
                     })
+                }
+                if (!tray) seam()
                 // Keep this one call site even across compact/expanded width and IME changes.
                 Box(Modifier.weight(1f).fillMaxWidth().background(model.canvas)) {
                     // Ownership is synchronous with composition; no stale focus latch on Back.
@@ -203,7 +202,14 @@ internal fun FolioWorkspace(
                         }.semantics { contentDescription = resume })
                     }
                 }
-                if (!focus && (!pane || side) && !short && !shortWide && current?.entry?.status == SessionStatus.Running) {
+                if (tray) {
+                    seam()
+                    CompositionLocalProvider(LocalContentColor provides titleInk) {
+                        Column(Modifier.fillMaxWidth().height(panelHeight)) { panel() }
+                    }
+                } else if (shelf) {
+                    FolioDock(model, actions, ::index, ::browse, openTools = { openDirectory(true) })
+                } else if (side && !shortWide && current?.entry?.status == SessionStatus.Running) {
                     FolioKeyboardShelf(actions) {
                         if (browserFocus) focusManager.clearFocus(force = true)
                         actions.keyboard()
@@ -233,8 +239,8 @@ internal fun folioPaneHeight(
 }
 
 @Composable
-private fun FolioMasthead(
-    model: StudioModel, actions: StudioActions, side: Boolean, browse: () -> Unit, openTools: () -> Unit,
+private fun WideShortcuts(
+    model: StudioModel, actions: StudioActions, browse: () -> Unit,
 ) {
     val tab = model.current
     val id = tab?.entry?.environmentId
@@ -243,7 +249,6 @@ private fun FolioMasthead(
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val scale = LocalDensity.current.fontScale
         val compact = maxWidth < 386.dp * scale
-        val labelNew = maxWidth >= 460.dp * scale
         Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 when {
@@ -287,26 +292,15 @@ private fun FolioMasthead(
                         }
                     }
                 }
-                // Large screens already have the same Tools tab and New control in the directory.
-                if (!side) {
-                    Row(Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clip(MaterialTheme.shapes.medium)
-                        .clickable(role = Role.Button, onClick = openTools).padding(horizontal = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        if (!compact) Icon(painterResource(R.drawable.ic_tools), null, Modifier.size(19.dp))
-                        Text(stringResource(R.string.tools_label), style = MaterialTheme.typography.labelLarge)
-                    }
-                    FolioNewShell(model, actions, filled = true, labeled = labelNew)
-                }
             }
             if (firstShell && operation == null) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     if (model.supportsIntegrated) {
-                        FolioShortcut(R.drawable.ic_environments, R.string.install_linux, R.string.folio_recommended,
+                        FolioShortcut(R.drawable.ic_environments, R.string.folio_setup_linux, R.string.folio_recommended,
                             Modifier.weight(1f), showIcon = !compact) { actions.navigate(Screen.Environments) }
                         FolioDivider()
                     }
-                    FolioShortcut(R.drawable.ic_guest_vm, R.string.folio_offline_vm, R.string.folio_vm_optional,
+                    FolioShortcut(R.drawable.ic_guest_vm, R.string.folio_start_vm, R.string.folio_vm_optional,
                         Modifier.weight(1.08f), showIcon = !compact || !model.supportsIntegrated) {
                         actions.navigate(Screen.Unkernel)
                     }
@@ -342,7 +336,7 @@ private fun folioAuthority(tab: WorkspaceTab): String = when (tab.entry.mode) {
     else -> ltr(tab.entry.mode.authority)
 }
 
-/** An index-tab silhouette physically joins the selected session to the terminal below it. */
+/** The session band is also the boundary of the lower tray. */
 @Composable
 private fun FolioSeam(
     model: StudioModel, actions: StudioActions, mode: StudioMode, side: Boolean, short: Boolean, shortWide: Boolean, width: Dp,
@@ -353,9 +347,9 @@ private fun FolioSeam(
     val homePage = mode == StudioMode.Default
     val tab = model.current
     val flat = side || short
-    val compactBar = flat || !homePage
-    val roomForName = width >= (if (focus) 504.dp else 448.dp)
-    val ink = if (compactBar) model.ink else MaterialTheme.colorScheme.onPrimaryContainer
+    val dock = homePage && !side && !short
+    val roomForName = width >= (if (focus) 504.dp else 400.dp) * LocalDensity.current.fontScale
+    val ink = model.ink
     val threshold = with(LocalDensity.current) { 30.dp.toPx() }
     var drag by remember { mutableFloatStateOf(0f) }
     val gesture = rememberDraggableState { delta -> drag += delta }
@@ -366,7 +360,9 @@ private fun FolioSeam(
     }.orEmpty()
     val sessionLabel = tab?.let { stringResource(R.string.session_tab_a11y, title, it.environmentName) } ?: title
     val environment = tab?.environmentName
-    val authority = tab?.let { folioAuthority(it) }.orEmpty()
+    val firstPhone = dock && model.firstRun && tab?.entry?.mode == ExecutionMode.Android
+    val authority = if (firstPhone) stringResource(R.string.folio_phone_hint)
+        else tab?.let { folioAuthority(it) }.orEmpty()
     val countLabel = stringResource(R.string.folio_session_count, model.sessionCount)
     val homeLabel = stringResource(R.string.folio_return_terminal)
     val focusLabel = stringResource(R.string.folio_collapse_header)
@@ -375,27 +371,23 @@ private fun FolioSeam(
     // terminal to a privileged provider or a different guest; those need the full index.
     // One service-generation-scoped ordering feeds both the full index and this shortcut.
     val peer = if (focus || homePage) model.previousPeer(model.recent) else null
-    val chrome = remember { Animatable(1f) }
-    LaunchedEffect(mode) {
-        // Only the seam pigments fade. Layout settles on one frame; no IME or grid-size animation.
-        chrome.snapTo(.86f)
-        chrome.animateTo(1f, tween(155))
-    }
+    // No full-width alpha layer or transitional frames on IME entry / exit.
+    val pocket = dock && width < 448.dp * LocalDensity.current.fontScale &&
+        tab?.entry?.mode?.needsProvider != true
     CompositionLocalProvider(LocalContentColor provides ink) {
         Row(
             Modifier.fillMaxWidth()
-                .then(if (compactBar) Modifier.background(model.canvas) else Modifier)
+                .background(model.canvas)
                 .draggable(state = gesture, orientation = Orientation.Vertical, enabled = (!flat || focus) && !model.typing,
                     onDragStarted = { drag = 0f },
                     onDragStopped = { velocity ->
                         if (drag < -threshold || velocity < -900f) {
                             when {
                                 homePage -> collapse()
-                                expanded && resize != null -> resize()
-                                !focus -> home()
+                                resize != null && !expanded -> resize()
                             }
                         } else if (drag > threshold || velocity > 900f) {
-                            if (resize != null && !expanded) resize() else pullDown()
+                            if (resize != null && expanded) resize() else pullDown()
                         }
                     }),
             verticalAlignment = Alignment.CenterVertically,
@@ -405,33 +397,31 @@ private fun FolioSeam(
             } else if (!homePage && resize == null) IconButton(home) {
                 Icon(painterResource(R.drawable.ic_terminal), homeLabel)
             }
-            val shoulder = if (compactBar) Modifier else Modifier.folioShoulder(model.canvas)
             CompositionLocalProvider(LocalContentColor provides model.ink) {
-                Box(Modifier.weight(1f).then(shoulder)
+                Box(Modifier.weight(1f)
                     .combinedClickable(role = Role.Button,
                         onClickLabel = if (mode == StudioMode.Sessions) homeLabel else switchLabel,
                         onClick = index, onLongClickLabel = actionsLabel, onLongClick = actions.more)
                     .semantics {
                         contentDescription = sessionLabel
-                        stateDescription = if (compactBar) "$authority · $status" else "$authority · $status · $countLabel"
+                        stateDescription = "$authority · $status · $countLabel"
                     }
                     .heightIn(min = 48.dp)
                     .padding(start = if (focus || !homePage && resize == null) 0.dp else 12.dp,
-                        end = if (compactBar) 2.dp else 34.dp, top = 5.dp, bottom = 5.dp)
-                    .graphicsLayer { alpha = chrome.value },
+                        end = 2.dp, top = 5.dp, bottom = 5.dp),
                     contentAlignment = Alignment.CenterStart) {
                     if (tab == null) Text(title, style = MaterialTheme.typography.titleSmall)
-                    else if (compactBar) FolioCompactTab(tab, status, authority)
-                    else FolioSessionTab(tab, status, authority, countLabel, model.firstRun && model.progress == null)
+                    else if (pocket || firstPhone) FolioPocketTab(tab, status, authority, firstPhone)
+                    else FolioCompactTab(tab, status, authority)
                 }
             }
             if (resize != null) {
                 val label = stringResource(if (expanded) R.string.folio_more_terminal else R.string.folio_more_browser)
                 IconButton(resize, modifier = Modifier.testTag("resize-pane")) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (!expanded) Box(Modifier.width(22.dp).height(2.dp).background(model.ink))
-                        Icon(painterResource(if (expanded) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down), label)
                         if (expanded) Box(Modifier.width(22.dp).height(2.dp).background(model.ink))
+                        Icon(painterResource(if (expanded) R.drawable.ic_chevron_down else R.drawable.ic_chevron_up), label)
+                        if (!expanded) Box(Modifier.width(22.dp).height(2.dp).background(model.ink))
                     }
                 }
             }
@@ -444,24 +434,51 @@ private fun FolioSeam(
             if (peer != null && environment != null) {
                 val open = stringResource(R.string.folio_back_peer, peer.title, environment)
                 Row(Modifier.testTag("session-" + peer.id)
-                    .widthIn(min = 48.dp, max = if (roomForName) 112.dp else 48.dp)
+                    .widthIn(min = 48.dp, max = if (roomForName && !pocket) 112.dp else if (roomForName) 92.dp else 48.dp)
                     .heightIn(min = 48.dp).clip(MaterialTheme.shapes.medium)
-                    .clickable(role = Role.Button, onClickLabel = open) { actions.select(peer.id) }
+                    .combinedClickable(role = Role.Button, onClickLabel = open, onClick = { actions.select(peer.id) },
+                        onLongClickLabel = switchLabel, onLongClick = index)
                     .semantics { contentDescription = open }
                     .padding(horizontal = 8.dp), horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(painterResource(R.drawable.ic_peer_swap), null, Modifier.size(20.dp))
-                    if (roomForName) Text(peer.title, Modifier.padding(start = 6.dp),
+                    if (roomForName && !dock) Text(peer.title, Modifier.padding(start = 6.dp),
                         style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            if (focus || short && homePage) FolioNewShell(model, actions)
-            if (homePage && tab != null) {
+            if (focus || homePage && !side) FolioNewShell(model, actions)
+            if (homePage && tab != null && !dock) {
                 IconButton(collapse) { Icon(painterResource(R.drawable.ic_focus), focusLabel, Modifier.size(22.dp)) }
             }
             if (!focus || roomForName) IconButton(actions.more) {
                 Icon(painterResource(R.drawable.ic_more), actionsLabel)
             }
+        }
+    }
+}
+
+/** Compact, ordinary sessions only. Elevated identities get their own full-width label. */
+@Composable
+private fun FolioPocketTab(tab: WorkspaceTab, status: String, authority: String, firstPhone: Boolean) {
+    val small = MaterialTheme.typography.labelMedium
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            SessionStatusMark(tab.entry.status, announce = false)
+            Text(if (firstPhone) "${tab.entry.title} · ${tab.environmentName}" else tab.entry.title,
+                Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (tab.entry.status != SessionStatus.Running) {
+                Text(status, style = small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(16.dp))
+        }
+        if (firstPhone) Text(authority, style = small)
+        else Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(tab.environmentName, Modifier.weight(1f, fill = false), style = small, maxLines = 1,
+                overflow = TextOverflow.Ellipsis)
+            Text(" · ", style = small)
+            Text(authority, style = small, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -496,57 +513,11 @@ private fun FolioStatus(tab: WorkspaceTab, status: String) {
     }
 }
 
-/** A renamed shell cannot replace (or hide) the execution context. The whole
- * shoulder, including the visible session count, is one switcher target. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FolioSessionTab(
-    tab: WorkspaceTab, status: String, authority: String, countLabel: String, firstRun: Boolean,
-) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val scale = LocalDensity.current.fontScale
-        val stacked = maxWidth < 181.dp * scale || tab.entry.mode.needsProvider
-        val showGuest = !firstRun || tab.entry.mode != ExecutionMode.Android
-        val showIcon = maxWidth >= 213.dp * scale && showGuest
-        val nameWidth = (maxWidth - if (showIcon) 26.dp else 0.dp) * .52f
-        val detail = MaterialTheme.typography.labelMedium
-        Column {
-            if (stacked && showGuest) Text(tab.environmentName, style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (showIcon) Icon(painterResource(contextIcon(tab.distribution)), null, Modifier.size(19.dp))
-                if (!stacked && showGuest) {
-                    Text(tab.environmentName, Modifier.widthIn(max = nameWidth),
-                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("·", style = MaterialTheme.typography.titleSmall)
-                }
-                Text(tab.entry.title, Modifier.weight(1f, fill = false),
-                    style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (stacked && !tab.entry.mode.needsProvider) Text(authority, style = detail)
-            }
-            if (tab.entry.mode.needsProvider) Text(authority, style = detail, fontWeight = FontWeight.SemiBold)
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.align(Alignment.CenterVertically), horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    if (!stacked) Text(authority, style = detail)
-                    FolioStatus(tab, status)
-                }
-                Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically) {
-                    Text(countLabel, style = detail, fontWeight = FontWeight.Bold)
-                    Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(16.dp))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FolioNewShell(model: StudioModel, actions: StudioActions, filled: Boolean = false, labeled: Boolean = false) {
+private fun FolioNewShell(model: StudioModel, actions: StudioActions) {
     val newShell = stringResource(if (model.blockedShell) R.string.folio_choose_environment else R.string.folio_new_shell)
     val chooser = stringResource(R.string.folio_choose_environment)
-    val primary = MaterialTheme.colorScheme.primary
-    val ink = if (filled) MaterialTheme.colorScheme.onPrimary else LocalContentColor.current
+    val ink = LocalContentColor.current
     Box(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).testTag("new-session").clip(MaterialTheme.shapes.medium)
         .combinedClickable(enabled = model.canOpen, role = Role.Button,
             onClickLabel = newShell, onClick = { if (model.blockedShell) actions.chooseSession() else actions.newSession(model.current?.entry?.environmentId) },
@@ -555,15 +526,8 @@ private fun FolioNewShell(model: StudioModel, actions: StudioActions, filled: Bo
             contentDescription = newShell
             if (model.canOpen) customActions = listOf(CustomAccessibilityAction(chooser) { actions.chooseSession(); true })
         }, contentAlignment = Alignment.Center) {
-        Row(Modifier.defaultMinSize(minWidth = 40.dp, minHeight = 40.dp)
-            .then(if (filled) Modifier.background(primary.copy(alpha = if (model.canOpen) 1f else .34f),
-                MaterialTheme.shapes.medium) else Modifier).padding(horizontal = if (labeled) 10.dp else 0.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-            Icon(painterResource(R.drawable.ic_add), null, Modifier.size(if (labeled) 18.dp else 24.dp),
-                tint = ink.copy(alpha = if (model.canOpen) 1f else .38f))
-            if (labeled) Text(stringResource(R.string.directory_new), Modifier.padding(start = 4.dp),
-                color = ink, style = MaterialTheme.typography.labelLarge)
-        }
+        Icon(painterResource(R.drawable.ic_add), null, Modifier.size(24.dp),
+            tint = ink.copy(alpha = if (model.canOpen) 1f else .38f))
     }
 }
 
@@ -602,6 +566,110 @@ private fun FolioLabelButton(
     }
 }
 
+/**
+ * Four work destinations flank the keyboard. The terminal is the document, not
+ * a dashboard: the dock yields to IME keys or a transient lower pane in place.
+ * No extra navigation stack for switching between a file, a shell and a tool.
+ */
+@Composable
+private fun FolioDock(
+    model: StudioModel, actions: StudioActions, sessions: () -> Unit, files: () -> Unit, openTools: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val tab = model.current
+    val guest = tab?.entry?.environmentId
+    val android = tab?.entry?.mode == ExecutionMode.Android
+    val typing = tab?.entry?.status == SessionStatus.Running
+    val onboarding = model.firstRun && android && model.progress == null
+    val compactText = LocalDensity.current.fontScale > 1.18f
+    val draft = stringResource(R.string.write_command)
+    val type = stringResource(R.string.show_keyboard)
+    Surface(color = colors.surfaceContainer, contentColor = colors.onSurface) {
+        Column(Modifier.fillMaxWidth()) {
+            val progress = model.progress
+            if (progress != null) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button,
+                    onClickLabel = stringResource(R.string.view_operation)) { actions.navigate(Screen.Environments) }
+                    .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Text(progress, Modifier.padding(horizontal = 10.dp), maxLines = 2,
+                        overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+                }
+            } else if (model.firstRun && android) {
+                Surface(color = colors.primaryContainer, contentColor = colors.onPrimaryContainer) {
+                    Row(Modifier.fillMaxWidth().padding(start = 6.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        if (model.supportsIntegrated) {
+                            FolioShortcut(R.drawable.ic_environments, R.string.folio_setup_linux, R.string.folio_recommended,
+                                Modifier.weight(1f), showIcon = false) { actions.navigate(Screen.Environments) }
+                            FolioDivider()
+                        }
+                        FolioShortcut(R.drawable.ic_guest_vm, R.string.folio_start_vm, R.string.folio_vm_optional,
+                            Modifier.weight(1.08f), showIcon = !model.supportsIntegrated) { actions.navigate(Screen.Unkernel) }
+                        IconButton(actions.dismissHint) {
+                            Icon(painterResource(R.drawable.ic_close), stringResource(R.string.dismiss_linux_hint))
+                        }
+                    }
+                }
+            }
+            if (guest != null && model.draftName != null) {
+                Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = actions.openFiles)
+                    .heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(18.dp))
+                    Text(stringResource(R.string.folio_file_draft, ltr(model.draftName)),
+                        Modifier.weight(1f).padding(horizontal = 8.dp), style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(18.dp))
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                DockItem(R.drawable.ic_list, R.string.sessions_label, model.sessionCount.toString(), sessions)
+                if (guest != null) DockItem(R.drawable.ic_files, R.string.files_label, click = files)
+                else if (onboarding && typing) DockItem(R.drawable.ic_edit, R.string.folio_write, click = actions.draft)
+                else if (model.supportsIntegrated) DockItem(R.drawable.ic_environments, R.string.folio_linux) {
+                    actions.navigate(Screen.Environments)
+                } else DockItem(R.drawable.ic_guest_vm, R.string.folio_vm) { actions.navigate(Screen.Unkernel) }
+                Box(Modifier.weight(1f).heightIn(min = 56.dp).clip(RoundedCornerShape(22.dp))
+                    .background(if (typing) colors.primary else colors.surfaceVariant)
+                    .combinedClickable(enabled = typing, role = Role.Button,
+                        onClickLabel = type, onClick = actions.keyboard, onLongClickLabel = draft, onLongClick = actions.draft)
+                    .semantics {
+                        contentDescription = type
+                        if (typing) customActions = listOf(CustomAccessibilityAction(draft) { actions.draft(); true })
+                    }, contentAlignment = Alignment.Center) {
+                    val tint = if (typing) colors.onPrimary else colors.onSurfaceVariant.copy(alpha = .38f)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(painterResource(R.drawable.ic_keyboard), null, Modifier.size(23.dp), tint = tint)
+                        Text(stringResource(R.string.folio_type), style = MaterialTheme.typography.labelMedium, color = tint)
+                    }
+                }
+                if (guest != null) DockItem(R.drawable.ic_download,
+                    if (compactText) R.string.folio_pkgs else R.string.packages_title) { actions.navigate(Screen.Packages(guest)) }
+                else DockItem(R.drawable.ic_commands, R.string.folio_saved, click = actions.commands)
+                DockItem(R.drawable.ic_tools, R.string.tools_label, click = openTools)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.DockItem(icon: Int, label: Int, count: String? = null, click: () -> Unit) {
+    Column(Modifier.weight(1f).heightIn(min = 56.dp).clip(MaterialTheme.shapes.medium)
+        .clickable(role = Role.Button, onClick = click),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            Icon(painterResource(icon), null, Modifier.size(22.dp))
+            if (count != null) Badge(containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
+                Text(count, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+            }
+        }
+        Text(stringResource(label), style = MaterialTheme.typography.labelMedium,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 @Composable
 private fun FolioKeyboardShelf(actions: StudioActions, type: () -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -609,7 +677,8 @@ private fun FolioKeyboardShelf(actions: StudioActions, type: () -> Unit) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             FolioLabelButton(R.drawable.ic_commands, R.string.commands_title, Modifier.weight(1.35f), onClick = actions.commands)
-            FolioLabelButton(R.drawable.ic_edit, R.string.folio_draft, Modifier.weight(1f), onClick = actions.draft)
+            FolioLabelButton(R.drawable.ic_edit, R.string.folio_draft, Modifier.weight(1.28f),
+                a11y = stringResource(R.string.write_command), onClick = actions.draft)
             Spacer(Modifier.width(4.dp))
             Box(Modifier.weight(1f).background(colors.primary, RoundedCornerShape(24.dp))) {
                 CompositionLocalProvider(LocalContentColor provides colors.onPrimary) {

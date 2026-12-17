@@ -150,6 +150,8 @@ internal fun TerminalWorkspace(
                 manageSessions = { controller.overlay = Overlay.Owners(guest, fromFiles = true) },
                 returnToTerminal = close, editorLaunchPending = pending,
                 liveActive = controller.navigator.current == Screen.Terminal,
+                sendPath = if (selected.status.value == SessionStatus.Running && selected.mode == ExecutionMode.PRoot)
+                    ({ path -> controller.offerPath(selected, guest, path) }) else null,
                 launchEditor = { launcher ->
                     if (controller.navigator.current == Screen.Terminal && controller.selectedId == selected.id) {
                         close()
@@ -171,6 +173,14 @@ internal fun TerminalWorkspace(
                 CommandAuthority(selected.executionIdentity)
                 fun open(screen: Screen) { dismiss(); actions.navigate(screen) }
                 ActionMenuItem(stringResource(R.string.sessions_label), R.drawable.ic_list, modifier = Modifier.testTag("manage-session-list")) { dismiss(); directoryRequested = true }
+                if (current.entry.status == SessionStatus.Running) {
+                    ActionMenuItem(stringResource(R.string.write_command), R.drawable.ic_edit) { dismiss(); commandActions.draft() }
+                    ActionMenuItem(stringResource(R.string.commands_title), R.drawable.ic_commands) { dismiss(); commandActions.commands() }
+                }
+                ActionMenuItem(stringResource(if (model.preferFocus) R.string.folio_restore_header else R.string.folio_collapse_header),
+                    if (model.preferFocus) R.drawable.ic_workspace else R.drawable.ic_focus) {
+                    dismiss(); commandActions.preferFocus(!model.preferFocus)
+                }
                 ActionMenuItem(stringResource(R.string.execution_choose), R.drawable.ic_add, enabled = model.canOpen) {
                     dismiss(); choose = true
                 }
@@ -271,11 +281,12 @@ private fun SessionBody(session: TerminalSession, controller: WorkspaceControlle
     // Input intent belongs to the work surface, so switching sessions keeps the IME state.
     var textSize by remember { mutableStateOf(false) }
     val imeVisible = WindowInsets.isImeVisible
-    var wasVisible by remember(session.id) { mutableStateOf(false) }
+    // Back can report hidden while its animation is still running. Consume that
+    // edge on this commit, not in a delayed coroutine that can erase a newer tap.
+    val observer = remember(session) { KeyboardEdges() }
     val focused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
-    LaunchedEffect(session.id, inputEnabled, imeVisible, focused) {
-        if (!inputEnabled || (wasVisible && !imeVisible && focused)) keyboard.clear()
-        if (focused) wasVisible = imeVisible
+    SideEffect {
+        if (observer.dismissed(inputEnabled, imeVisible, focused, keyboard.sequence)) keyboard.clear()
     }
     val scheme = TerminalSchemes.get(preferences.palette)
     val flash = remember { Animatable(0f) }
@@ -323,7 +334,7 @@ private fun SessionBody(session: TerminalSession, controller: WorkspaceControlle
         Box(Modifier.weight(1f).fillMaxWidth().background(Color(scheme.background))) {
             key(session.id) {
                 TerminalSurface(session.emulator, modifiers, Modifier.fillMaxSize().testTag("terminal-viewport").onGloballyPositioned { terminalBounds(it.boundsInRoot()) },
-                    onPaste = { pasteHere() }, fontSize = preferences.font, scheme = scheme, fontId = preferences.terminalFont,
+                    paints = workspace.paints, onPaste = { pasteHere() }, fontSize = preferences.font, scheme = scheme, fontId = preferences.terminalFont,
                     onInterceptKey = ::intercept, onSelection = { selection = it; onSelection(it) }, focusRequester = focus,
                     showKeyboard = keyboard.requested && inputEnabled, onTap = { if (inputEnabled) keyboard.show() }, onFontSizeChanged = preferences::setTerminalFont,
                     inputEnabled = inputEnabled, keyboardRequest = keyboard.sequence, onHyperlinkClick = { controller.overlay = Overlay.OpenLink(it) })

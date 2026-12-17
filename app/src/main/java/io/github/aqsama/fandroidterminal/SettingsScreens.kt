@@ -347,8 +347,8 @@ internal fun sampleSession(scheme: TerminalScheme): AnnotatedString = buildAnnot
         append("$ $command")
     }
     prompt("ls\n")
-    color(4, "src", true); append("  "); color(4, "docs", true); append("  ")
-    color(2, "run.sh", true); append("  "); color(5, "logo.png"); append("\n")
+    color(4, "src", true); append("  "); color(4, "assets", true); append("  ")
+    color(2, "README.md", true); append("  "); color(5, "main.kt"); append("\n")
     prompt("git diff --stat\n")
     append(" main.kt | 4 "); color(2, "++"); color(1, "--"); append("\n")
     prompt("")

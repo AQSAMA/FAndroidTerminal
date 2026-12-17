@@ -1,26 +1,34 @@
-import java.util.Properties
 import com.android.build.api.dsl.LibraryExtension
 
 plugins { alias(libs.plugins.android.library) }
+
 val nativeNdk = libs.versions.ndk.get()
 val nativeApi = libs.versions.minSdk.get().toInt()
+val prootPrograms = listOf("libproot.so", "libproot_loader.so")
+val prootJniLibs = layout.buildDirectory.dir("generated/prootJniLibs")
 
-android {
+extensions.configure<LibraryExtension> {
     namespace = "io.github.aqsama.fandroidterminal.runtime"
-    compileSdk = libs.versions.compileSdk.get().toInt()
     ndkVersion = nativeNdk
     defaultConfig {
-        minSdk = nativeApi
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles("consumer-rules.pro")
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
-    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = libs.versions.cmake.get() } }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = libs.versions.cmake.get()
+        }
+    }
+    sourceSets.getByName("main").jniLibs.srcDir(prootJniLibs.get().asFile)
+    packaging.jniLibs {
+        // Android installs these two executables in the native library directory.
+        useLegacyPackaging = true
+        keepDebugSymbols += prootPrograms.map { "**/$it" }
     }
 }
+
 dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.compression.xz)
@@ -30,29 +38,39 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
 }
 
-val packagedProot = layout.buildDirectory.dir("generated/proot")
-val buildProot by tasks.registering(Exec::class) {
-    val sdk = System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
-        ?: Properties().apply {
-            val local = rootProject.file("local.properties")
-            if (local.exists()) local.inputStream().use { load(it) }
-        }.getProperty("sdk.dir", "${System.getProperty("user.home")}/Android/Sdk")
-    inputs.files(rootProject.file("scripts/build-proot-runtime.sh"), rootProject.file("patches/proot-android.patch"))
+// Use the same NDK as CMake, including when local.properties selects another SDK.
+val ndkDirectory = androidComponents.sdkComponents.ndkDirectory
+val buildProot = tasks.register<Exec>("buildProot") {
+    val repo = rootProject.layout.projectDirectory
+    val script = repo.file("scripts/build-proot-runtime.sh")
+    val binaries = layout.buildDirectory.dir("generated/proot/arm64-v8a")
+    inputs.files(
+        script,
+        repo.file("scripts/fetch_build_dependency.py"),
+        repo.file("dependencies.lock.json"),
+        repo.file("patches/proot-android.patch"),
+    ).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(repo.dir("third_party/talloc")).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.property("androidNdk", nativeNdk)
     inputs.property("androidApi", nativeApi)
-    inputs.dir(rootProject.file("third_party/talloc"))
-    inputs.file(rootProject.file("dependencies.lock.json"))
-    outputs.dir(packagedProot)
-    commandLine("bash", rootProject.file("scripts/build-proot-runtime.sh"),
-        "$sdk/ndk/$nativeNdk", nativeApi.toString(), packagedProot.get().dir("arm64-v8a").asFile)
+    // The script validates HEAD and archives the pinned commits, not mutable worktree files.
+    for (component in listOf("proot", "libandroid-shmem")) {
+        val checkout = repo.dir("third_party/$component")
+        val revision = providers.exec {
+            commandLine("git", "-C", checkout.asFile, "rev-parse", "--verify", "HEAD")
+        }.standardOutput.asText
+        inputs.property("${component}Revision", revision)
+    }
+    outputs.files(prootPrograms.map { name -> binaries.map { it.file(name) } })
+    commandLine("bash", script.asFile, ndkDirectory.get().asFile, nativeApi.toString(), binaries.get().asFile)
 }
-extensions.configure<LibraryExtension> {
-    sourceSets.getByName("main").jniLibs.srcDir(packagedProot.get().asFile)
-    packaging.jniLibs.useLegacyPackaging = true
-    // PRoot and its loader are executable ELFs installed in Android's native library directory.
-    packaging.jniLibs.keepDebugSymbols += setOf("**/libproot.so", "**/libproot_loader.so")
+
+// Never scan the build script's work directory for .so files left by interrupted builds.
+val stageProot = tasks.register<Sync>("stageProot") {
+    from(buildProot) { into("arm64-v8a") }
+    into(prootJniLibs)
 }
-tasks.named("preBuild").configure { dependsOn(buildProot) }
+tasks.named("preBuild") { dependsOn(stageProot) }
 
 // Keep service-owned installer recovery checks in the existing CI verification command.
 tasks.matching { it.name == "testDebugUnitTest" }.configureEach {

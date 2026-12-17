@@ -90,7 +90,7 @@ class Screenshots {
                 ReadOnlyGuestFiles.Entry("README.md", false, 374),
                 ReadOnlyGuestFiles.Entry("main.kt", false, 1953),
             ))
-            ReadOnlyFilesContent(debian.name, 3, "/root/app", directory, false, false, { _, _ -> }, {}, {}, {}, onNewShell = {})
+            ReadOnlyFilesContent(debian.name, 3, "/root/app", directory, false, false, { _, _ -> }, {}, {}, {}, onNewShell = {}, onSendPath = {})
         }
         FolioWorkspace(model, acts, initial = if (typing || expanded) StudioMode.Focus else mode,
             directory = { tools, close -> Directory(selected, compact = true, close = close, tools = tools) },
@@ -427,7 +427,7 @@ class Screenshots {
             path = "/root/app/main.kt"
             baseline = "fun main() = println(\"Hello\")"
             text = "fun main() {\n    val name = \"Folio\"\n    println(name)\n}"
-        } }, owners = 3, browse = {}, reload = {})
+        } }, owners = 3, browse = {}, reload = {}, androidCopy = {})
     }
 
     @Test fun draftConflicts() = destination("58-draft-conflict", Screen.Files("d1"), dark = false) {
@@ -435,6 +435,7 @@ class Screenshots {
             path = "/root/app/main.kt"
             baseline = "fun main() = println(\"Hello\")"
             text = "fun main() = println(\"Folio\")"
+            files.conflict = true
         } }, problem = "File changed outside the editor", reload = {})
     }
 }

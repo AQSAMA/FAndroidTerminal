@@ -113,6 +113,40 @@ class LiveDraftTest {
         assertTrue(state.browsingLiveWithDraft)
     }
 
+    @Test fun androidCopyCanClaimOnlyTheCurrentRenderedSnapshotOnce() {
+        val original = "guest text\r\n"
+        assertTrue(present(original).open())
+        draft.text = "edited 🦉\r\n"
+        val source = LiveDraftCopySource(state.editorIdentity, file.path, draft.text)
+        val picker = FilePicker(file.guest, file.generation, 1, file.path)
+        val canceled = LiveDraftAndroidCopy(picker, source)
+        val active = LiveDraftAndroidCopy(picker, source)
+        state.androidCopy = active
+        assertFalse(canceled.claim(draft))
+        assertTrue(active.claim(draft))
+        assertFalse(active.claim(draft))
+        assertEquals("edited 🦉\r\n", active.source.text)
+        assertEquals(original, draft.baseline)
+        assertTrue(draft.dirty)
+    }
+
+    @Test fun changedOrReplacedDraftInvalidatesAndroidCopyEvenAtSamePath() {
+        assertTrue(present("base").open())
+        draft.text = "first edit"
+        val picker = FilePicker(file.guest, file.generation, 1, file.path)
+        val source = LiveDraftCopySource(state.editorIdentity, file.path, draft.text)
+        val pending = LiveDraftAndroidCopy(picker, source)
+        state.androidCopy = pending
+        draft.text = "further edits"
+        assertFalse(pending.claim(draft))
+        assertEquals("further edits", draft.text)
+        // Even the same path and byte sequence represent a different editor now.
+        draft.startEditor(file.path, file.path, source.text)
+        assertNull(state.androidCopy)
+        assertFalse(source.matches(draft))
+        assertFalse(pending.claim(draft))
+    }
+
     @Test fun idleSaveRechecksPreviewAndExplicitReloadRefusesAliasSubstitution() {
         val guest = GuestFiles(temp.root)
         val folder = temp.newFolder("work")

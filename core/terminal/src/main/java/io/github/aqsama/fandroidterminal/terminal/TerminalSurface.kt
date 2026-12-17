@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.imeAnimationSource
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.focus.FocusRequester
@@ -61,6 +64,32 @@ private fun keyboardTransition(emulator: TerminalEmulator): Boolean {
     return inFlight && !expired
 }
 
+/**
+ * On a quick tap after Back, Android can already report hidden while the old
+ * keyboard is still moving down. A new show() in that interval can be swallowed.
+ * Gate only explicit requests starting during a hide; no fixed delay on open,
+ * no retries once visible, and never manipulate a different focused editor.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun mayShowKeyboard(want: Boolean, request: Int): Boolean {
+    if (!want) return false
+    val density = LocalDensity.current
+    val ime = WindowInsets.ime
+    val visible = WindowInsets.isImeVisible
+    var pending by remember(request, ime, density) {
+        mutableStateOf(!visible && ime.getBottom(density) > 0)
+    }
+    if (pending) {
+        LaunchedEffect(request, ime, density) {
+            withTimeoutOrNull(450) { snapshotFlow { ime.getBottom(density) }.first { it == 0 } }
+            withFrameNanos { }
+            pending = false
+        }
+    }
+    return !pending
+}
+
 /** App RTL does not mirror the terminal's cell grid or reinterpret escape sequences. */
 @Composable
 fun TerminalSurface(
@@ -80,18 +109,21 @@ fun TerminalSurface(
     onFontSizeChanged: (Int) -> Unit = {},
     inputEnabled: Boolean = true,
     keyboardRequest: Int = 0,
+    paints: TerminalPaints = remember { TerminalPaints() },
     onHyperlinkClick: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val typeface = remember(context, fontId) { TerminalFonts.typeface(context, fontId) }
-    LaunchedEffect(emulator, scheme) {
-        emulator.applyColorScheme(scheme.enginePalette(), scheme.foreground, scheme.background)
+    LaunchedEffect(emulator, scheme, paints) {
+        paints.apply(emulator, scheme) {
+            emulator.applyColorScheme(scheme.enginePalette(), scheme.foreground, scheme.background)
+        }
     }
 
     // termlib owns the Android input View, including loss of focus and deferred IME
     // requests. Never show or hide the keyboard on an arbitrary window's current editor.
     // The workspace owns IME intent across tab switches and clears it on Android Back.
-    val wantIme = inputEnabled && showKeyboard
+    val wantIme = mayShowKeyboard(inputEnabled && showKeyboard, keyboardRequest)
     // Replacing a keyed session replaces its editor. Transfer physical focus even
     // without a soft keyboard request; termlib still owns whether the IME may show.
     LaunchedEffect(emulator, focusRequester, inputEnabled, keyboardRequest) {

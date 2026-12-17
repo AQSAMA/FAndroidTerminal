@@ -84,7 +84,11 @@ internal fun Switchboard(
             }
         }
         val shortcutsShown = directoryLaunchers(query, sessions, environments, launchers, launchTool, busy, canOpen, navigate)
-        val destinations = tools.filterNot { it.first == Screen.Launchers }
+        // Settings remains one destination for everyday use. Its subpages are
+        // still searchable by name without duplicating the entire Settings list.
+        val destinations = tools.filterNot { (page, _) ->
+            page == Screen.Launchers || (query.isBlank() && page.isSettings && page != Screen.Settings)
+        }
         if (destinations.isNotEmpty()) item { StudioHeading(stringResource(R.string.tools_label)) }
         items(destinations, key = { it.first.encode() }) { (screen, label) ->
             val scope = when (screen) {

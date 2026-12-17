@@ -23,7 +23,12 @@ sealed interface Overlay {
     /** Sessions that hold an environment's files or settings lock. */
     data class Owners(val environmentId: String?, val fromFiles: Boolean = false, val packageQuery: String? = null) : Overlay
     /** Text waiting for confirmation before it reaches a terminal. */
-    data class Send(val sessionId: String, val text: String, val run: Boolean, val fromDraft: Boolean) : Overlay
+    data class Send(
+        val owner: TerminalSession, val text: String, val run: Boolean, val fromDraft: Boolean, val path: Boolean = false,
+    ) : Overlay {
+        val sessionId = owner.id
+        init { require(!path || !run && !fromDraft) }
+    }
     data object Licenses : Overlay
     /** A link tapped in terminal output; never opened without confirmation. */
     data class OpenLink(val url: String) : Overlay
@@ -211,12 +216,21 @@ class WorkspaceController(
         when (InputReview.paste(text, preferences.confirmMultilinePaste)) {
             InputReview.Decision.Unsafe -> error = resources.getString(R.string.clipboard_hidden)
             InputReview.Decision.TooLarge -> error = resources.getString(R.string.paste_too_large)
-            InputReview.Decision.Confirm -> overlay = Overlay.Send(target.id, text, run = false, fromDraft = false)
+            InputReview.Decision.Confirm -> overlay = Overlay.Send(target, text, run = false, fromDraft = false)
             InputReview.Decision.Direct -> {
                 selection?.clearSelection()
                 target.emulator.pasteText(text)
             }
         }
+    }
+
+    /** Session-bound shortcut, not a prompt inference: do not read a prompt, stage clipboard
+     * data or press Enter. This is a paste into a PTY, not a shell execution API. */
+    fun offerPath(owner: TerminalSession, guest: String, path: String) {
+        if (owner.mode != ExecutionMode.PRoot || owner.environmentId != guest || !acceptsInput(owner)) return
+        val argument = InputReview.guestArgument(path)
+        if (argument == null) error = resources.getString(R.string.clipboard_hidden)
+        else overlay = Overlay.Send(owner, argument, run = false, fromDraft = false, path = true)
     }
 
     /** Delivers confirmed text; [run] presses Enter after it. */
@@ -226,7 +240,9 @@ class WorkspaceController(
         when {
             InputReview.paste(request.text, false) == InputReview.Decision.Unsafe ->
                 error = resources.getString(R.string.clipboard_hidden)
-            destination == null -> error = resources.getString(R.string.session_closed_input)
+            destination == null || destination !== request.owner || destination.archived ||
+                selectedId != destination.id || request.path && navigator.current != Screen.Terminal ->
+                error = resources.getString(R.string.session_closed_input)
             destination.status.value != SessionStatus.Running -> error = resources.getString(R.string.session_finished_input)
             else -> {
                 destination.emulator.pasteText(request.text)

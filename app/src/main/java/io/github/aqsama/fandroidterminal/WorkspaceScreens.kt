@@ -52,7 +52,7 @@ internal fun Prompt(title: String, initial: String = "", label: String = stringR
 internal fun FilesPage(
     service: TerminalService, id: String, environmentName: String, preferences: Preferences,
     draft: EditorDraft, manageSessions: () -> Unit, returnToTerminal: () -> Unit,
-    editorLaunchPending: Boolean, launchEditor: (CliLauncher) -> Unit, liveActive: Boolean = true, terminal: (String, String?) -> Unit,
+    editorLaunchPending: Boolean, launchEditor: (CliLauncher) -> Unit, liveActive: Boolean = true, sendPath: ((String) -> Unit)? = null, terminal: (String, String?) -> Unit,
 ) {
     val sessions by service.sessions.sessions.collectAsStateWithLifecycle()
     val progress by service.environments.progress.collectAsStateWithLifecycle()
@@ -63,7 +63,7 @@ internal fun FilesPage(
     val live = occupied && !closing && canBrowseLive(id, sessions.map { it.environmentId to it.mode })
     val files = remember(service, id, draft) { GuestFileWork(service, id, draft) }
     val state = draft.files
-    val pickers = guestPickers(files)
+    val pickers = guestPickers(files, active = liveActive)
     val editing = draft.path != null
     LaunchedEffect(live, editing, liveActive) {
         if (liveActive && (!live || !editing)) state.browsingLiveWithDraft = false
@@ -88,7 +88,7 @@ internal fun FilesPage(
                 }
                 ReadOnlyFilesPage(service, id, environmentName, owners, sessions, draft.previewDirectory ?: draft.directory,
                     draft, liveActive, progress.isEmpty(), manageSessions, returnToTerminal, editorLaunchPending, launchEditor,
-                    rememberDirectory = { draft.previewDirectory = it }, newShell = { terminal(id, it) })
+                    rememberDirectory = { draft.previewDirectory = it }, newShell = { terminal(id, it) }, sendPath = sendPath)
             }
         } else {
             SettingsColumn {
@@ -106,6 +106,7 @@ internal fun FilesPage(
     val busy = state.running ?: if (progress.isNotEmpty()) stringResource(R.string.files_workspace_busy) else null
     val path = draft.directory
     fun closeEditor() {
+        if (state.androidCopy != null) return
         if (draft.dirty) state.form = FileForm(FileCommand.Discard, requireNotNull(draft.path))
         else files.closeEditor()
     }
@@ -114,7 +115,7 @@ internal fun FilesPage(
     }
     if (editing) {
         GuestFilesEditor(draft, busy, state.problem?.let { operationLabel(it) }, state.notice, owners,
-            active = liveActive, reload = files::reloadDraft,
+            active = liveActive, reload = files::reloadDraft, androidCopy = pickers.copyDraftToAndroid,
             browse = if (live) ({ state.browsingLiveWithDraft = true }) else null,
             manage = manageSessions, terminal = returnToTerminal, pathInfo = { state.details = draft.path },
             save = { files.save() }, copy = {

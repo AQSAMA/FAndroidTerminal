@@ -25,8 +25,17 @@ include(
     ":termlib",
 )
 
-// Use the app-owned adapter; never execute the fetched project's Gradle scripts.
+// Bootstrap supplies source, not a build. Never fall back to the fetched Gradle scripts.
+val terminalSources = rootDir.canonicalFile.resolve("third_party/termlib/lib")
+val terminalAdapter = rootDir.canonicalFile.resolve("third_party/termlib.gradle.kts")
+check(terminalSources.canonicalFile == terminalSources &&
+    terminalSources.resolve("src/main/cpp/CMakeLists.txt").isFile) {
+    "Missing or unsafe termlib checkout. Run scripts/bootstrap.sh before Gradle."
+}
+check(terminalAdapter.canonicalFile == terminalAdapter && terminalAdapter.isFile) {
+    "Expected the repository's third_party/termlib.gradle.kts adapter."
+}
 project(":termlib").apply {
-    projectDir = file("third_party/termlib/lib")
-    buildFileName = "../../termlib.gradle.kts"
+    projectDir = terminalSources
+    buildFileName = terminalAdapter.relativeTo(terminalSources).invariantSeparatorsPath
 }

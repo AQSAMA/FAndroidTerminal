@@ -35,8 +35,8 @@
     <string name="studio_close_consequence">Stop these sessions and their running jobs? Terminal history will be lost. Environment files stay on disk.\n\n%1$s</string>
     <string name="studio_keep_running">Keep working and return later</string>
     <string name="studio_pending_work">%1$s · Operation in progress</string>
-    <string name="studio_ready">Ready to continue</string>
-    <string name="studio_open_destination">Open %1$s · %2$s</string>
-    <string name="studio_return">Return to %1$s</string>
+    <string name="studio_ready">Ready to open</string>
+    <string name="studio_open_destination">Pinned · %2$s in %1$s</string>
+    <string name="studio_return">Pinned · %1$s</string>
     <string name="studio_clear_return">Dismiss return shortcut</string>
 </resources>

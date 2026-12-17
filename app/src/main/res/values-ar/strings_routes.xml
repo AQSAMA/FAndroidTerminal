@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="routes_recommended">موصى به</string>
-    <string name="routes_integrated_linux">لينكس المتكامل</string>
+    <string name="routes_integrated_linux">أدوات لينكس</string>
     <string name="routes_integrated_intro">تشمل Debian أو Ubuntu أو Alpine مع إدارة الملفات والحزم والنسخ الاحتياطي لمساحة العمل.</string>
     <string name="routes_integrated_dialog">يُثبّت هذا بيئة متكاملة تدعم الملفات والحزم والنسخ الاحتياطية لمساحة العمل، ولا يُنشئ آلة افتراضية.</string>
     <string name="routes_android_shell">تفتح فوراً بلا تنزيل لينكس، وتعمل بأذونات التطبيق.</string>
-    <string name="routes_optional_vm">آلة Alpine Linux افتراضية</string>
+    <string name="routes_optional_vm">ألباين الافتراضي</string>
     <string name="routes_vm_intro">اختيارية. لها نواتها وقرصها الخاص وحزمها المنفصلة.</string>
     <string name="routes_package_empty">ثبّت لينكس المتكامل لاستخدام الحزم</string>
     <string name="routes_package_empty_hint">اختر Debian أو Ubuntu أو Alpine. تُثبّت هذه الحزم داخل لينكس، لا كتطبيقات أندرويد.</string>
@@ -24,9 +24,9 @@
     <string name="routes_browse_only">للتصفّح فقط</string>
     <string name="routes_packages_browse_only">الحزم · للتصفّح فقط</string>
     <string name="routes_catalog_locked">قائمة الحزم مقفلة</string>
-    <string name="routes_arm64_required">لينكس المتكامل يتطلب ARM64</string>
+    <string name="routes_arm64_required">تتطلب أدوات لينكس معالج ARM64</string>
     <string name="routes_vm_package_choice">اختر الحزم من داخل الآلة الافتراضية.</string>
-    <string name="routes_open_alpine_vm">افتح آلة Alpine الافتراضية</string>
+    <string name="routes_open_alpine_vm">فتح ألباين الافتراضي</string>
     <string name="routes_sessions_label">جلسات</string>
     <string name="routes_all_integrated">جميع البيئات المتكاملة</string>
     <string name="routes_blocker_with_archived">%1$s، منها %2$s</string>
