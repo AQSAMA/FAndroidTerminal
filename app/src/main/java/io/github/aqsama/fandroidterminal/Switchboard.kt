@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package io.github.aqsama.fandroidterminal
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.*
+import io.github.aqsama.fandroidterminal.runtime.linux.LinuxEnvironment
+import io.github.aqsama.fandroidterminal.runtime.linux.CliLauncher
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+/** A destination picker, not a shell. A query can only narrow the list, never execute input. */
+internal fun matchesTool(query: String, label: String): Boolean =
+    query.trim().split(' ').all { label.contains(it, ignoreCase = true) }
+
+internal fun studioTools(environmentId: String?): List<Screen> = buildList {
+    add(Screen.Runbook)
+    add(Screen.Terminal)
+    if (environmentId != null) add(Screen.Files(environmentId))
+    add(Screen.Environments)
+    add(Screen.Unkernel)
+    add(Screen.Packages(environmentId))
+    add(Screen.Device)
+    add(Screen.Launchers)
+    add(Screen.Backup)
+    add(Screen.Settings)
+    add(Screen.Appearance)
+    add(Screen.Keyboard)
+    add(Screen.TerminalBehavior)
+    add(Screen.Access)
+    add(Screen.GuestDefaults)
+    add(Screen.About)
+}
+
+@Composable
+internal fun SearchBox(label: String, query: String, update: (String) -> Unit, modifier: Modifier = Modifier) {
+    OutlinedTextField(query, update, singleLine = true, shape = MaterialTheme.shapes.medium,
+        placeholder = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
+        trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { update("") }) {
+            Icon(painterResource(R.drawable.ic_close), stringResource(R.string.clear_search))
+        } },
+        modifier = modifier.fillMaxWidth().semantics { contentDescription = label })
+}
+
+/** Tools cannot switch sessions or silently redirect an action to a different guest. */
+@Composable
+internal fun Switchboard(
+    sessions: List<SessionListEntry>, environmentId: String?,
+    navigate: (Screen) -> Unit, commands: () -> Unit,
+    environments: List<LinuxEnvironment>, toolsPage: Screen,
+    launchers: List<CliLauncher> = emptyList(), launchTool: (CliLauncher) -> Unit = {},
+    busy: Set<String> = emptySet(), canOpen: Boolean = true,
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val scroll = rememberLazyListState()
+    LaunchedEffect(query) { scroll.scrollToItem(0) }
+    val tools = studioTools(environmentId).map { it to stringResource(it.titleRes) }
+        .filter { (screen, label) -> matchesTool(query, label + " " + screen.encode().substringBefore('\u0000') +
+            if (screen == Screen.Unkernel) " Alpine Linux VM" else "") }
+    val currentName = environments.firstOrNull { it.id == environmentId }?.name
+    val occupied = environmentId != null && sessions.any { it.environmentId == environmentId }
+    val commandLabel = stringResource(R.string.settings_saved_commands)
+    val showCommands = matchesTool(query, commandLabel)
+    SearchBox(stringResource(R.string.find_tools_only), query, { query = it.take(256) })
+    LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(bottom = 20.dp)) {
+        val launcherPage = tools.firstOrNull { it.first == Screen.Launchers }
+        if (showCommands || launcherPage != null) item { StudioHeading(stringResource(R.string.pick_execute)) }
+        if (showCommands) item {
+            StudioAction(R.drawable.ic_commands, commandLabel, detail = stringResource(R.string.studio_open_commands), click = commands)
+        }
+        if (launcherPage != null) item {
+            StudioAction(Screen.Launchers.iconRes, launcherPage.second, detail = stringResource(R.string.studio_open_launchers)) {
+                navigate(Screen.Launchers)
+            }
+        }
+        val shortcutsShown = directoryLaunchers(query, sessions, environments, launchers, launchTool, busy, canOpen, navigate)
+        // Settings remains one destination for everyday use. Its subpages are
+        // still searchable by name without duplicating the entire Settings list.
+        val destinations = tools.filterNot { (page, _) ->
+            page == Screen.Launchers || (query.isBlank() && page.isSettings && page != Screen.Settings) ||
+                (query.isBlank() && page == toolsPage && (page == Screen.Runbook || page == Screen.Terminal))
+        }
+        if (destinations.isNotEmpty()) item { StudioHeading(stringResource(R.string.tools_label)) }
+        items(destinations, key = { it.first.encode() }) { (screen, label) ->
+            val scope = when (screen) {
+                is Screen.Files -> if (occupied) stringResource(R.string.studio_restricted_files, currentName.orEmpty()) else currentName
+                is Screen.Packages -> if (occupied) stringResource(R.string.studio_restricted_packages, currentName.orEmpty()) else currentName
+                Screen.Unkernel -> stringResource(R.string.studio_vm_summary)
+                Screen.Device -> stringResource(R.string.device_tools_summary)
+                else -> null
+            }
+            StudioAction(screen.iconRes, label, active = screen == toolsPage, detail = scope) { navigate(screen) }
+        }
+        if (tools.isEmpty() && !showCommands && !shortcutsShown) item {
+            Text(stringResource(R.string.no_matching_actions), Modifier.padding(vertical = 16.dp))
+        }
+    }
+}
+
+@Composable
+internal fun StudioHeading(title: String) {
+    Text(title, Modifier.padding(start = 4.dp, top = 20.dp, bottom = 8.dp),
+        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+}
+
+@Composable
+internal fun StudioAction(icon: Int, title: String, active: Boolean = false, detail: String? = null,
+    tint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.primary, click: () -> Unit) {
+    Surface(shape = MaterialTheme.shapes.medium, color = if (active) MaterialTheme.colorScheme.secondaryContainer
+        else androidx.compose.ui.graphics.Color.Transparent) {
+        Row(Modifier.fillMaxWidth().clickable(onClick = click).heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(icon), null, Modifier.size(21.dp), tint = tint)
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(painterResource(if (active) R.drawable.ic_check else R.drawable.ic_chevron), null,
+                Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}

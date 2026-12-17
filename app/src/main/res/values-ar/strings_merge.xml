@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="merge_intro">ادمج التعديلات على الأسطر المختلفة. إذا تغيّر السطر نفسه في النسختين، اختر أيّهما تريد الاحتفاظ به.</string>
+    <string name="merge_unavailable">لا يمكن مطابقة هذه النسخ سطرًا بسطر بأمان. اختر «الاحتفاظ بالنسختين» لحفظ تعديلاتك في ملف منفصل.</string>
+    <string name="merge_resolve">حلّ التعارضات</string>
+    <string name="merge_base">النسخة الأساسية</string>
+    <string name="merge_next">التعارض التالي</string>
+    <string name="merge_preview">معاينة الدمج</string>
+    <string name="merge_result">المسوّدة المدمجة</string>
+    <string name="merge_step">التعارض %1$d من %2$d</string>
+    <string name="merge_line">السطر %1$d · اختر نسخة واحدة</string>
+    <string name="merge_review">الأسطر التي تحتها خط هي التي ستتغيّر في ملف لينكس. لن يتغيّر الملف قبل الحفظ.</string>
+    <string name="merge_no_edits">هذه النسخة مطابقة لملف لينكس. لتجاهل مسوّدتك، عُد إلى المقارنة واختر «إعادة التحميل من الملف».</string>
+    <string name="merge_undo_hint">يمكنك التراجع عن الدمج في المحرّر قبل التعديل أو الحفظ.</string>
+    <string name="merge_apply">استخدام المسوّدة المدمجة</string>
+    <string name="merge_back">العودة إلى المقارنة</string>
+    <string name="merge_previous">مراجعة الاختيار السابق</string>
+    <string name="merge_applied">تم الدمج دون الحفظ في لينكس.</string>
+    <string name="merge_undo">تراجع</string>
+</resources>

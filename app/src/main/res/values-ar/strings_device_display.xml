@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="device_display">الشاشة</string>
+    <string name="device_window_brightness">سطوع التطبيق</string>
+    <string name="device_window_brightness_scope">يسري داخل التطبيق حتى تعيد ضبطه أو تُغلق نافذة التطبيق.</string>
+    <string name="device_window_brightness_unavailable">لا توجد نافذة تطبيق متاحة</string>
+    <string name="device_system_brightness">سطوع النظام مفعّل</string>
+    <string name="device_reset_brightness">أعد ضبطه إلى سطوع النظام</string>
+    <string name="device_brightness_failed">تعذّر تغيير سطوع نافذة التطبيق.</string>
+    <string name="device_awake_title">أبقِ الشاشة مضاءة</string>
+    <string name="device_awake_help">يبقي المؤقّت الشاشة مضاءة حتى ١٠ دقائق ما دام التطبيق ظاهراً.</string>
+    <string name="device_awake_active">المؤقّت يعمل. يتوقف عند مغادرة التطبيق أو بعد ١٠ دقائق.</string>
+    <string name="device_awake_terminal_preference">لا يتغيّر إعداد إبقاء شاشة الطرفية مضاءة.</string>
+    <string name="device_awake_start">ابدأ مؤقّت ١٠ دقائق</string>
+    <string name="device_awake_stop">أوقف المؤقّت</string>
+    <string name="device_awake_failed">افتح أدوات الجهاز في الواجهة لبدء المؤقّت.</string>
+</resources>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="launch_failed_generic">Session could not start. Try again.</string>
+    <string name="clipboard_plain_only">Copy plain text to paste it here.</string>
+    <string name="clipboard_hidden">Remove hidden control or direction characters before sending.</string>
+    <string name="review_link">Review this link</string>
+    <string name="review_invalid_link">This is not a valid web address.</string>
+</resources>

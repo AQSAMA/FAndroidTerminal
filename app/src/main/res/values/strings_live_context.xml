@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="live_context_blocker_count">
+        <item quantity="one">%1$d session to close</item>
+        <item quantity="other">%1$d sessions to close</item>
+    </plurals>
+    <string name="live_context_edit_files">Edit files</string>
+    <string name="live_context_manage_packages">Manage packages</string>
+    <string name="live_context_save_guest">Save guest settings</string>
+    <string name="live_context_guest_settings">Guest settings</string>
+    <string name="live_context_blocker_location">%1$s in %2$s</string>
+    <string name="live_context_stop_warning">Stopping a session ends its jobs and clears its terminal history.</string>
+    <string name="live_context_archive_status">Archived · %1$s</string>
+    <string name="live_context_return_shortcut">Keeps a shortcut to %1$s in the terminal.</string>
+    <string name="live_context_copy_path">Copy path</string>
+    <string name="live_context_clip_label">Guest shell path</string>
+    <string name="live_context_return_terminal">Return to terminal</string>
+    <string name="live_context_copied">Copied as one shell argument.</string>
+    <string name="live_context_copy_failed">Could not copy the path.</string>
+    <string name="live_context_edit_terminal">Edit in terminal</string>
+    <string name="live_context_session_cap">All %1$d session slots are in use. Use an existing terminal.</string>
+    <string name="live_context_launch_busy">The environment is busy. Use an existing terminal or try again.</string>
+    <string name="live_context_check_editor">Checking guest editors…</string>
+    <string name="live_context_no_editor">No supported editor found. This shortcut looks for Nano, Vim or BusyBox vi.</string>
+    <string name="live_context_editor_unchecked">Could not check for editors safely. Try again after refreshing.</string>
+    <string name="live_context_editor_fallback">You can still copy the path or return to the terminal.</string>
+    <string name="live_context_editor_stale">The file changed or could not be checked. Refresh the preview before opening the editor.</string>
+    <string name="live_context_open_editor">Open editor</string>
+    <string name="live_context_editor_guest">Environment: %1$s</string>
+    <string name="live_context_editor_mode">Opens the file in a new regular PRoot session. Existing sessions keep running. Nothing is installed.</string>
+</resources>

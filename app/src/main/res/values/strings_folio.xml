@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="folio_home">Workbench</string>
+    <string name="folio_collapse_header">Focus mode</string>
+    <string name="folio_restore_header">Show workbench</string>
+    <string name="folio_return_terminal">Return to terminal</string>
+    <string name="folio_choose_environment">Choose environment</string>
+    <string name="folio_new_shell">New shell</string>
+    <string name="folio_index">Workspaces</string>
+    <string name="folio_split">Browse beside this terminal</string>
+    <string name="folio_full_files">Open full file browser</string>
+    <string name="folio_draft">Draft command</string>
+    <string name="folio_file_draft">Unsaved · %1$s</string>
+    <string name="folio_type">Keys</string>
+    <string name="folio_device">Device</string>
+    <string name="folio_archived">Archived · %1$d</string>
+    <string name="folio_new_regular">New standard session in %1$s</string>
+    <string name="folio_add_linux">Add Linux</string>
+    <string name="folio_linux">Linux</string>
+    <string name="folio_back_peer">Switch back to %1$s in %2$s</string>
+    <string name="folio_back_files">Back to files · keep sessions running</string>
+    <string name="folio_remind_files">Pin Files for later</string>
+    <string name="folio_instant">Try commands now</string>
+    <string name="folio_sandbox">Android shell · app permissions · no download</string>
+    <string name="folio_build">Linux tools</string>
+    <string name="folio_vm">Alpine VM</string>
+    <string name="folio_vm_description">Alpine Linux · separate kernel, packages and disk</string>
+    <string name="folio_new_project">Choose an environment</string>
+    <string name="folio_phone_hint">App permissions · no download</string>
+    <string name="folio_add_tools">Linux tools</string>
+</resources>

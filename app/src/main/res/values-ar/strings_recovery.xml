@@ -1,0 +1,19 @@
+<resources>
+    <string name="recovery_live">للقراءة فقط</string>
+    <string name="recovery_off">التعديلات في الذاكرة فقط.</string>
+    <string name="recovery_enable">حفظ نسخة استرداد</string>
+    <string name="recovery_policy">سيُحفظ الملف وتعديلاته مشفّرة على هذا الجهاز خارج النسخ الاحتياطية. تُحفظ التعديلات بعد توقف قصير، ولا يمكن استعادة إلا آخر نسخة اكتمل حفظها. تُحذف نسخة الاسترداد عند الحفظ في لينكس أو إعادة التحميل أو تجاهل التعديلات. الاحتفاظ بنسخة استرداد لا يغيّر الملف في لينكس.</string>
+    <string name="recovery_stop">إيقاف الحفظ</string>
+    <string name="recovery_forget">حذف نسخة الاسترداد</string>
+    <string name="recovery_forget_hint">ستُحذف نسخة الاسترداد المشفّرة من هذا الجهاز نهائيًا. لن يتغير ملف لينكس.</string>
+    <string name="recovery_saving">جارٍ حفظ نسخة الاسترداد…</string>
+    <string name="recovery_saved">حُفظت نسخة الاسترداد على الجهاز دون تغيير ملف لينكس</string>
+    <string name="recovery_write_error">لم تُحفظ آخر التعديلات للاسترداد.</string>
+    <string name="recovery_removing">جارٍ حذف نسخة الاسترداد…</string>
+    <string name="recovery_remove_error">تعذّر حذف نسخة الاسترداد.</string>
+    <string name="recovery_unreadable">تعذّر فتح نسخة الاسترداد.</string>
+    <string name="recovery_found">هل تريد متابعة المسودة؟</string>
+    <string name="recovery_found_detail">افتح آخر تعديل محفوظ كمسودة. قبل الحفظ في لينكس سيُفحص الملف الأصلي مجددًا. يظل الاسترداد مفعّلًا لهذا الملف.</string>
+    <string name="recovery_resume">متابعة التحرير</string>
+    <string name="recovery_link">لا يتوفر الاسترداد للمسارات المرتبطة. احفظ نسخة منفصلة.</string>
+</resources>

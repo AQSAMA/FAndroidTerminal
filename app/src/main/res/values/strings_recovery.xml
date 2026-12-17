@@ -1,0 +1,19 @@
+<resources>
+    <string name="recovery_live">Guest read-only</string>
+    <string name="recovery_off">Edits only in memory.</string>
+    <string name="recovery_enable">Keep recovery copy</string>
+    <string name="recovery_policy">Keep this file and its edits encrypted on this device, outside backups. New edits are saved after a short pause. Only the last completed recovery save can be restored. Saving to Linux, reloading, or discarding removes the recovery copy. Keeping a recovery copy does not change the Linux file.</string>
+    <string name="recovery_stop">Stop saving</string>
+    <string name="recovery_forget">Delete recovery copy</string>
+    <string name="recovery_forget_hint">This removes the encrypted recovery copy from this device. It cannot be undone. The Linux file is not changed.</string>
+    <string name="recovery_saving">Saving recovery copy…</string>
+    <string name="recovery_saved">Recovery saved on device · Linux unchanged</string>
+    <string name="recovery_write_error">Latest edits not saved for recovery.</string>
+    <string name="recovery_removing">Removing recovery copy…</string>
+    <string name="recovery_remove_error">The recovery copy could not be removed.</string>
+    <string name="recovery_unreadable">Cannot open the recovery copy.</string>
+    <string name="recovery_found">Resume your draft?</string>
+    <string name="recovery_found_detail">Open the last saved edit as a draft. Saving to Linux still requires a check against the original. Recovery stays on for this file.</string>
+    <string name="recovery_resume">Resume editing</string>
+    <string name="recovery_link">Recovery is unavailable for a linked path. Save a separate copy.</string>
+</resources>

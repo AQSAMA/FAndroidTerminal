@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<resources>
+    <string name="patch_open_line">فتح %1$s عند السطر %2$d</string>
+    <string name="patch_memory">تبقى التغييرات المعروضة في الذاكرة فقط، ولا تُحفَظ على القرص.</string>
+    <string name="patch_changed">تغيّر هذا السطر. راجع الملف أو أعد الفحص.</string>
+    <string name="patch_position">تعديل Git عند السطر %1$d</string>
+    <string name="patch_review_pending">مثبّتة · عدد الجلسات المفتوحة: %1$d</string>
+    <string name="patch_checking">مثبّتة · بانتظار إتاحة الملف</string>
+    <string name="patch_in_folder">عرض في الملفات</string>
+    <string name="patch_consent">ستفقد السجل الكامل للطرفية. ستبقى المعاينة في الذاكرة وسيُفتح الملف إذا تطابق السطر %1$d، وإلا فسيظهر مجلد المشروع. لن يتغيّر أي ملف في لينكس.</string>
+    <string name="patch_consent_action">إغلاق الطرفية وفتح الملف</string>
+    <string name="editor_dismiss_message">إخفاء</string>
+    <string name="patch_history">فتح نتيجة سابقة دون تشغيل أمر جديد</string>
+    <string name="patch_status">الحالة</string>
+    <string name="patch_summary">الملخص</string>
+    <string name="patch_diff">التغييرات</string>
+    <string name="patch_other_tasks">مهام ومشاريع أخرى</string>
+    <string name="patch_hide_tasks">إخفاء المهام الأخرى</string>
+    <string name="patch_owner">هناك جلسة نشطة أخرى. لم يُفتح الملف الذي راجعته.</string>
+    <string name="patch_home">تصفّح المجلد الرئيسي في لينكس</string>
+    <string name="patch_folder_changed">تغيّر مجلد المشروع. اختر مجلدًا من جديد.</string>
+    <string name="patch_recheck_packages">تحقّق من كل بيئة قبل التطبيق.</string>
+    <string name="patch_status_help">الفرع والتغييرات في هذا المجلد.</string>
+    <string name="patch_custom_help">عاين الأمر قبل تشغيله.</string>
+    <string name="patch_input_help">يُمرّر النص بشكل منفصل ولا يُدمج في الأمر. قد يبقى ظاهرًا لعمليات أخرى.</string>
+    <string name="git_direct">عرض التغييرات…</string>
+    <string name="git_summary">ملخّص الملفات…</string>
+    <string name="git_scope">التغييرات غير المضافة في الملفات المتتبعة فقط. افتح الملفات لعرض غير المتتبّع منها.</string>
+    <string name="git_hide_command">إخفاء الأمر</string>
+    <string name="git_return">العودة إلى %1$s</string>
+</resources>

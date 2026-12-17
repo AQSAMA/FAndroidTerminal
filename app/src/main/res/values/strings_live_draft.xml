@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_draft_reason">Read-only preview while sessions are open. Edit a draft now and save after they close, or edit the file in the terminal.</string>
+    <string name="live_draft_edit">Edit draft</string>
+    <string name="live_draft_same_file">Read-only preview while sessions are open. Terminal edits change the file, not your draft.</string>
+    <string name="live_draft_other_file">Read-only preview while sessions are open. Close your current draft before starting another.</string>
+    <string name="live_draft_pending">Read-only preview. Finish the pending file action before starting a draft.</string>
+    <string name="live_draft_memory">In memory only. Save after all sessions here close, including archived ones. If Android stops the app, unsaved edits are lost.</string>
+    <string name="live_draft_reload">Reload from file</string>
+    <string name="live_draft_program">Guest editor: %1$s</string>
+    <string name="live_draft_terminal_warning">Saving changes the original file. Other sessions can still edit it.</string>
+    <string name="live_draft_nano">Save with Ctrl+O, then Enter. Exit with Ctrl+X.</string>
+    <string name="live_draft_vi">Press i to edit. Press Esc, type :wq and press Enter to save and exit. Use :q! instead to discard edits.</string>
+    <string name="live_draft_memory_only">In memory only</string>
+    <string name="live_draft_conflict_label">Original changed</string>
+    <string name="live_draft_android_copy">Save Android copy</string>
+    <string name="live_draft_android_policy">The Android copy leaves Linux unchanged. Save to Linux once sessions close.</string>
+    <string name="live_draft_android_copying">Copying to Android…</string>
+    <string name="live_draft_android_saved">Copy saved to Android. This did not save changes to the guest file.</string>
+    <string name="live_draft_android_failed">Could not finish saving the Android copy. Try a new name in Downloads. Your draft is still here.</string>
+    <string name="live_draft_android_stale">The editor changed while choosing a location. No draft text was copied. Try again.</string>
+</resources>

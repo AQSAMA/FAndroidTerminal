@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="distro_sessions_locked">أغلق جلسات هذه البيئة، بما فيها المؤرشفة، قبل نسخها أو تصديرها أو حذفها.</string>
+    <string name="distro_restore">استعادة لينكس</string>
+    <string name="distro_restore_summary">أنشئ نسخة مستقلة من ملف ‎.fatbackup‎.</string>
+    <string name="distro_export_warning">هل تريد تصدير كل ملفات %1$s، بما فيها الملفات الخاصة وبيانات الدخول المحفوظة، دون تشفير؟ للحماية بكلمة مرور، استخدم «النسخ الاحتياطي والاستعادة».</string>
+    <string name="distro_import_help">اختر ملف ‎.fatbackup‎ من مصدر موثوق لإنشاء بيئة مستقلة دون تغيير ملفاتك الحالية. لملفات ‎.fatworkspace‎ استخدم «النسخ الاحتياطي والاستعادة».</string>
+    <string name="distro_pending">النسخة الاحتياطية لمساحة العمل جاهزة للمراجعة في «النسخ الاحتياطي والاستعادة».</string>
+    <string name="distro_other">خيارات أخرى</string>
+    <string name="distro_vm_summary">ألباين لينكس بنواة وقرص مستقلّين، دون اتصال افتراضيًا. لا تشمل نسخ مساحة العمل هذه الآلة.</string>
+    <string name="distro_recovery">النسخ الاحتياطية</string>
+    <string name="distro_workspace_summary">احفظ الإعدادات والبيئات معًا أو استعدها من ملف ‎.fatworkspace‎.</string>
+    <string name="distro_cancelling">جارٍ الإلغاء…</string>
+    <string name="distro_settings">إعدادات %1$s</string>
+    <string name="distro_packages_incomplete">لينكس جاهز. افتح «الحزم» لإكمال إعداد أدواتك.</string>
+    <string name="distro_delete_incomplete">لم يكتمل الحذف</string>
+    <string name="distro_fallback">لينكس على هذا الجهاز</string>
+    <string name="distro_tools">أدِر ملفات مشاريعك والحزم والنسخ الاحتياطية من التطبيق. يستخدم لينكس نواة أندرويد ويعمل بأذونات التطبيق افتراضيًا.</string>
+    <string name="distro_arm_only">يتطلب تثبيت بيئة لينكس المتكاملة جهازًا بمعمارية ‎ARM64‎.</string>
+    <string name="distro_choose">اختر توزيعة</string>
+    <string name="distro_native">لكل بيئة ملفاتها وحزمها المستقلة. تستخدم ‎PRoot‎ نواة أندرويد، وهي ليست آلة افتراضية ولا تمنح صلاحيات الجذر على الجهاز.</string>
+    <string name="distro_name_rule">اختر اسمًا من حرف واحد إلى ٦٠ حرفًا.</string>
+    <string name="distro_base_only">ابدأ بالنظام الأساسي وأضف أدواتك لاحقًا من «الحزم».</string>
+    <string name="distro_debian">الخيار الموصى به لمعظم المشاريع</string>
+    <string name="distro_ubuntu">للمشاريع التي تتطلب أوبونتو طويل الدعم</string>
+    <string name="distro_alpine">أصغر تنزيل · يستخدم ‎musl‎ بدلًا من ‎glibc‎</string>
+    <string name="distro_image_size">%1$s · تنزيل %2$d ميبيبايت</string>
+    <string name="distro_delete_draft">احفظ تعديلات الملف غير المحفوظة في %1$s أو تجاهلها قبل حذف هذه البيئة. لم يُحذف شيء.</string>
+    <string name="distro_resume_chroot">استئناف طرفية ‎root-chroot‎</string>
+    <string name="distro_chroot_locked">أغلق كل جلسات ‎root-chroot‎ في هذه البيئة قبل فتح طرفية عادية.</string>
+</resources>

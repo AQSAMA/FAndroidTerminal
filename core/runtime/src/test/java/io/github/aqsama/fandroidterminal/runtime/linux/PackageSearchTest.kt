@@ -5,35 +5,65 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PackageSearchTest {
-    private fun row(name: String, description: String = "", installed: String? = null, update: Boolean = false, size: Long? = null, architecture: String = "arm64") =
-        GuestPackage(name, installed, "1", architecture, "stable", update, description, installedBytes = size)
+    private fun row(name: String, description: String = "") =
+        GuestPackage(name, null, "1", "arm64", "stable", description = description)
 
-    @Test fun fishShellPrecedesHundredsOfIncidentalMatchesBeforePagination() {
+    private val fish = row("fish", "friendly interactive shell").copy(installed = "0", updateAvailable = true, installedBytes = 20)
+    private val docs = row("fish-doc", "documentation").copy(installed = "1", installedBytes = 80)
+    private val other = row("catfish")
+
+    private fun assertOrder(
+        input: List<GuestPackage>, query: String, expected: List<GuestPackage>,
+        filter: String = "All", sort: String = "Relevance",
+    ) {
+        for (seed in 0..3) {
+            val shuffled = input.shuffled(kotlin.random.Random(seed))
+            val snapshot = shuffled.toList()
+            assertEquals("$query / $filter / $sort / seed $seed", expected, PackageSearch.results(shuffled, query, filter, sort))
+            assertEquals(snapshot, shuffled)
+        }
+    }
+
+    @Test fun relevanceIsGlobalBeforeTheFirstPageIsTaken() {
         val incidental = (1..250).map { row("aaa-$it", "contains fish integration") }
-        val packages = incidental + listOf(row("catfish"), row("fish-doc"), row("fish", "friendly interactive shell"), row("bash"))
-        val results = PackageSearch.results(packages, " FISH ")
-        assertEquals(listOf("fish", "fish-doc", "catfish"), results.take(3).map { it.name })
-        assertEquals(253, results.size)
-        assertEquals("fish", results.take(100).first().name)
+        val input = incidental + listOf(other, docs, fish, row("bash"))
+        assertOrder(input, " FISH ", listOf(fish, docs, other) + incidental.sortedBy { it.name })
+        assertEquals(fish, PackageSearch.results(input, "fish").take(100).first())
     }
 
-    @Test fun multipleTermsCanMatchNameAndDescriptionWithoutRequiringAPhrase() {
-        assertEquals(listOf("fish"), PackageSearch.results(listOf(row("fish", "friendly interactive shell"), row("fish-doc", "documentation")), "fish shell").map { it.name })
-        assertEquals(listOf("fish"), PackageSearch.results(listOf(row("fish", "friendly interactive shell")), "  shell   fish ").map { it.name })
+    @Test fun multiTermQueriesRequireEveryTermButNotThePhrase() {
+        val input = listOf(fish, docs, other)
+        for (query in listOf("fish shell", "  shell   fish ", "fish\tshell\nfish")) {
+            assertOrder(input, query, listOf(fish))
+        }
+        assertOrder(input, "not-a-package", emptyList())
     }
 
-    @Test fun statusFiltersAndExplicitSortsRemainAvailable() {
-        val packages = listOf(row("fish", installed = "1", update = true, size = 20), row("fish-doc", installed = "1", size = 80), row("catfish"))
-        assertEquals(listOf("fish", "fish-doc"), PackageSearch.results(packages, "fish", "Installed").map { it.name })
-        assertEquals(listOf("fish"), PackageSearch.results(packages, "fish", "Updates").map { it.name })
-        assertEquals(listOf("fish-doc", "fish", "catfish"), PackageSearch.results(packages, "fish", sort = "ZA").map { it.name })
-        assertEquals(listOf("fish-doc", "fish", "catfish"), PackageSearch.results(packages, "", sort = "Size").map { it.name })
+    @Test fun statusAndSortCanOverrideTheDefaultRanking() {
+        val input = listOf(fish, docs, other)
+        assertOrder(input, "fish", listOf(fish, docs), filter = "Installed")
+        assertOrder(input, "fish", listOf(fish), filter = "Updates")
+        assertOrder(input, "fish", listOf(docs, fish, other), sort = "ZA")
+        assertOrder(input, "fish", listOf(other, fish, docs), sort = "AZ")
+        assertOrder(input, "", listOf(docs, fish, other), sort = "Size")
+        assertOrder(input, "fish", listOf(docs, fish), filter = "Installed", sort = "Size")
     }
 
-    @Test fun emptyQueryAndArchitectureTiesAreDeterministic() {
-        val packages = listOf(row("zsh"), row("fish", architecture = "arm64"), row("fish", architecture = "all"))
-        assertEquals(listOf("fish", "fish", "zsh"), PackageSearch.results(packages, "  ").map { it.name })
-        assertEquals(listOf("all", "arm64"), PackageSearch.results(packages, "fish").map { it.architecture })
-        assertTrue(PackageSearch.results(packages, "not-a-package").isEmpty())
+    @Test fun architectureResolvesTiesEvenForBlankSearchAndExplicitSorts() {
+        val portable = fish.copy(architecture = "all")
+        val zsh = row("zsh")
+        val input = listOf(fish, zsh, portable)
+        assertOrder(input, "  ", listOf(portable, fish, zsh))
+        for (order in listOf("Relevance", "AZ", "ZA", "Size")) {
+            assertOrder(input, "fish", listOf(portable, fish), sort = order)
+        }
+    }
+
+    @Test fun exactPrefixAllNameMixedAndDescriptionBucketsSurviveFiltering() {
+        val expected = listOf(
+            row("fish shell"), row("fish shell-doc"), row("a-shell-fish"),
+            row("a-fish", "shell"), row("aaa", "fish shell"),
+        ).map { it.copy(installed = "1") }
+        assertOrder(expected + row("fish shell"), "FISH shell", expected, filter = "Installed")
     }
 }

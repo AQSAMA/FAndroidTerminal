@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>boot</title>
+<link rel="stylesheet" href="xterm.css">
+<link rel="stylesheet" href="console.css">
+<script type="module" src="console.mjs"></script>
+</head>
+<body>
+<header>
+<div id="vm-state"><div><span id="light" aria-hidden="true"></span><strong id="status" role="status">Starting Linux…</strong></div>
+<span id="network"></span></div>
+<button type="button" id="packages" disabled>Packages</button></header>
+<div id="message" role="alert" hidden></div>
+<main id="surface" dir="ltr"></main>
+<footer dir="ltr">
+<div class="key-row" id="keys-primary" role="group" aria-label="Terminal keys">
+<button type="button" id="esc">Esc</button><button type="button" id="tab">Tab</button>
+<button type="button" id="ctrl" aria-pressed="false">Ctrl</button>
+<button type="button" id="left" aria-label="Left">←</button><button type="button" id="up" aria-label="Up">↑</button>
+<button type="button" id="down" aria-label="Down">↓</button><button type="button" id="right" aria-label="Right">→</button>
+<button type="button" id="extra-keys" aria-label="Show extra keys" aria-controls="keys-extra" aria-expanded="false"><span aria-hidden="true"></span></button>
+</div>
+<div class="key-row" id="keys-extra" role="group" aria-label="Extra terminal keys" hidden>
+<button type="button" id="slash" aria-label="Slash">/</button><button type="button" id="dash" aria-label="Hyphen">-</button>
+<button type="button" id="home" aria-label="Home">Home</button><button type="button" id="end" aria-label="End">End</button>
+<button type="button" id="page-up" aria-label="Page Up">PgUp</button><button type="button" id="page-down" aria-label="Page Down">PgDn</button>
+<button type="button" id="enter">Enter</button>
+</div>
+</footer>
+<dialog id="manager" aria-labelledby="title">
+<div class="row"><h2 id="title">Alpine packages</h2><button id="close" aria-label="Close">×</button></div>
+<p id="about"></p>
+<button id="review-downloads" type="button" class="primary" hidden>Review restart for packages</button>
+<form id="add">
+<label id="label" for="name">Package name</label>
+<div class="row"><input id="name" dir="ltr" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="80" placeholder="python3" required pattern="[a-z0-9][a-z0-9._+\-]{0,79}">
+<button class="primary" id="install">Install</button></div>
+</form>
+<div class="row" id="index-actions"><button id="update">Refresh index</button></div>
+<section id="package-result" hidden>
+<div role="status" id="result-summary"><strong id="response"></strong><span id="saved" hidden>Saved to disk</span></div>
+<details id="details" hidden>
+<summary id="details-label">Command output</summary>
+<pre id="command-output" dir="ltr"></pre>
+</details>
+<div id="after-add" class="row" hidden>
+<button type="button" id="another">Install another</button>
+<button type="button" id="done" class="primary">Done</button>
+</div>
+</section>
+<section id="save-status" hidden>
+<p id="save-note" role="status"></p>
+<button id="retry-save" type="button" class="primary" aria-describedby="save-note">Retry save</button>
+</section>
+<section id="maintenance" aria-labelledby="maintenance-title">
+<div><h3 id="maintenance-title">Installed packages</h3><p id="maintenance-copy">Upgrade tools already on this VM.</p></div>
+<button type="button" id="upgrade">Review upgrade</button>
+</section>
+</dialog>
+<dialog id="upgrade-dialog" aria-labelledby="upgrade-title" aria-describedby="upgrade-copy">
+<h2 id="upgrade-title">Upgrade all packages?</h2>
+<p id="upgrade-copy">This may replace packages across this Alpine VM. Android apps and other environments stay unchanged. If interrupted, changes already applied may remain.</p>
+<div class="row" id="upgrade-actions">
+<button type="button" id="upgrade-cancel" autofocus>Cancel</button>
+<button type="button" id="upgrade-confirm" class="primary">Upgrade all</button>
+</div>
+</dialog>
+</body>
+</html>

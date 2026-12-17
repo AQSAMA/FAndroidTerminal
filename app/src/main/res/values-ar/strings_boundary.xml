@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="boundary_accent">درجة لون التمييز: %1$s</string>
+    <string name="boundary_authority">تستخدم جلسات أندرويد أذونات التطبيق افتراضيًا. التحقّق من الصلاحيات الإضافية اختياري ولا يغيّر صلاحيات الجلسات المفتوحة.</string>
+    <string name="boundary_shizuku_down">خدمة Shizuku غير متاحة. شغّلها من تطبيق Shizuku ثم عُد إلى هنا.</string>
+    <string name="boundary_shizuku_grant">خدمة Shizuku تعمل وتحتاج إلى إذن.</string>
+    <string name="boundary_uid">تم منح الإذن · %1$s</string>
+    <string name="boundary_denied">رُفض الإذن. لم تتغيّر الجلسات المفتوحة.</string>
+    <string name="boundary_repair_help">أغلق أولًا كل جلسات هذه البيئة التي تستخدم صلاحيات الجذر الفعلية. يتطلّب الإصلاح صلاحيات جذر الجهاز لإعادة ملكية الملفات إلى التطبيق.</string>
+    <string name="boundary_repair_clear">لم تعد ملكية الملفات بحاجة إلى إصلاح.</string>
+    <string name="boundary_repaired">استعاد التطبيق ملكية الملفات.</string>
+    <string name="boundary_repair_failed">تعذّرت استعادة ملكية الملفات. أغلق جلسات الجذر وأعد المحاولة.</string>
+    <string name="boundary_timeout">انتهت مهلة طلب الإذن. أعد المحاولة.</string>
+    <string name="boundary_failed">تعذّر إكمال العملية. أعد المحاولة.</string>
+    <string name="boundary_all_files">إذن «الوصول إلى جميع الملفات» في أندرويد أوسع من هذا المجلد. امنحه فقط إذا احتجت إلى المشاركة، ثم فعّلها لكل بيئة على حدة.</string>
+    <string name="boundary_legacy_storage">سيطلب أندرويد إذن الكتابة في مساحة التخزين المشتركة. يمكنك الاستمرار باستخدام التخزين الخاص من دونه.</string>
+    <string name="boundary_storage_missing">المجلد غير موجود أو لا يمكن الوصول إليه. تحقّق من إذن التخزين أو أوقف المشاركة.</string>
+    <string name="boundary_opencode_empty">ثبّت أولًا بيئة ديبيان أو أوبونتو على جهاز بمعمارية ARM64. لا يدعم هذا المثبّت ألباين.</string>
+    <string name="boundary_opencode_review">مراجعة المتطلبات</string>
+    <string name="boundary_opencode_installing">جارٍ تثبيت OpenCode…</string>
+    <string name="boundary_opencode_ready">اكتملت المراجعة. تحقّق من خطة الحزم قبل التثبيت.</string>
+    <string name="boundary_read_external">جارٍ قراءة ملف لأندرويد…</string>
+    <string name="boundary_resolve_folder">جارٍ التحقّق من مجلد البدء…</string>
+    <string name="boundary_package_review">جارٍ مراجعة تثبيت الحزم…</string>
+    <string name="boundary_package_remove">جارٍ إزالة الحزم…</string>
+    <string name="boundary_package_upgrade">جارٍ تحديث الحزم…</string>
+    <string name="boundary_package_exit">رمز خروج مدير الحزم: %1$s</string>
+    <string name="boundary_launcher_conflict">تغيّرت اختصارات التشغيل. راجعها وأعد المحاولة.</string>
+    <string name="boundary_launcher_save">تعذّر حفظ اختصارات التشغيل.</string>
+    <string name="boundary_launcher_limit">بلغت الحد الأقصى لاختصارات التشغيل (50). احذف اختصارًا قبل التثبيت.</string>
+    <string name="boundary_key_position">%1$s · %2$d من %3$d</string>
+    <string name="boundary_key_add">إضافة %1$s إلى %2$s</string>
+    <string name="boundary_key_limit">المفاتيح الستة عشر مستخدمة. حدّد مفتاحًا واحذفه لإضافة مفتاح آخر.</string>
+    <string name="boundary_key_restore">التراجع عن آخر تغيير</string>
+    <string name="boundary_command_edit">تعديل نسخة</string>
+    <string name="boundary_command_review">اختر أمرًا لتعديل نسخة منه. ستراجع النص والوجهة قبل التنفيذ.</string>
+    <string name="boundary_command_copy">تسري التغييرات على هذه المرّة فقط، ولن يتغيّر الأمر المحفوظ أو مسودة الجلسة.</string>
+    <string name="boundary_command_invalid">استخدم سطرًا واحدًا من دون محارف التحكّم أو رموز تغيير اتجاه النص.</string>
+    <string name="boundary_command_length">الحد الأقصى للأمر المحفوظ هو 16,384 حرفًا. اختصر النسخة قبل المراجعة.</string>
+    <string name="boundary_dock_actions">إجراءات إدخال الطرفية</string>
+    <string name="boundary_dock_arrows">مفاتيح الأسهم</string>
+    <string name="boundary_dock_more">الصفحة التالية من المفاتيح</string>
+    <string name="boundary_dock_previous">الصفحة السابقة من المفاتيح</string>
+    <string name="boundary_dock_page">الصفحة %1$d من %2$d</string>
+    <string name="boundary_dock_preview">تستخدم المعاينة ترتيب مفاتيح الطرفية الفعلي. لا تكتب عناصر المعاينة ولا تلصق نصًا ولا تفتح لوحة مفاتيح النظام.</string>
+</resources>

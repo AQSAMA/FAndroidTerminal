@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<resources>
+    <string name="draft_project_folder">استخدام المجلد في دفتر الأوامر</string>
+    <string name="draft_preview_hint">المعاينة للقراءة فقط. عدّل مسودة خاصة الآن واحفظها في لينكس بعد إغلاق الجلسات. أمّا محرّر الطرفية فيعدّل الملف الأصلي.</string>
+    <string name="draft_pending">مسودة · لم تُحفظ في لينكس</string>
+    <string name="draft_unedited">مسودة · لا تعديلات بعد</string>
+    <string name="draft_save_linux">حفظ في لينكس</string>
+    <string name="draft_saved_linux">تم الحفظ في لينكس</string>
+    <string name="draft_stop_recovery">إيقاف حفظ نسخ الاسترداد</string>
+    <string name="draft_location">%1$s · %2$s</string>
+    <string name="draft_review_help">احفظ عملك في كل طرفية قبل إيقاف جلستها. يمكنك العودة إلى المسودة في أي وقت.</string>
+    <string name="draft_review_done">أُغلقت جميع الجلسات. عُد إلى مسودتك لمراجعتها وحفظها في لينكس.</string>
+    <string name="draft_pin">تثبيت اختصار للمسودة في الطرفية</string>
+    <string name="draft_back_named">العودة إلى المسودة · %1$s</string>
+    <string name="draft_finish">إكمال حفظ %1$s</string>
+    <string name="draft_discard_recovery">هل تريد تجاهل هذه التعديلات وحذف نسخة الاسترداد؟ لن يتغيّر ملف لينكس.</string>
+    <string name="draft_copy_modified">آخر تعديل لنسخة الاسترداد: %1$s</string>
+    <string name="draft_copy_unknown">اسم الملف ووقت التعديل غير متاحين.</string>
+    <string name="draft_copy_locked">اسم الملف مشفّر مع المسودة. يمكنك إعادة المحاولة أو العودة لاحقًا دون حذف النسخة.</string>
+    <string name="draft_retry_delete">إعادة محاولة حذف نسخة الاسترداد</string>
+</resources>

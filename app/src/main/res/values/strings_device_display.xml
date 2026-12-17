@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="device_display">Display</string>
+    <string name="device_window_brightness">App brightness</string>
+    <string name="device_window_brightness_scope">Applies across this app until you reset it or the app window closes.</string>
+    <string name="device_window_brightness_unavailable">No app window available</string>
+    <string name="device_system_brightness">Using system brightness</string>
+    <string name="device_reset_brightness">Reset to system</string>
+    <string name="device_brightness_failed">Android could not change this window’s brightness.</string>
+    <string name="device_awake_title">Keep screen on</string>
+    <string name="device_awake_help">A timer keeps the screen on for up to 10 minutes while this app is visible.</string>
+    <string name="device_awake_active">Timer active. It ends when you leave the app or after 10 minutes.</string>
+    <string name="device_awake_terminal_preference">Your terminal screen-on setting is unchanged.</string>
+    <string name="device_awake_start">Start 10-minute timer</string>
+    <string name="device_awake_stop">Stop timer</string>
+    <string name="device_awake_failed">Open Device tools in the foreground to start the timer.</string>
+</resources>

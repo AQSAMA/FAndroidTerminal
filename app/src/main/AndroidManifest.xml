@@ -1,32 +1,81 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- User-started terminal sessions may keep their PTYs while the app is in the background. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!-- Optional integration. Android storage access is requested only in Working mode. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
-    <application android:extractNativeLibs="true" android:requestLegacyExternalStorage="true" android:allowBackup="false" android:label="@string/app_name"
-        android:icon="@drawable/ic_launcher" android:supportsRtl="true"
-        android:theme="@style/Theme.FAndroidTerminal">
-        <provider android:name="rikka.shizuku.ShizukuProvider" android:authorities="${applicationId}.shizuku" android:exported="true" android:multiprocess="false" android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
-        <provider android:name=".EnvironmentDocumentsProvider"
-            android:authorities="${applicationId}.documents" android:exported="true"
-            android:grantUriPermissions="true" android:permission="android.permission.MANAGE_DOCUMENTS">
-            <intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER" /></intent-filter>
-        </provider>
-        <activity android:name=".MainActivity" android:exported="true"
+
+    <!-- The torch is optional; CAMERA must not imply required hardware for installation. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
+
+    <!-- Explicit user exports are the backup path. Host downloads and WebView use HTTPS;
+         this declaration does not constrain native guest programs' sockets. -->
+    <application
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/private_data_rules"
+        android:extractNativeLibs="true"
+        android:fullBackupContent="false"
+        android:icon="@drawable/ic_launcher"
+        android:label="@string/app_name"
+        android:requestLegacyExternalStorage="true"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.FAndroidTerminal"
+        android:usesCleartextTraffic="false">
+
+        <!-- Keep one workspace owner for the per-guest editor and recovery vault. -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <service android:name="io.github.aqsama.fandroidterminal.sessions.TerminalService"
-            android:exported="false" android:foregroundServiceType="specialUse"
+
+        <!-- The foreground terminal is app-private, not an externally callable command service. -->
+        <service
+            android:name="io.github.aqsama.fandroidterminal.sessions.TerminalService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
             android:stopWithTask="false">
-            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-started interactive terminal sessions; retains PTYs and terminal state while the user switches apps." />
         </service>
+
+        <!-- Only the system picker can enumerate this provider; recipients receive URI grants.
+             Document access is read-only and uses the service's environment admission checks. -->
+        <provider
+            android:name=".EnvironmentDocumentsProvider"
+            android:authorities="${applicationId}.documents"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
+
+        <!-- Shizuku's documented platform permission restricts binder delivery.
+             User authorization and provider availability are still checked in the app. -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
     </application>
 </manifest>

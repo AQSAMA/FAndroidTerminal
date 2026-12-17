@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="setup_system_step">تثبيت لينكس · الخطوة %1$d من %2$d</string>
+    <string name="setup_packages_after">اكتمل تثبيت لينكس. جارٍ إعداد الحزم…</string>
+    <string name="setup_install_selection">جارٍ تثبيت الحزم المحددة…</string>
+    <string name="setup_bad_image">تعذّر التحقق من سلامة صورة النظام. لم يُثبّت شيء. أعد تنزيل الصورة.</string>
+    <string name="setup_space">وفّر ما لا يقل عن %1$s ميبيبايت من مساحة التخزين الداخلية وأعد المحاولة.</string>
+    <string name="setup_connection">تعذّر التنزيل. تحقّق من اتصالك بالإنترنت وأعد المحاولة.</string>
+    <string name="setup_cancel_batch">إلغاء الدفعة</string>
+    <string name="setup_batch_warning">يوقف الإلغاء العملية الحالية ويتخطّى البيئات المتبقية. تبقى التغييرات التي اكتملت.</string>
+    <string name="setup_target_changed">تغيّرت هذه البيئة. راجعها مجددًا قبل المتابعة.</string>
+</resources>

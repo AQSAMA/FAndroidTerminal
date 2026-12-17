@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<resources>
+    <string name="draft_project_folder">Use folder in Runbook</string>
+    <string name="draft_preview_hint">Read-only preview. Edit a private draft now and save to Linux after sessions close. A terminal editor works on the original.</string>
+    <string name="draft_pending">Draft · not saved to Linux</string>
+    <string name="draft_unedited">Draft · no changes yet</string>
+    <string name="draft_save_linux">Save to Linux</string>
+    <string name="draft_saved_linux">Saved to Linux</string>
+    <string name="draft_stop_recovery">Stop recovery copies</string>
+    <string name="draft_location">%1$s · %2$s</string>
+    <string name="draft_review_help">Save your work in each terminal before stopping it. You can return to the draft at any time.</string>
+    <string name="draft_review_done">No sessions left. Return to your draft to review and save it to Linux.</string>
+    <string name="draft_pin">Pin a draft shortcut in the terminal</string>
+    <string name="draft_back_named">Back to draft · %1$s</string>
+    <string name="draft_finish">Finish saving %1$s</string>
+    <string name="draft_discard_recovery">Discard these edits and delete the recovery copy? The Linux file will not change.</string>
+    <string name="draft_copy_modified">Recovery copy last modified: %1$s</string>
+    <string name="draft_copy_unknown">File name and modification time unavailable.</string>
+    <string name="draft_copy_locked">The file name is encrypted with the draft. You can retry or come back later without deleting the copy.</string>
+    <string name="draft_retry_delete">Retry deleting recovery copy</string>
+</resources>

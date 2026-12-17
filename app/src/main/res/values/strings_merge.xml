@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="merge_intro">Combine edits on different lines. If both versions changed the same line, you choose which one to keep.</string>
+    <string name="merge_unavailable">These versions can’t be safely matched line by line. Keep both to save your edits in a separate file.</string>
+    <string name="merge_resolve">Resolve conflicts</string>
+    <string name="merge_base">Base version</string>
+    <string name="merge_next">Next conflict</string>
+    <string name="merge_preview">Preview merge</string>
+    <string name="merge_result">Merged draft</string>
+    <string name="merge_step">Conflict %1$d of %2$d</string>
+    <string name="merge_line">Line %1$d · Choose one version</string>
+    <string name="merge_review">Underlined lines would change the Linux file. Nothing is written to Linux until you save.</string>
+    <string name="merge_no_edits">This matches the Linux file. To discard your draft, go back to Compare and choose Reload from file.</string>
+    <string name="merge_undo_hint">You can undo this merge in the editor before you edit or save.</string>
+    <string name="merge_apply">Use merged draft</string>
+    <string name="merge_back">Back to comparison</string>
+    <string name="merge_previous">Review previous choice</string>
+    <string name="merge_applied">Merged. Not saved to Linux.</string>
+    <string name="merge_undo">Undo</string>
+</resources>

@@ -1,0 +1,9 @@
+<resources>
+    <string name="link_failed">Could not connect to your sessions</string>
+    <string name="link_failed_detail">Try reconnecting to the terminal service. The app will check which sessions are still running.</string>
+    <string name="link_retry">Reconnect</string>
+    <string name="link_notification_label">Session notifications</string>
+    <string name="link_notification_edit">Allowed. Manage the shortcut back to a running terminal.</string>
+    <string name="link_notification_offer">Get a shortcut back to running sessions. Tap to allow notifications.</string>
+    <string name="link_notification_disabled">Off. Open Android settings to manage session notifications.</string>
+</resources>

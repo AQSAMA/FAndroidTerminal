@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.aqsama.fandroidterminal.sessions
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -14,14 +15,13 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
+import io.github.aqsama.fandroidterminal.runtime.ExecutionMode
+import io.github.aqsama.fandroidterminal.runtime.SharedWorkspace
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 
-/** Foreground lifetime is independent of Activity instances, not of Android process death. */
+/** Foreground starts, bound clients, and service-owned work are independent lifetimes. */
 class TerminalService : Service() {
     inner class LocalBinder : Binder() { val service: TerminalService get() = this@TerminalService }
     private val binder = LocalBinder()
@@ -30,22 +30,27 @@ class TerminalService : Service() {
         private set
     lateinit var environments: EnvironmentManager
         private set
-    private var foreground = false
-    private var initialSessionRequested = false
 
-    /** Service-scoped startup survives Activity cancellation/rebinding. Manual creation wins a race. */
+    /** Invalidates pending UI requests when Close all wins during a provider prompt. */
+    private val epoch = MutableStateFlow(0L)
+    val launchEpoch: kotlinx.coroutines.flow.StateFlow<Long> get() = epoch
+    val launchGeneration: Long get() = epoch.value
+    private val launches = LinkedHashSet<Job>()
+    private val pendingLaunches = MutableStateFlow(0)
+    private var initialSessionRequested = false
+    private var foregroundStart: Int? = null
+    private var published: ServiceWork? = null
+    private val notifications by lazy { getSystemService(NotificationManager::class.java) }
+
+    /** One automatic startup per service; a manual launch can win while a spec is resolving. */
     fun initializeSession(environmentId: String?) {
         if (initialSessionRequested || sessions.sessions.value.isNotEmpty()) return
         initialSessionRequested = true
-        scope.launch {
-            try {
-                val spec = if (environmentId == null) ExecutionAccess(applicationContext).androidSpec(io.github.aqsama.fandroidterminal.runtime.ExecutionMode.Android, io.github.aqsama.fandroidterminal.runtime.SharedWorkspace(applicationContext)) else environments.specification(environmentId)
-                if (sessions.sessions.value.isEmpty()) {
-                    check(environmentId == null || environmentId !in environments.progress.value && "workspace-backup" !in environments.progress.value) { "Environment is busy" }
-                    sessions.create(environmentId, if (environmentId == null) "Shell" else "Terminal", spec)
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) { environments.reportError(e.message ?: "Startup failed") }
+        try {
+            if (foregroundStart == null) ensureStarted(this)
+            launchSession(environmentId, onlyIfEmpty = true)
+        } catch (error: Exception) {
+            environments.reportError(error.message ?: "Could not start the terminal service")
         }
     }
 
@@ -53,66 +58,125 @@ class TerminalService : Service() {
         super.onCreate()
         sessions = SessionManager(applicationContext)
         environments = EnvironmentManager(applicationContext, scope)
-        getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, "Terminal sessions", NotificationManager.IMPORTANCE_LOW),
-        )
+        notifications.createNotificationChannel(NotificationChannel(CHANNEL, "Terminal sessions", NotificationManager.IMPORTANCE_LOW))
         scope.launch {
-            combine(sessions.sessions, environments.progress, environments.workspaceRestore, environments.packageBatchRunning) { active, progress, restore, batch -> active to (progress.isNotEmpty() || restore != null || batch) }.collect { (active, working) ->
-                if (foreground && active.isEmpty() && !working) {
-                    ServiceCompat.stopForeground(this@TerminalService, ServiceCompat.STOP_FOREGROUND_REMOVE)
-                    foreground = false
-                    stopSelf()
-                } else if (foreground) showNotification()
-            }
+            combine(sessions.sessions, pendingLaunches, environments.progress, environments.packageBatchRunning) { _, _, _, _ -> Unit }
+                .collect { reconcileForeground() }
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            // Never cancel an install/restore/package mutation when closing terminals.
+            if (foregroundStart != null) foregroundStart = startId
+            epoch.value++
+            launches.toList().forEach { it.cancel() }
             sessions.close()
-            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-            foreground = false
-            stopSelf()
+            if (foregroundStart == null && currentWork().canReleaseForeground) stopSelfResult(startId)
+            reconcileForeground()
             return START_NOT_STICKY
         }
-        // Called before process creation so Android's foreground deadline is always met.
-        foreground = true
-        showNotification()
-        if (intent?.action == ACTION_NEW) {
-            if (sessions.sessions.value.size < 12) scope.launch {
-                try { sessions.create(spec = ExecutionAccess(applicationContext).androidSpec(io.github.aqsama.fandroidterminal.runtime.ExecutionMode.Android, io.github.aqsama.fandroidterminal.runtime.SharedWorkspace(applicationContext))) }
-                catch (e: Exception) { environments.reportError(e.message ?: "Session launch failed") }
-            }
-        }
-        showNotification()
+
+        // A startForegroundService request must be promoted synchronously, including
+        // when nothing will launch (e.g. a delayed or redelivered null intent).
+        foregroundStart = startId
+        val state = currentWork()
+        ServiceCompat.startForeground(this, NOTIFICATION, notification(state),
+            if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
+        published = state
+        if (intent?.action == ACTION_NEW) launchSession(null, onlyIfEmpty = false)
+        // Let other visible controllers finish the current turn and expose their work.
+        scope.launch { yield(); reconcileForeground() }
         return START_NOT_STICKY
     }
 
-    private fun showNotification() {
-        val open = packageManager.getLaunchIntentForPackage(packageName) ?: return
-        val contentIntent = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val stopIntent = PendingIntent.getService(this, 1, Intent(this, TerminalService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
-        val notification = NotificationCompat.Builder(this, CHANNEL)
+    private fun launchSession(environmentId: String?, onlyIfEmpty: Boolean) {
+        if (!currentWork().canQueueSession) return
+        val request = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                val app = applicationContext
+                val specification = if (environmentId == null) {
+                    ExecutionAccess(app).androidSpec(ExecutionMode.Android, SharedWorkspace(app))
+                } else environments.specification(environmentId)
+                if (onlyIfEmpty && sessions.sessions.value.isNotEmpty()) return@launch
+                if (environmentId != null) {
+                    check(environments.canLaunch(environmentId)) { "The startup environment is busy or unavailable. Open it again when ready." }
+                }
+                sessions.create(environmentId, if (environmentId == null) "Shell" else "Terminal", specification)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                environments.reportError(error.message ?: "Session launch failed")
+            } finally {
+                launches.remove(coroutineContext.job)
+                pendingLaunches.value = launches.size
+            }
+        }
+        launches.add(request)
+        pendingLaunches.value = launches.size
+        request.start()
+    }
+
+    private fun currentWork() = ServiceWork(
+        sessions = sessions.sessions.value.size,
+        launching = pendingLaunches.value,
+        // Review is idle UI state, not a long-running transfer. The Activity binding holds
+        // the plan while visible; onDestroy cleans it up if the task is discarded.
+        operation = environments.progress.value.isNotEmpty() || environments.packageBatchRunning.value,
+    )
+
+    private fun reconcileForeground() {
+        val startId = foregroundStart ?: return
+        // Read current values rather than a potentially stale combination of several flows.
+        val state = currentWork()
+        if (state.canReleaseForeground) {
+            // A more recent start might have been queued by Android. Do not demote it.
+            if (stopSelfResult(startId)) {
+                foregroundStart = null
+                published = null
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            }
+        } else if (state != published) {
+            published = state
+            notifications.notify(NOTIFICATION, notification(state))
+        }
+    }
+
+    private fun notification(state: ServiceWork): Notification {
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        val builder = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_menu_manage)
-            .setContentTitle("FAndroidTerminal")
-            .setContentText(if (environments.progress.value.isNotEmpty() || environments.workspaceRestore.value != null || environments.packageBatchRunning.value) "Linux environment operation in progress" else "${sessions.sessions.value.size} open terminal sessions")
-            .setContentIntent(contentIntent)
+            .setContentTitle(applicationInfo.loadLabel(packageManager))
+            .setContentText(when {
+                state.operation -> "Linux environment operation in progress"
+                state.launching > 0 -> "Opening terminal…"
+                else -> "${state.sessions} open terminal sessions"
+            })
             .setOngoing(true)
             .setSilent(true)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Close all sessions", stopIntent)
-            .build()
-        ServiceCompat.startForeground(
-            this, NOTIFICATION, notification,
-            if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0,
-        )
+            .setOnlyAlertOnce(true)
+        packageManager.getLaunchIntentForPackage(packageName)?.let { open ->
+            builder.setContentIntent(PendingIntent.getActivity(this, 0, open, flags))
+        }
+        if (state.sessions > 0 || state.launching > 0) {
+            val close = Intent(this, TerminalService::class.java).setAction(ACTION_STOP)
+            builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Close all sessions",
+                PendingIntent.getService(this, 1, close, flags))
+        }
+        return builder.build()
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
 
     override fun onDestroy() {
+        // The restore owns staged files even when there are no terminals. Release it
+        // independently of the session collection and any cancelled operation job.
+        foregroundStart = null
+        epoch.value++
         environments.closePreparedRestore()
-        sessions.close()
         scope.cancel()
+        launches.clear()
+        sessions.close()
         super.onDestroy()
     }
 
@@ -121,11 +185,12 @@ class TerminalService : Service() {
         private const val NOTIFICATION = 100
         private const val ACTION_NEW = "terminal.NEW"
         private const val ACTION_STOP = "terminal.STOP"
-        fun ensureStarted(context: Context) {
-            ContextCompat.startForegroundService(context, Intent(context, TerminalService::class.java))
-        }
-        fun newSession(context: Context) {
-            ContextCompat.startForegroundService(context, Intent(context, TerminalService::class.java).setAction(ACTION_NEW))
+
+        fun ensureStarted(context: Context) = start(context, null)
+        fun newSession(context: Context) = start(context, ACTION_NEW)
+
+        private fun start(context: Context, action: String?) {
+            ContextCompat.startForegroundService(context, Intent(context, TerminalService::class.java).setAction(action))
         }
     }
 }

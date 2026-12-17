@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="setup_system_step">Linux setup · Step %1$d of %2$d</string>
+    <string name="setup_packages_after">Linux is installed. Setting up the package list…</string>
+    <string name="setup_install_selection">Installing selected packages…</string>
+    <string name="setup_bad_image">Image verification failed. Nothing was installed. Download the image again.</string>
+    <string name="setup_space">Free at least %1$s MiB of internal storage and retry.</string>
+    <string name="setup_connection">Download failed. Check your connection and retry.</string>
+    <string name="setup_cancel_batch">Cancel batch</string>
+    <string name="setup_batch_warning">Cancelling stops the current operation and skips remaining environments. Completed changes stay in place.</string>
+    <string name="setup_target_changed">This environment changed. Review it again before continuing.</string>
+</resources>

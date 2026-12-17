@@ -1,21 +1,39 @@
+# Android Studio, Kotlin, CMake and local Gradle outputs.
 *.iml
+.idea/
 .gradle/
 .kotlin/
 **/build/
+.externalNativeBuild/
+.cxx/
 local.properties
-.idea/
+*.hprof
+
+# Never track local credentials, transfer media, user backups or device captures.
+secrets/
 *.jks
 *.keystore
 *.p12
-secrets/
-*.hprof
-.externalNativeBuild/
-.cxx/
+*.credentials.json
+*.pem
+.env
+.env.*
+!.env.example
+*.apk
+*.aab
+*.apks
+*.ab
+*.erofs
+*.wasm
 dist/
-__pycache__/
-*.pyc
+device-screenshots/
 
-# Local study checkouts and the fetched build dependency.
+# Python tooling.
+__pycache__/
+*.py[cod]
+.venv/
+
+# Local study snapshots and exact source checkouts prepared by bootstrap.sh.
 /references/
 /third_party/termlib/
 /third_party/proot/

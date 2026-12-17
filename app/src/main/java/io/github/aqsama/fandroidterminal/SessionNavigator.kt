@@ -3,7 +3,7 @@ package io.github.aqsama.fandroidterminal
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.*
-import androidx.compose.foundation.background
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -25,104 +25,172 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+
+/** Direction-normalized distances. A rejected start stays rejected even on reversal. */
+internal enum class PanelIntent { Wait, Claim, Reject }
+
+internal fun panelIntent(open: Boolean, dx: Float, dy: Float, slop: Float): PanelIntent = when {
+    abs(dy) > slop -> PanelIntent.Reject
+    abs(dx) <= slop -> PanelIntent.Wait
+    abs(dx) <= abs(dy) * 2f || (dx > 0f) == open -> PanelIntent.Reject
+    else -> PanelIntent.Claim
+}
+
+@Stable
 internal class SessionNavigatorState {
     var openingBounds by mutableStateOf<Rect?>(null)
     var target by mutableFloatStateOf(0f)
     var dragging by mutableStateOf(false)
+        private set
     var visible by mutableStateOf(false)
     var inputBlocked by mutableStateOf(false)
-    suspend fun open() { target = 1f }
-    suspend fun close() { target = 0f }
+    private var fromOpen = false
+
+    suspend fun open() = settle(true)
+    suspend fun close() = settle(false)
+
+    fun settle(open: Boolean) {
+        dragging = false
+        target = if (open) 1f else 0f
+    }
+
+    fun beginDrag(open: Boolean) {
+        fromOpen = open
+        dragging = true
+    }
+
+    fun finishDrag(released: Boolean) {
+        // An explicit Back, Escape or navigation request may already have ended this gesture.
+        if (!dragging) return
+        val threshold = if (fromOpen) .40f else .25f
+        settle(if (released) target >= threshold else fromOpen)
+    }
 }
 
-/** Horizontal navigation is claimed in Initial, before the terminal can consume it.
- * Opening starts only in the terminal viewport’s leading half, outside its controls. */
+/** Claim horizontal drags before the terminal, only in the measured leading half of the text grid.
+ * Controls, selection, diagonal scrolling and two-finger resizing keep their own gesture streams.
+ */
 @Composable
-internal fun SessionNavigator(state: SessionNavigatorState, sidebar: @Composable () -> Unit,
-    gesturesEnabled: Boolean = true, content: @Composable () -> Unit) {
+internal fun SessionNavigator(
+    state: SessionNavigatorState,
+    sidebar: @Composable () -> Unit,
+    gesturesEnabled: Boolean = true,
+    content: @Composable () -> Unit,
+) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
-    var originInRoot by remember { mutableStateOf(Offset.Zero) }
-    BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { originInRoot = it.positionInRoot() }.onPreviewKeyEvent {
-        if (state.visible && it.type == KeyEventType.KeyDown && it.key == Key.Escape) {
-            state.target = 0f; state.dragging = false; true
-        } else false
-    }) {
+    val pane = stringResource(R.string.sessions_label)
+    val dismissLabel = stringResource(R.string.dismiss_panel)
+    var rootOffset by remember { mutableStateOf(Offset.Zero) }
+    BoxWithConstraints(Modifier.fillMaxSize()
+        .onGloballyPositioned { rootOffset = it.positionInRoot() }
+        .onPreviewKeyEvent { event ->
+            if (state.visible && event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
+                state.settle(false)
+                true
+            } else false
+        }) {
         val width = minOf(344.dp, maxWidth * .86f)
-        val widthPx = with(LocalDensity.current) { width.toPx() }
+        val widthPx = with(LocalDensity.current) { width.toPx().coerceAtLeast(1f) }
         val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
-        val settled by animateFloatAsState(state.target, if (state.dragging) snap() else spring(dampingRatio = .92f, stiffness = 480f), label = "Session navigator")
-        val progress = if (state.dragging) state.target else settled
-        val currentProgress by rememberUpdatedState(progress)
-        val enabled by rememberUpdatedState(gesturesEnabled)
-        val visible = state.dragging || progress > .001f || state.target > 0f
-        // A partial opening may still turn into a two-finger pinch. Do not disturb
-        // terminal focus or its InputConnection until the opening is committed.
-        // Once open, keep input blocked throughout a closing/cancelled drag.
-        val inputBlocked = visible && if (state.dragging) state.inputBlocked else state.target >= .5f
-        SideEffect { state.visible = visible; state.inputBlocked = inputBlocked }
-        LaunchedEffect(inputBlocked) { if (inputBlocked) { focus.clearFocus(force = true); keyboard?.hide() } }
-        val bounds by rememberUpdatedState(state.openingBounds)
-        val navigationGesture = Modifier.pointerInput(widthPx, direction) {
+        val animated = animateFloatAsState(state.target,
+            if (state.dragging) snap() else spring(dampingRatio = .92f, stiffness = 480f),
+            label = "Session navigator")
+        // Expose edge transitions to composition, not every display frame.
+        // Motion is read directly by draw/layer callbacks so the borrowed PTY
+        // and potentially large sidebar do not recompose for spring samples.
+        val motion = remember(state, animated) {
+            derivedStateOf { (if (state.dragging) state.target else animated.value).coerceIn(0f, 1f) }
+        }
+        val visible by remember(state, motion) {
+            derivedStateOf { state.dragging || motion.value > .001f || state.target > 0f }
+        }
+        // Opening is tentative until release. Never tear down the terminal IME during a pinch.
+        val blocked = visible && (state.inputBlocked || (!state.dragging && state.target == 1f))
+        SideEffect { state.visible = visible; state.inputBlocked = blocked }
+        LaunchedEffect(blocked) {
+            if (blocked) {
+                focus.clearFocus(force = true)
+                keyboard?.hide()
+            }
+        }
+        val gesture = Modifier.pointerInput(state, gesturesEnabled, widthPx, direction) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                val origin = state.target
-                var previous = down.position
-                var dx = 0f; var dy = 0f; var claimed = false; var released = false
+                val open = state.target == 1f
+                val point = down.position + rootOffset
+                if (!open) {
+                    val area = state.openingBounds ?: return@awaitEachGesture
+                    if (!gesturesEnabled || !area.contains(point) || (point.x - area.center.x) * direction >= 0f) {
+                        return@awaitEachGesture
+                    }
+                }
+                val slop = viewConfiguration.touchSlop
+                var claimed = false
+                var released = false
+                var initial = motion.value
                 try {
-                    val point = down.position + originInRoot
-                    val inTerminal = bounds?.let { area ->
-                        area.contains(point) && if (direction > 0f) point.x < area.center.x else point.x > area.center.x
-                    } == true
-                    // While open, a closing drag works anywhere; an opening-direction drag that starts
-                    // on the sidebar belongs to the sidebar (swipe a session row to archive it).
-                    val onSidebar = if (direction > 0f) down.position.x < widthPx else down.position.x > size.width - widthPx
-                    if ((enabled && inTerminal) || origin > 0f) {
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            // Never turn a two-finger resize into session navigation.
-                            if (event.changes.count { it.pressed } > 1) break
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            val movement = change.position - previous
-                            previous = change.position
-                            dx += movement.x; dy += movement.y
-                            if (!claimed) {
-                                if (abs(dy) > viewConfiguration.touchSlop) break
-                                if (origin > 0f && onSidebar && abs(dx) > viewConfiguration.touchSlop && dx * direction > 0f) break
-                                if (abs(dx) > viewConfiguration.touchSlop && abs(dx) > abs(dy) * 2f && (origin > 0f || dx * direction > 0f)) {
-                                    state.target = currentProgress
-                                    state.dragging = true; claimed = true
-                                    state.target = (state.target + dx * direction / widthPx).coerceIn(0f, 1f)
-                                }
-                            } else state.target = (state.target + movement.x * direction / widthPx).coerceIn(0f, 1f)
-                            if (claimed) change.consume()
-                            if (!change.pressed) { released = true; break }
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.changes.size != 1) break
+                        val change = event.changes.single()
+                        if (change.id != down.id || change.isConsumed) break
+                        val distance = change.position - down.position
+                        val dx = distance.x * direction
+                        if (!claimed) {
+                            if ((state.target == 1f) != open) break
+                            when (panelIntent(open, dx, distance.y, slop)) {
+                                PanelIntent.Reject -> break
+                                PanelIntent.Wait -> if (!change.pressed) break else continue
+                                PanelIntent.Claim -> Unit
+                            }
+                            initial = motion.value
+                            state.beginDrag(open)
+                            claimed = true
+                        } else if (!state.dragging) break
+                        state.target = (initial + dx / widthPx).coerceIn(0f, 1f)
+                        change.consume()
+                        if (!change.pressed) {
+                            released = true
+                            break
                         }
                     }
                 } finally {
-                    if (claimed) {
-                        state.target = if (!released) { if (origin >= .5f) 1f else 0f } else if (state.target >= if (origin == 0f) .25f else .4f) 1f else 0f
-                        state.dragging = false
-                    }
+                    if (claimed) state.finishDrag(released)
                 }
             }
         }
-        Box(Modifier.fillMaxSize().then(navigationGesture)) {
-            if (visible) Box(Modifier.width(width).fillMaxHeight().graphicsLayer {
-                translationX = direction * (progress - 1f) * widthPx
-                shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp)
-                clip = true
-            }) { sidebar() }
+        Box(Modifier.fillMaxSize().then(gesture)) {
+            val panelShape = remember { RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp) }
+            val scrim = MaterialTheme.colorScheme.scrim
+            if (visible) Box(Modifier.width(width).fillMaxHeight()
+                .semantics {
+                    paneTitle = pane
+                    dismiss { state.settle(false); true }
+                }
+                .graphicsLayer {
+                    translationX = direction * (motion.value - 1f) * widthPx
+                    shape = panelShape
+                    clip = true
+                }) { sidebar() }
+            // Native glyph scale and viewport dimensions stay constant throughout the animation.
             Box(Modifier.fillMaxSize().graphicsLayer {
+                val progress = motion.value
                 translationX = direction * widthPx * progress
-                // Keep terminal glyphs at native scale throughout navigation.
-                shape = RoundedCornerShape((20f * progress).dp); clip = progress > 0f
+                shape = RoundedCornerShape((20f * progress).dp)
+                clip = progress > 0f
             }) {
                 Box(if (visible) Modifier.clearAndSetSemantics {}.onPreviewKeyEvent { true } else Modifier) { content() }
-                if (visible) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = .3f * progress))
-                    .clickable { state.target = 0f })
+                if (visible) Box(Modifier.fillMaxSize()
+                    .drawBehind { drawRect(scrim, alpha = .3f * motion.value) }
+                    .clickable(onClickLabel = dismissLabel, role = Role.Button) { state.settle(false) })
             }
         }
-        BackHandler(visible) { state.dragging = false; state.target = 0f }
+        BackHandler(visible) { state.settle(false) }
     }
 }

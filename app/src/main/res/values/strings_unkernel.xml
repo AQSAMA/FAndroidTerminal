@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="unkernel_title">Alpine VM</string>
+    <string name="unkernel_summary">Run Linux in a separate virtual machine. Files and installed tools stay on its private disk. The guest cannot control Android.</string>
+    <string name="unkernel_packages">Allow Alpine package downloads</string>
+    <string name="unkernel_packages_hint">For this session only. Install or update Linux tools from the Alpine mirror. All other guest networking stays off.</string>
+    <string name="unkernel_download">Downloads 17.4 MB from the official unkernel GitHub release and verifies both files. Requires Android System WebView with WebAssembly JSPI.</string>
+    <string name="unkernel_updates">Runtime updates come with new app versions. Use Packages inside the VM to update your Alpine tools.</string>
+    <string name="unkernel_install">Install and start</string>
+    <string name="unkernel_start">Start Linux</string>
+    <string name="unkernel_repair">Repair runtime and start</string>
+    <string name="unkernel_update">Update runtime and start</string>
+    <string name="unkernel_installing">Downloading and verifying…</string>
+    <string name="unkernel_verifying">Verifying runtime…</string>
+    <string name="unkernel_integrity_failed">Runtime verification failed. The rejected file won’t run. Retry with a trusted connection. Your VM disk is unchanged.</string>
+    <string name="unkernel_transfer_failed">The runtime download stopped. Check your connection and try again. Verified files will be reused.</string>
+    <string name="unkernel_storage_failed">Couldn’t read or save the runtime. Free up space on this device and retry. Your VM disk is unchanged.</string>
+    <string name="unkernel_install_failed">Couldn’t prepare the Linux runtime. Try again or check for an app update.</string>
+    <string name="unkernel_webview">Linux could not start. Update Android System WebView and try again.</string>
+    <string name="unkernel_crashed">The Linux screen stopped unexpectedly. Restart to reopen the last saved disk.</string>
+    <string name="unkernel_stop_title">Stop Linux?</string>
+    <string name="unkernel_stop_body">Save open files in your editor first. This writes disk changes and ends running processes.</string>
+    <string name="unkernel_stop">Save disk and stop</string>
+    <string name="unkernel_unsaved">Linux did not confirm the save. Check free space and try stopping again.</string>
+    <string name="unkernel_busy">A package operation is running. Wait until it finishes, then stop Linux.</string>
+    <string name="unkernel_backup_notice">Workspace backups do not include the VM disk.</string>
+    <string name="unkernel_recover_title">Couldn’t save the Linux disk</string>
+    <string name="unkernel_keep_open">Keep Linux open</string>
+    <string name="unkernel_save_retry">Retry save</string>
+    <string name="unkernel_force_title">Stop without saving?</string>
+    <string name="unkernel_force_body">Unsaved files and recent disk changes may be lost. This does not erase the VM disk.</string>
+    <string name="unkernel_force_stop">Stop without saving</string>
+    <string name="unkernel_exit_hint">Save and exit</string>
+    <string name="vm_allow_title">Restart with package downloads?</string>
+    <string name="vm_allow_body">This stops your Linux processes. Save open files first. After a successful disk save, this VM will restart with access to the Alpine package mirror for one session. Other networking stays off. Nothing installs automatically.</string>
+    <string name="vm_allow_action">Save and restart</string>
+</resources>

@@ -3,18 +3,14 @@ package io.github.aqsama.fandroidterminal
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import io.github.aqsama.fandroidterminal.runtime.linux.LinuxImages
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.ui.text.style.TextDirection
-import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,208 +18,536 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.aqsama.fandroidterminal.runtime.ExecutionMode
 import io.github.aqsama.fandroidterminal.runtime.linux.LinuxEnvironment
-import io.github.aqsama.fandroidterminal.runtime.linux.DebianImage
+import io.github.aqsama.fandroidterminal.runtime.linux.LinuxImages
 import io.github.aqsama.fandroidterminal.sessions.TerminalService
 
-/** Persistent instances and their operations live here; the terminal only links to active work. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** An external picker result can only apply to the request that opened it. */
+private const val RESTORE = "restore"
+
 @Composable
-internal fun EnvironmentsPage(service: TerminalService, open: (String?, String?) -> Unit, files: (String) -> Unit,
-    settings: (String) -> Unit, resume: (String) -> Unit = { open(it, null) }, manageSessions: (String) -> Unit) {
-    val environments by service.environments.environments.collectAsStateWithLifecycle()
+internal fun EnvironmentsPage(
+    service: TerminalService, open: (String?, String?) -> Unit, files: (String) -> Unit,
+    settings: (String) -> Unit, resume: (String) -> Unit = { open(it, null) }, manageSessions: (String) -> Unit,
+    vm: () -> Unit, device: () -> Unit, packages: (String) -> Unit, backups: (() -> Unit)? = null,
+    hasDraft: (String) -> Boolean = { false }, launchPending: Boolean = false,
+    project: ((String) -> Unit)? = null,
+) {
+    val manager = service.environments
+    val environments by manager.environments.collectAsStateWithLifecycle()
     val sessions by service.sessions.sessions.collectAsStateWithLifecycle()
-    val progress by service.environments.progress.collectAsStateWithLifecycle()
-    val context = LocalContext.current
+    val progress by manager.progress.collectAsStateWithLifecycle()
+    val prepared by manager.workspaceRestore.collectAsStateWithLifecycle()
+    val batch by manager.packageBatchRunning.collectAsStateWithLifecycle()
+    val targets by manager.packageBatchOutcomes.collectAsStateWithLifecycle()
+    val resolver = LocalContext.current.contentResolver
     val resources = LocalResources.current
     val list = rememberLazyListState()
-    var install by rememberSaveable { mutableStateOf(false) }
+    var installing by rememberSaveable { mutableStateOf(false) }
     var prompt by remember { mutableStateOf<Pair<String, LinuxEnvironment?>?>(null) }
-    var backupId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingPicker by rememberSaveable { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var restoreDetails by remember { mutableStateOf(false) }
     var blockedId by remember { mutableStateOf<String?>(null) }
+    var draftBlockedId by remember { mutableStateOf<String?>(null) }
+    var detailId by remember { mutableStateOf<String?>(null) }
+
+    fun clearIssue() {
+        error = null
+        blockedId = null
+        draftBlockedId = null
+    }
+    fun mayDelete(guest: LinuxEnvironment): Boolean {
+        if (!hasDraft(guest.id)) return true
+        clearIssue()
+        draftBlockedId = guest.id
+        error = resources.getString(R.string.distro_delete_draft, bookGuestLabel(guest, environments, false))
+        return false
+    }
+    fun startRegular(id: String?) {
+        if (launchPending || service.sessions.sessions.value.size >= SESSION_LIMIT) return
+        if (id != null) {
+            // The roster can change between rendering the affordance and the tap.
+            if (service.sessions.sessions.value.any { it.environmentId == id && it.mode == ExecutionMode.Chroot }) {
+                manageSessions(id)
+                return
+            }
+            if (!manager.supported || !manager.canLaunch(id)) return
+        }
+        open(id, null) // Never reuses an elevated session mode.
+    }
+    fun failure(e: Throwable) { error = e.message ?: resources.getString(R.string.boundary_failed) }
+    fun requireClosed(id: String): Boolean {
+        if (service.sessions.sessions.value.none { it.environmentId == id }) return true
+        blockedId = id
+        error = resources.getString(R.string.distro_sessions_locked)
+        return false
+    }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        val id = backupId
-        if (uri != null && id != null) runCatching {
-            service.environments.snapshot(id, service.sessions) { context.contentResolver.openOutputStream(uri, "wt") ?: error("Cannot open destination") }
-        }.onFailure { error = it.message }
-    }
-    val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) runCatching { service.environments.restore { context.contentResolver.openInputStream(uri) ?: error("Cannot read backup") } }.onFailure { error = it.message }
-    }
-    LaunchedEffect(progress.keys) { restoreDetails = false }
-    LaunchedEffect(progress.keys, error) { if (progress.isNotEmpty() || error != null) list.animateScrollToItem(0) }
-    LaunchedEffect(progress.isNotEmpty(), sessions.size) {
-        if (progress.isNotEmpty() || blockedId?.let { id -> sessions.none { it.environmentId == id } } == true) { error = null; blockedId = null }
-    }
-    fun action(environment: LinuxEnvironment, command: String) {
-        error = null; blockedId = null
-        when (command) {
-            "Backup" -> if (sessions.any { it.environmentId == environment.id }) { blockedId = environment.id; error = resources.getString(R.string.env_backup_lock) }
-                else { backupId = environment.id; export.launch("${environment.name}.fatbackup") }
-            else -> prompt = command to environment
+        val id = pendingPicker
+        pendingPicker = null
+        if (uri != null) when {
+            id == null || id == RESTORE -> error = resources.getString(R.string.studio_backup_interrupted)
+            requireClosed(id) -> runCatching {
+                manager.snapshot(id, service.sessions) {
+                    resolver.openOutputStream(uri, "wt") ?: error(resources.getString(R.string.backup_open_output_failed))
+                }
+            }.onFailure(::failure)
         }
     }
-    EnvironmentList(environments, sessions.groupingBy { it.environmentId }.eachCount(), sessions.count { it.archived }, progress,
-        service.environments.supported, list, error, blockedId, { error = null }, { install = true }, { prompt = "Restore info" to null },
-        { restoreDetails = true }, { open(it, null) }, files, settings, manageSessions,
-        { environment, command -> if (command == "Retry") runCatching { service.environments.install(environment.id) }.onFailure { error = it.message } else action(environment, command) },
-        { service.environments.cancel(it) }, resume)
-    if (restoreDetails && progress.isNotEmpty()) AlertDialog(onDismissRequest = { restoreDetails = false },
-        title = { Text(stringResource(R.string.operation_details)) },
-        text = { Text(operationLabel(progress.values.first()), Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) },
-        confirmButton = { TextButton(onClick = { restoreDetails = false }) { Text(stringResource(R.string.close_label)) } })
-    if (install) InstallEnvironmentDialog("Debian ${environments.size + 1}", { install = false }) { name, distribution -> service.environments.create(name, distribution) }
-    prompt?.let { (command, environment) ->
-        val label = stringResource(when (command) { "Rename" -> R.string.rename_label; "Clone" -> R.string.env_clone; "Restore info" -> R.string.env_restore; else -> R.string.env_delete })
-        Prompt(label, environment?.name ?: "", label = if (command in listOf("Clone", "Delete", "Restore info")) "" else stringResource(R.string.env_name),
-            message = when (command) { "Delete" -> stringResource(R.string.env_delete_confirm, environment?.name.orEmpty()); "Clone" -> stringResource(R.string.env_clone_confirm, environment?.name.orEmpty()); "Restore info" -> stringResource(R.string.restore_backup_help); else -> "" },
-            confirm = if (command == "Restore info") stringResource(R.string.choose_backup) else label, destructive = command == "Delete", dismiss = { prompt = null }) { value -> when (command) {
-                "Rename" -> service.environments.rename(environment!!.id, value)
-                "Clone" -> service.environments.snapshot(environment!!.id, service.sessions)
-                "Delete" -> service.environments.delete(environment!!.id, service.sessions)
-                "Restore info" -> restore.launch(arrayOf("*/*"))
-            } }
+    val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val expected = pendingPicker == RESTORE
+        pendingPicker = null
+        if (uri != null && !expected) error = resources.getString(R.string.studio_backup_interrupted)
+        if (uri != null && expected) runCatching {
+            manager.restore {
+                resolver.openInputStream(uri) ?: error(resources.getString(R.string.backup_open_input_failed))
+            }
+        }.onFailure(::failure)
+    }
+
+    LaunchedEffect(progress.keys, error) {
+        if (progress.isNotEmpty() || error != null) list.scrollToItem(0)
+        detailId?.let { if (it !in progress) detailId = null }
+    }
+    LaunchedEffect(blockedId, sessions) {
+        if (blockedId != null && sessions.none { it.environmentId == blockedId }) clearIssue()
+    }
+    fun action(guest: LinuxEnvironment, command: String) {
+        clearIssue()
+        if (command == "Delete" && !mayDelete(guest)) return
+        if (command in setOf("Backup", "Clone", "Delete") && !requireClosed(guest.id)) return
+        if (command == "Retry") runCatching { manager.install(guest.id) }.onFailure(::failure)
+        else prompt = command to guest
+    }
+    if (!manager.isLoaded) {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+        return
+    }
+    val chrootOwners = sessions.mapNotNull { if (it.mode == ExecutionMode.Chroot) it.environmentId else null }.toSet()
+    val shownTask = progress.keys.singleOrNull()
+    EnvironmentList(
+        environments, sessions.groupingBy { it.environmentId }.eachCount(), sessions.count { it.archived },
+        progress, manager.supported, list, error, blockedId, ::clearIssue,
+        install = { clearIssue(); installing = true },
+        restore = { clearIssue(); prompt = RESTORE to null },
+        restoreDetails = { detailId = shownTask },
+        open = ::startRegular, files = files, settings = settings, manageSessions = manageSessions,
+        action = ::action, cancel = manager::cancel, resume = { id ->
+            // Resume must not create a session or silently switch execution authority if
+            // the roster changed while this action was still visible.
+            val currentOwners = service.sessions.sessions.value.filter { it.environmentId == id }
+            if (currentOwners.isNotEmpty()) {
+                if ((id in chrootOwners) == currentOwners.any { it.mode == ExecutionMode.Chroot }) resume(id)
+                else manageSessions(id)
+            }
+        }, vm = vm, device = device, packages = packages,
+        archivedCounts = sessions.filter { it.archived }.groupingBy { it.environmentId }.eachCount(),
+        batchTargets = if (batch) targets.keys else emptySet(),
+        pendingRestore = prepared != null, backups = backups,
+        draftBlockedId = draftBlockedId, returnToDraft = { id -> clearIssue(); files(id) },
+        chrootOwners = chrootOwners, launchPending = launchPending, project = project,
+    )
+    detailId?.let { id ->
+        progress[id]?.let { stage ->
+            val guest = environments.firstOrNull { it.id == id }
+            val title = guest?.let { bookGuestLabel(it, environments) } ?: operationTitle(id)
+            OperationDetails(title, stage, batch = batch && id in targets && targets.size > 1) { detailId = null }
+        }
+    }
+    if (installing) InstallEnvironmentDialog("Debian ${environments.size + 1}", { installing = false }, manager::create)
+    prompt?.let { (command, guest) ->
+        val label = stringResource(when (command) {
+            "Rename" -> R.string.rename_label
+            "Clone" -> R.string.env_clone
+            "Backup" -> R.string.env_export
+            RESTORE -> R.string.distro_restore
+            else -> R.string.env_delete
+        })
+        val name = guest?.name.orEmpty()
+        // The editable value and backup filename are raw. A confirmation names
+        // the actual target, even for duplicate names and mixed RTL/LTR text.
+        val targetLabel = guest?.let { bookGuestLabel(it, environments) }.orEmpty()
+        Prompt(label, name, label = if (command == "Rename") stringResource(R.string.env_name) else "",
+            message = when (command) {
+                "Delete" -> stringResource(R.string.env_delete_confirm, targetLabel)
+                "Clone" -> stringResource(R.string.env_clone_confirm, targetLabel)
+                "Backup" -> stringResource(R.string.distro_export_warning, targetLabel)
+                "Rename" -> targetLabel
+                RESTORE -> stringResource(R.string.distro_import_help)
+                else -> ""
+            },
+            confirm = if (command == RESTORE) stringResource(R.string.choose_backup) else label,
+            destructive = command == "Delete", dismiss = { prompt = null },
+        ) { value ->
+            check(guest == null || guest in manager.environments.value) {
+                resources.getString(R.string.setup_target_changed)
+            }
+            when (command) {
+                "Rename" -> manager.rename(requireNotNull(guest).id, value)
+                "Clone" -> manager.snapshot(requireNotNull(guest).id, service.sessions)
+                "Delete" -> requireNotNull(guest).let { target ->
+                    // A prompt is not a reservation; recheck the exact guest before submitting.
+                    if (mayDelete(target) && requireClosed(target.id)) manager.delete(target.id, service.sessions)
+                }
+                RESTORE, "Backup" -> if (pendingPicker == null) {
+                    pendingPicker = guest?.id ?: RESTORE
+                    try {
+                        if (command == RESTORE) restore.launch(arrayOf("*/*"))
+                        else export.launch("$name.fatbackup")
+                    } catch (e: Exception) {
+                        pendingPicker = null
+                        throw e
+                    }
+                }
+            }
+        }
     }
 }
 
-/** Same native list for service-backed screens and host inspection; no session objects are created here. */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+/** The single service operation has its own lane, distinct from installed or recoverable instances. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun EnvironmentList(environments: List<LinuxEnvironment>, sessionCounts: Map<String?, Int>, archivedCount: Int,
+internal fun EnvironmentList(
+    environments: List<LinuxEnvironment>, sessionCounts: Map<String?, Int>, archivedCount: Int,
     progress: Map<String, String>, supported: Boolean, list: LazyListState = rememberLazyListState(),
     error: String? = null, blockedId: String? = null, dismissError: () -> Unit, install: () -> Unit, restore: () -> Unit,
     restoreDetails: () -> Unit, open: (String?) -> Unit, files: (String) -> Unit, settings: (String) -> Unit,
-    manageSessions: (String) -> Unit, action: (LinuxEnvironment, String) -> Unit, cancel: (String) -> Unit, resume: (String) -> Unit = { open(it) }) {
-    val active = environments.firstOrNull { it.id in progress }
+    manageSessions: (String) -> Unit, action: (LinuxEnvironment, String) -> Unit, cancel: (String) -> Unit,
+    resume: (String) -> Unit = { open(it) }, vm: () -> Unit = {}, device: () -> Unit = {}, packages: (String) -> Unit = {},
+    archivedCounts: Map<String?, Int>? = null, batchTargets: Set<String> = emptySet(),
+    pendingRestore: Boolean = false, backups: (() -> Unit)? = null,
+    draftBlockedId: String? = null, returnToDraft: (String) -> Unit = files,
+    chrootOwners: Set<String> = emptySet(), launchPending: Boolean = false,
+    project: ((String) -> Unit)? = null,
+) {
+    val task = progress.entries.firstOrNull()
+    val active = environments.firstOrNull { it.id == task?.key }
+    var setupId by rememberSaveable { mutableStateOf<String?>(null) }
+    val setup = task?.value?.let { LinuxSetupProgress.parse(it) }
+    val provisioning = task?.value == "Provisioning packages…"
+    LaunchedEffect(task?.key, setup != null, provisioning) {
+        if (task != null && (setup != null || provisioning)) setupId = task.key
+    }
+    val guests = environments.filterNot { it.id == active?.id }.withSetupFirst(setupId)
+    val busy = task != null || batchTargets.isNotEmpty()
+    val firstUse = environments.isEmpty() && !busy
+    val limit = sessionCounts.values.sum() >= SESSION_LIMIT
     Page(stringResource(R.string.environments_label), showTitle = false) {
-        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            error?.let { message -> item {
-                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.errorContainer) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(message)
-                        Row {
-                            TextButton(onClick = { dismissError() }) { Text(stringResource(R.string.dismiss_error)) }
-                            blockedId?.let { id -> TextButton(onClick = { manageSessions(id) }) { Text(stringResource(R.string.review_sessions)) } }
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            // Never pin so much UI that a short landscape pane or enlarged text loses its scroll area.
+            val pin = maxHeight >= 420.dp && maxWidth >= 300.dp && LocalDensity.current.fontScale <= 1.2f
+            LazyColumn(
+                Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (task != null) {
+                    val lane: @Composable () -> Unit = {
+                        TaskLane(active, task.key, task.value, restoreDetails, { cancel(task.key) },
+                            title = active?.let { bookGuestLabel(it, environments, false) } ?: operationTitle(task.key),
+                            setup = setup, batch = task.key in batchTargets && batchTargets.size > 1)
+                    }
+                    if (pin) stickyHeader(key = "task:${task.key}") { lane() }
+                    else item(key = "task:${task.key}") { lane() }
+                }
+                if (error != null) item(key = "issue") {
+                    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.errorContainer) {
+                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                            Text(operationLabel(error), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                            FlowRow {
+                                if (draftBlockedId != null) TextButton(onClick = { returnToDraft(draftBlockedId) }) {
+                                    Text(stringResource(R.string.live_return_draft))
+                                }
+                                val count = sessionCounts[blockedId] ?: 0
+                                if (blockedId != null && count > 0) TextButton(onClick = { manageSessions(blockedId) }) {
+                                    Text(reviewSessionLabel(count))
+                                }
+                                TextButton(onClick = dismissError) { Text(stringResource(R.string.dismiss_error)) }
+                            }
                         }
                     }
                 }
-            } }
-            if (active != null) stickyHeader(key = "active-operation") {
-                EnvironmentCard(active, sessionCounts[active.id] ?: 0, progress[active.id], true,
-                    { resume(active.id) }, { files(active.id) }, { settings(active.id) }, { action(active, it) }, { cancel(active.id) }, reviewSessions = { manageSessions(active.id) }, newSession = { open(active.id) })
-            }
-            if (progress.isNotEmpty() && active == null) stickyHeader(key = "restore-operation") {
-                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(stringResource(R.string.env_restore), style = MaterialTheme.typography.titleMedium)
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                        OperationSummary(progress.values.first(), { restoreDetails() }) { cancel(progress.keys.first()) }
-                    }
+                if (pendingRestore) item(key = "pending") {
+                    if (backups != null) NavigationRow(R.drawable.ic_restore, stringResource(R.string.backup_restore_review),
+                        stringResource(R.string.distro_pending), backups)
+                    else SettingsHint(stringResource(R.string.distro_pending))
                 }
-            }
-            item(key = "device-shell") {
-                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                ListItem(colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                    headlineContent = { Text(stringResource(R.string.android_shell)) },
-                    supportingContent = { Text(stringResource(R.string.device_shell_summary)) },
-                    leadingContent = { ContextBadge(null) },
-                    trailingContent = { IconButton(onClick = { open(null) }, enabled = sessionCounts.values.sum() < 12) { Icon(painterResource(R.drawable.ic_add), stringResource(R.string.new_android_shell)) } },
-                    modifier = Modifier.fillMaxWidth())
+                if (limit) item(key = "limit") { SettingsHint(stringResource(R.string.session_limit_hint, archivedCount)) }
+
+                if (firstUse) item(key = "start") {
+                    DistroStart(supported, if (supported) install else vm)
                 }
-            }
-            if (environments.isEmpty() && progress.isEmpty()) item {
-                Column(Modifier.fillMaxWidth().padding(top = 32.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Icon(painterResource(R.drawable.ic_environments), null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
-                    Text(stringResource(R.string.environments_welcome), style = MaterialTheme.typography.headlineSmall)
-                    Text(stringResource(R.string.environments_welcome_help), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Button(enabled = supported, onClick = { install() }) { Icon(painterResource(R.drawable.ic_add), null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.install_linux)) }
-                    TextButton(onClick = { restore() }) { Icon(painterResource(R.drawable.ic_restore), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.env_restore)) }
-                }
-            } else item {
-                Column(Modifier.fillMaxWidth()) {
-                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(stringResource(R.string.linux_environments), Modifier.heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically), style = MaterialTheme.typography.titleSmall)
-                        FlowRow {
-                            TextButton(enabled = supported && progress.isEmpty(), onClick = install) { Icon(painterResource(R.drawable.ic_add), null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.install_linux)) }
-                            TextButton(enabled = progress.isEmpty(), onClick = restore) { Icon(painterResource(R.drawable.ic_restore), null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.env_restore)) }
+                if (!firstUse && !busy && supported) item(key = "add") {
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        FilledTonalButton(onClick = install) {
+                            DistroActionLabel(R.drawable.ic_add, stringResource(R.string.folio_add_linux))
+                        }
+                        TextButton(onClick = restore) {
+                            DistroActionLabel(R.drawable.ic_restore, stringResource(R.string.distro_restore))
                         }
                     }
-                    if (progress.isNotEmpty()) Text(stringResource(R.string.operations_busy_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (busy) item(key = "busy") { SettingsHint(stringResource(R.string.operations_busy_hint)) }
+                if (!supported && !firstUse) item(key = "requirements") { SettingsHint(stringResource(R.string.env_arm64)) }
+
+                items(guests, key = { "guest:${it.id}" }) { guest ->
+                    val count = sessionCounts[guest.id] ?: 0
+                    val chrootOwned = guest.id in chrootOwners
+                    EnvironmentCard(guest, count, null, busy,
+                        { if (count > 0) resume(guest.id) else open(guest.id) }, { files(guest.id) }, { settings(guest.id) },
+                        { command -> action(guest, command) }, {}, atSessionLimit = limit,
+                        reviewSessions = { manageSessions(guest.id) }, newSession = { open(guest.id) },
+                        packages = { packages(guest.id) }, archivedCount = archivedCounts?.getOrDefault(guest.id, 0),
+                        launchAllowed = supported && !launchPending && "workspace-backup" !in progress && guest.id !in batchTargets,
+                        supported = supported, chrootOwned = chrootOwned,
+                        displayName = bookGuestLabel(guest, environments, false),
+                        project = if (supported && !chrootOwned && project != null) ({ project(guest.id) }) else null)
+                }
+                item(key = "tools") {
+                    Column {
+                        if (!firstUse) SettingsHeading(stringResource(R.string.distro_other))
+                        SettingsRow(
+                            stringResource(R.string.folio_instant),
+                            Modifier.clickable(enabled = !limit && !launchPending, role = Role.Button) { open(null) },
+                            stringResource(R.string.folio_sandbox), R.drawable.ic_android, enabled = !limit && !launchPending,
+                            container = MaterialTheme.colorScheme.surface,
+                        ) { Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(18.dp)) }
+                        if (!firstUse || supported) NavigationRow(R.drawable.ic_guest_vm, stringResource(R.string.folio_vm),
+                            stringResource(R.string.distro_vm_summary), vm)
+                        NavigationRow(R.drawable.ic_tools, stringResource(R.string.device_tools_title),
+                            stringResource(R.string.device_tools_summary), device)
+                    }
+                }
+                if ((firstUse && supported) || (backups != null && !pendingRestore)) item(key = "recovery") {
+                    Column {
+                        SettingsHeading(stringResource(R.string.distro_recovery))
+                        if (firstUse && supported) NavigationRow(R.drawable.ic_restore, stringResource(R.string.distro_restore),
+                            stringResource(R.string.distro_restore_summary), restore)
+                        if (backups != null && !pendingRestore) NavigationRow(R.drawable.ic_storage, stringResource(R.string.backup_title),
+                            stringResource(R.string.distro_workspace_summary), backups)
+                    }
                 }
             }
-            if (!supported) item { Text(stringResource(R.string.env_arm64), style = MaterialTheme.typography.bodySmall) }
-            if (sessionCounts.values.sum() >= 12) item { Text(stringResource(R.string.session_limit_hint, archivedCount), style = MaterialTheme.typography.bodySmall) }
-            items(environments.filter { it.id != active?.id }, key = { it.id }) { environment ->
-                EnvironmentCard(environment, sessionCounts[environment.id] ?: 0, null, progress.isNotEmpty(),
-                    { resume(environment.id) }, { files(environment.id) }, { settings(environment.id) },
-                    { command -> action(environment, command) }, {}, atSessionLimit = sessionCounts.values.sum() >= 12, reviewSessions = { manageSessions(environment.id) }, newSession = { open(environment.id) })
+        }
+    }
+}
+
+@Composable
+internal fun DistroActionLabel(icon: Int, label: String) {
+    Icon(painterResource(icon), null, Modifier.size(18.dp))
+    Spacer(Modifier.width(8.dp))
+    Text(label)
+}
+
+@Composable
+private fun operationTitle(id: String) = stringResource(when (id) {
+    "workspace-backup" -> R.string.backup_title
+    RESTORE -> R.string.distro_restore
+    else -> R.string.environments_label
+})
+
+@Composable
+private fun TaskLane(
+    guest: LinuxEnvironment?, id: String, stage: String, details: () -> Unit, cancel: () -> Unit,
+    title: String, setup: LinuxSetupProgress?, batch: Boolean = false,
+) {
+    var cancelling by remember(id) { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    val percent = setup?.downloadPercent
+    val message = when {
+        cancelling -> stringResource(R.string.distro_cancelling)
+        setup != null -> setupLabel(setup)
+        stage == "Provisioning packages…" && guest?.ready == true -> stringResource(R.string.setup_packages_after)
+        else -> operationLabel(stage)
+    }
+    Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainerHigh) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
+            val compact = maxWidth < 330.dp || LocalDensity.current.fontScale > 1.2f || batch
+            val controls: @Composable () -> Unit = {
+                IconButton(onClick = details) {
+                    Icon(painterResource(R.drawable.ic_info), stringResource(R.string.operation_details))
+                }
+                TextButton(enabled = !cancelling, onClick = { cancelling = true; cancel() }) {
+                    Text(stringResource(if (batch) R.string.setup_cancel_batch else R.string.cancel_label))
+                }
             }
+            Column(Modifier.fillMaxWidth().semantics { isTraversalGroup = true },
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (guest != null && !compact) ContextBadge(guest.distribution, small = true)
+                    Column(Modifier.weight(1f)) {
+                        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (setup != null && !cancelling) {
+                            // Announce phase transitions, not each byte count or archive path.
+                            Text(stringResource(R.string.setup_system_step, setup.step.ordinal + 1, SystemStep.entries.size),
+                                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                style = MaterialTheme.typography.labelMedium, color = colors.primary)
+                        }
+                        Text(message, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (!compact) controls()
+                }
+                if (percent == null || cancelling) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
+                if (compact) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically) { controls() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OperationDetails(title: String, value: String, batch: Boolean = false, dismiss: () -> Unit) {
+    AlertDialog(onDismissRequest = dismiss, title = { Text(stringResource(R.string.operation_details)) },
+        text = {
+            SelectionContainer(Modifier.verticalScroll(rememberScrollState())) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium)
+                    Text(operationLabel(value))
+                    if (batch) Text(stringResource(R.string.setup_batch_warning))
+                }
+            }
+        }, confirmButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.close_label)) } })
+}
+
+@Composable
+internal fun EnvironmentCard(
+    environment: LinuxEnvironment, count: Int, stage: String?, managementBusy: Boolean,
+    open: () -> Unit, files: () -> Unit, settings: () -> Unit, action: (String) -> Unit, cancel: () -> Unit,
+    atSessionLimit: Boolean = false, reviewSessions: () -> Unit = files, newSession: () -> Unit = open,
+    packages: (() -> Unit)? = null, archivedCount: Int? = null, launchAllowed: Boolean = true, supported: Boolean = true,
+    chrootOwned: Boolean = false, displayName: String = environment.name, project: (() -> Unit)? = null,
+) {
+    var menu by remember(environment.id, managementBusy) { mutableStateOf(false) }
+    var details by remember(environment.id, stage != null) { mutableStateOf(false) }
+    val image = LinuxImages.get(environment.distribution)
+    val colors = MaterialTheme.colorScheme
+    if (stage != null) TaskLane(environment, environment.id, stage, { details = true }, cancel,
+        displayName, LinuxSetupProgress.parse(stage))
+    else Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainerLow) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                // In a narrow pane two 48dp actions would crowd the project name and its ID.
+                val stacked = maxWidth < 270.dp || LocalDensity.current.fontScale > 1.25f
+                val tools: @Composable () -> Unit = {
+                    if (environment.ready) IconButton(onClick = settings) {
+                        Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.distro_settings, displayName),
+                            Modifier.size(21.dp))
+                    }
+                    if (!managementBusy) Box {
+                        IconButton(onClick = { menu = true }) {
+                            Icon(painterResource(R.drawable.ic_more), stringResource(R.string.env_manage, displayName))
+                        }
+                        EnvironmentActionMenu(menu, { menu = false }, environment.ready) { menu = false; action(it) }
+                    }
+                }
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ContextBadge(environment.distribution, small = stacked)
+                        Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }) {
+                            Text(displayName, style = MaterialTheme.typography.titleMedium)
+                            Text(ltr("${image.name} ${environment.release} · ${image.packageManager}"),
+                                style = MaterialTheme.typography.labelMedium, color = contextColor(environment.distribution))
+                        }
+                        if (!stacked) tools()
+                    }
+                    if (stacked) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { tools() }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            if (environment.ready) {
+                if (project != null) Button(project, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    DistroActionLabel(R.drawable.ic_commands, stringResource(R.string.book_open_project))
+                }
+                ReadyActions(environment, displayName, count, archivedCount, open, newSession, files, packages, reviewSessions,
+                    allowNew = launchAllowed && !atSessionLimit && !chrootOwned, chrootOwned = chrootOwned)
+            } else {
+                RecoveryActions(environment, managementBusy, supported, action) { details = true }
+            }
+        }
+    }
+    if (details) OperationDetails(displayName, stage ?: environment.state) { details = false }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReadyActions(
+    guest: LinuxEnvironment, displayName: String, count: Int, archived: Int?, open: () -> Unit, newSession: () -> Unit,
+    files: () -> Unit, packages: (() -> Unit)?, reviewSessions: () -> Unit, allowNew: Boolean, chrootOwned: Boolean,
+) {
+    val colors = MaterialTheme.colorScheme
+    val owned = count > 0
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton(onClick = open, enabled = owned || allowNew, modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
+            DistroActionLabel(R.drawable.ic_terminal, stringResource(when {
+                owned && chrootOwned -> R.string.distro_resume_chroot
+                owned -> R.string.resume_terminal
+                else -> R.string.open_terminal
+            }))
+        }
+        if (owned && !chrootOwned) FilledTonalIconButton(onClick = newSession, enabled = allowNew) {
+            Icon(painterResource(R.drawable.ic_add), stringResource(R.string.folio_new_regular, displayName))
+        }
+    }
+    if (owned) {
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = reviewSessions)
+            .heightIn(min = 52.dp).padding(vertical = 6.dp, horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(reviewSessionLabel(count), style = MaterialTheme.typography.labelLarge, color = colors.primary)
+                SettingsHint(blockedSessionsLabel(count, archived))
+                if (chrootOwned) SettingsHint(stringResource(R.string.distro_chroot_locked))
+            }
+            Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(18.dp), tint = colors.primary)
+        }
+    }
+    if (guest.provisioning.isNotBlank() && guest.provisioning != "Complete" && guest.provisioning != "Skipped") {
+        SettingsHint(stringResource(R.string.distro_packages_incomplete), Modifier.padding(6.dp))
+    }
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = files) {
+            DistroActionLabel(R.drawable.ic_files, stringResource(R.string.files_label))
+        }
+        if (packages != null) TextButton(onClick = packages) {
+            DistroActionLabel(R.drawable.ic_list, stringResource(if (owned) R.string.routes_packages_browse_only else R.string.packages_title))
         }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun EnvironmentCard(environment: LinuxEnvironment, count: Int, stage: String?, managementBusy: Boolean,
-    open: () -> Unit, files: () -> Unit, settings: () -> Unit, action: (String) -> Unit, cancel: () -> Unit, atSessionLimit: Boolean = false, reviewSessions: () -> Unit = files, newSession: () -> Unit = open) {
-    var menu by remember { mutableStateOf(false) }
-    var details by remember { mutableStateOf(false) }
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ContextBadge(environment.distribution)
-                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    Text(environment.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(ltr("${LinuxImages.get(environment.distribution).name} ${environment.release} · ${LinuxImages.get(environment.distribution).packageManager}"), style = MaterialTheme.typography.labelMedium, color = contextColor(environment.distribution))
-
-                }
-                if (count > 0) AssistChip(onClick = reviewSessions, label = { Text(androidx.compose.ui.res.pluralStringResource(R.plurals.session_count, count, count)) },
-                    leadingIcon = { SessionStatusMark(io.github.aqsama.fandroidterminal.sessions.SessionStatus.Running) })
-                Box {
-                    IconButton(onClick = { menu = true }, enabled = !managementBusy) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.env_manage, environment.name)) }
-                    EnvironmentActionMenu(menu, { menu = false }, environment.ready) { command -> menu = false; action(command) }
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            when {
-                stage != null -> {
-                    val fraction = stage.takeIf { it.startsWith("Downloading ") && ": " in it && it.endsWith("%") }?.substringAfter(": ")?.removeSuffix("%")?.toFloatOrNull()?.div(100f)
-                    if (fraction == null) LinearProgressIndicator(Modifier.fillMaxWidth()) else LinearProgressIndicator(progress = { fraction.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-                    OperationSummary(stage, { details = true }, cancel)
-                }
-                environment.ready -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Button(onClick = open, enabled = count > 0 || !atSessionLimit, modifier = Modifier.weight(1f)) {
-                        Icon(painterResource(R.drawable.ic_terminal), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
-                        Text(stringResource(if (count > 0) R.string.resume_terminal else R.string.open_terminal), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    FilledTonalIconButton(onClick = newSession, enabled = !atSessionLimit) { Icon(painterResource(R.drawable.ic_add), stringResource(R.string.new_session_in, environment.name)) }
-                    FilledTonalIconButton(onClick = files) { Icon(painterResource(R.drawable.ic_files), stringResource(R.string.files_label)) }
-                    FilledTonalIconButton(onClick = settings) { Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.guest_settings_title)) }
-                }
-                else -> {
-                    Surface(shape = MaterialTheme.shapes.medium, color = if (environment.state.startsWith("Cancelled") || environment.state.startsWith("Interrupted")) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.errorContainer) {
-                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(stringResource(if (environment.state.startsWith("Cancelled") || environment.state.startsWith("Interrupted")) R.string.installation_paused else R.string.environment_needs_attention), style = MaterialTheme.typography.titleSmall)
-                            Text(operationLabel(environment.state), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                    Row {
-                        FilledTonalButton(onClick = { action(if (environment.state.startsWith("Delet")) "Delete" else "Retry") }, enabled = !managementBusy) { Icon(painterResource(R.drawable.ic_refresh), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(stringResource(if (environment.state.startsWith("Delet")) R.string.retry_delete else R.string.env_retry)) }
-                        TextButton(onClick = { details = true }) { Text(stringResource(R.string.operation_details)) }
-                    }
-                }
-            }
+private fun RecoveryActions(
+    guest: LinuxEnvironment, busy: Boolean, supported: Boolean, action: (String) -> Unit, details: () -> Unit,
+) {
+    val state = guest.state
+    val deleting = state.startsWith("Delet")
+    val interrupted = state.startsWith("Cancelled") || state.startsWith("Interrupted")
+    Text(stringResource(when {
+        deleting -> R.string.distro_delete_incomplete
+        interrupted -> R.string.installation_paused
+        else -> R.string.environment_needs_attention
+    }), style = MaterialTheme.typography.titleSmall,
+        color = if (interrupted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
+    if (!deleting && !interrupted) Text(operationLabel(state), maxLines = 3, overflow = TextOverflow.Ellipsis,
+        style = MaterialTheme.typography.bodyMedium)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (supported || deleting) FilledTonalButton(onClick = { action(if (deleting) "Delete" else "Retry") }, enabled = !busy) {
+            DistroActionLabel(if (deleting) R.drawable.ic_delete else R.drawable.ic_refresh,
+                stringResource(if (deleting) R.string.retry_delete else R.string.env_retry))
         }
+        TextButton(onClick = details) { Text(stringResource(R.string.operation_details)) }
     }
-    if (details) AlertDialog(onDismissRequest = { details = false }, title = { Text(environment.name) }, text = { Text(operationLabel(stage ?: environment.state), Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) }, confirmButton = { TextButton(onClick = { details = false }) { Text(stringResource(R.string.close_label)) } })
 }
 
 @Composable
@@ -240,58 +564,14 @@ internal fun ColumnScope.EnvironmentMenuItems(ready: Boolean, action: (String) -
     ActionMenuItem(stringResource(R.string.env_delete), R.drawable.ic_delete, destructive = true) { action("Delete") }
 }
 
-/** Bounded stage text cannot push cancellation off the pinned operation surface. */
 @Composable
-private fun OperationSummary(stage: String, details: () -> Unit, cancel: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        Text(operationLabel(stage), Modifier.weight(1f).padding(top = 12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-        IconButton(onClick = details) { Icon(painterResource(R.drawable.ic_info), stringResource(R.string.operation_details), Modifier.size(20.dp)) }
-        TextButton(onClick = cancel) { Text(stringResource(R.string.cancel_label)) }
-    }
-}
+internal fun reviewSessionLabel(count: Int): String =
+    androidx.compose.ui.res.pluralStringResource(R.plurals.routes_review_sessions, count, count)
 
-/** Select one verified ARM64 image; every instance retains its distribution identity. */
 @Composable
-internal fun InstallEnvironmentDialog(initialName: String, dismiss: () -> Unit, install: (String, String) -> Unit) {
-    var name by rememberSaveable { mutableStateOf(initialName) }
-    var automaticName by rememberSaveable { mutableStateOf(true) }
-    var distribution by rememberSaveable { mutableStateOf("debian") }
-    var error by rememberSaveable { mutableStateOf<String?>(null) }
-    val image = LinuxImages.get(distribution)
-    val context = LocalContext.current
-    val defaults = remember { io.github.aqsama.fandroidterminal.sessions.GuestDefaults(context) }
-    AlertDialog(onDismissRequest = dismiss,
-        title = { Text(stringResource(R.string.install_linux)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                LinuxImages.all.forEach { entry ->
-                    val selected = distribution == entry.distribution
-                    Surface(shape = RoundedCornerShape(20.dp), color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else null,
-                        modifier = Modifier.fillMaxWidth().clickable {
-                            distribution = entry.distribution; error = null
-                            if (automaticName) name = "${entry.name} ${initialName.substringAfterLast(' ')}"
-                        }) {
-                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            ContextBadge(entry.distribution, small = true)
-                            Column(Modifier.weight(1f)) {
-                                Text(entry.name, style = MaterialTheme.typography.titleMedium)
-                                Text(ltr("${entry.version} · ARM64 · ${entry.packageManager}"), style = MaterialTheme.typography.bodySmall)
-                                Text(stringResource(R.string.download_mebibytes, (entry.bytes + 1048575) / 1048576), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            RadioButton(selected, onClick = null)
-                        }
-                    }
-                }
-                OutlinedTextField(name, { name = it; automaticName = false; error = null }, singleLine = true, shape = RoundedCornerShape(16.dp), label = { Text(stringResource(R.string.env_name)) },
-                    isError = error != null, supportingText = if (error != null) ({ Text(error.orEmpty()) }) else null, modifier = Modifier.fillMaxWidth())
-                Text(stringResource(R.string.install_storage_required, image.minimumFreeMiB), style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.install_package_plan, defaults.profile(distribution).ifBlank { "—" }), style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.env_install_context), style = MaterialTheme.typography.bodySmall)
-            }
-        },
-        confirmButton = { Button(onClick = {
-            try { install(name, distribution); dismiss() } catch (e: Exception) { error = e.message }
-        }, enabled = name.isNotBlank()) { Text(stringResource(R.string.install_named_distribution, image.name)) } },
-        dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel_label)) } })
+internal fun blockedSessionsLabel(count: Int, archivedCount: Int? = null): String {
+    val blocking = androidx.compose.ui.res.pluralStringResource(R.plurals.routes_blocking_sessions, count, count)
+    if (archivedCount == null || archivedCount <= 0) return blocking
+    val archived = androidx.compose.ui.res.pluralStringResource(R.plurals.routes_archived_sessions, archivedCount, archivedCount)
+    return stringResource(R.string.routes_blocker_with_archived, blocking, archived)
 }

@@ -1,0 +1,5 @@
+<resources>
+    <color name="launch_surface">#F3F6F7</color>
+    <color name="launch_accent">#215D54</color>
+    <bool name="launch_light_bars">true</bool>
+</resources>

@@ -21,11 +21,65 @@ static volatile sig_atomic_t stopped;
 static void stop(int s) { stopped = s; }
 static uid_t owner;
 static int takeLease(int fd, int repair) { return flock(fd, (repair ? LOCK_EX : LOCK_SH) | LOCK_NB); }
-static int cleanupLease(int fd) { flock(fd, LOCK_UN); return flock(fd, LOCK_EX | LOCK_NB); }
+static int cleanupLease(int fd) {
+    if (flock(fd, LOCK_UN)) return -1;
+    return flock(fd, LOCK_EX | LOCK_NB);
+}
+
+/* Fail closed on unavailable, linked or truncated metadata. Only the final
+ * exclusive lease holder can clear a marker, and only after full recovery. */
+struct Recovery {
+    int lock;
+    char marker[4096];
+};
+
+static int regularMetadata(int fd) {
+    struct stat st;
+    return fd >= 0 && !fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_nlink == 1;
+}
+
+static int reserve(struct Recovery *state, const char *root, int repair) {
+    struct stat st;
+    state->lock = -1;
+    if (!root || root[0] != '/' || lstat(root, &st) || !S_ISDIR(st.st_mode)) return -1;
+    char path[4096];
+    int lockLength = snprintf(path, sizeof(path), "%s/../root-access.lock", root);
+    int markerLength = snprintf(state->marker, sizeof(state->marker), "%s/../root-access.pending", root);
+    if (lockLength < 0 || (size_t)lockLength >= sizeof(path) ||
+        markerLength < 0 || (size_t)markerLength >= sizeof(state->marker)) return -1;
+    int fd = open(path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0600);
+    if (fd < 0) return -1;
+    if (!regularMetadata(fd) || takeLease(fd, repair)) {
+        close(fd);
+        return -1;
+    }
+    if (repair && lstat(state->marker, &st) && errno == ENOENT) {
+        int result = fchown(fd, owner, owner);
+        close(fd);
+        return result == 0 ? 0 : -1;
+    }
+    int marker = open(state->marker, O_CREAT | O_WRONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0600);
+    int valid = regularMetadata(marker);
+    if (marker >= 0) close(marker);
+    if (!valid) {
+        close(fd);
+        return -1;
+    }
+    state->lock = fd;
+    return 1;
+}
 static int restore(const char *p, const struct stat *s, int t, struct FTW *f) {
     (void)s; (void)t; (void)f;
     return lchown(p, owner, owner);
 }
+static int recoverOwnership(struct Recovery *state, const char *root) {
+    int failed = nftw(root, restore, 32, FTW_PHYS | FTW_DEPTH) ||
+        fchown(state->lock, owner, owner) || unlink(state->marker);
+    close(state->lock);
+    state->lock = -1;
+    return failed ? 125 : 0;
+}
+
 static void fail(const char *what) { perror(what); _exit(125); }
 static void target(const char *root, const char *name, char *out) {
     if (snprintf(out, 4096, "%s/%s", root, name) >= 4096) fail("path too long");
@@ -46,28 +100,29 @@ JNIEXPORT jint JNICALL Java_io_github_aqsama_fandroidterminal_sessions_RootChroo
     const char *shared = (*e)->GetStringUTFChars(e, js, NULL);
     const char *dir = (*e)->GetStringUTFChars(e, jd, NULL);
     const char *shell = (*e)->GetStringUTFChars(e, jsh, NULL);
+    if (!root || !shared || !dir || !shell || !vars || uid <= 0) return 125;
     owner = (uid_t)uid;
-    char pending[4096], lockpath[4096];
-    snprintf(pending, sizeof(pending), "%s/../root-access.pending", root);
-    snprintf(lockpath, sizeof(lockpath), "%s/../root-access.lock", root);
-    int lock = open(lockpath, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
-    if (lock < 0 || takeLease(lock, !strcmp(dir, "!repair"))) { fprintf(stderr, "Root environment is still in use or cleaning up\n"); return 125; }
-    if (!strcmp(dir, "!repair") && access(pending, F_OK)) { lchown(lockpath, owner, owner); close(lock); return 0; }
-    int marker = open(pending, O_CREAT | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0600);
-    if (marker < 0) return 125;
-    close(marker);
+    const int repair = !strcmp(dir, "!repair");
+    struct Recovery state;
+    int reserved = reserve(&state, root, repair);
+    if (reserved <= 0) {
+        if (reserved < 0) fprintf(stderr, "Environment busy or ownership metadata invalid\n");
+        return reserved < 0 ? 125 : 0;
+    }
+    if (repair) return recoverOwnership(&state, root);
     if (prctl(PR_SET_CHILD_SUBREAPER, 1)) return 125;
     int count = (*e)->GetArrayLength(e, vars);
     char **variables = calloc((size_t)count + 1, sizeof(char *));
+    if (!variables) return 125;
     for (int i = 0; i < count; i++) {
         jstring v = (*e)->GetObjectArrayElement(e, vars, i);
+        if (!v) return 125;
         const char *value = (*e)->GetStringUTFChars(e, v, NULL);
+        if (!value) return 125;
         variables[i] = strdup(value);
         (*e)->ReleaseStringUTFChars(e, v, value);
-    }
-    if (!strcmp(dir, "!repair")) {
-        if (nftw(root, restore, 32, FTW_PHYS | FTW_DEPTH)) return 125;
-        unlink(pending); lchown(lockpath, owner, owner); close(lock); return 0;
+        (*e)->DeleteLocalRef(e, v);
+        if (!variables[i]) return 125;
     }
     struct sigaction sa = {0}; sa.sa_handler = stop; sigemptyset(&sa.sa_mask);
     sigaction(SIGHUP, &sa, NULL); sigaction(SIGTERM, &sa, NULL);
@@ -117,9 +172,14 @@ JNIEXPORT jint JNICALL Java_io_github_aqsama_fandroidterminal_sessions_RootChroo
     }
     while (waitpid(-1, NULL, 0) >= 0 || errno == EINTR) {}
     // Release the running-session lease. Only the last root session repairs ownership.
-    if (cleanupLease(lock)) { close(lock); return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status); }
-    // No mounts in this namespace. Physical walk never follows guest symlinks.
-    if (nftw(root, restore, 32, FTW_PHYS | FTW_DEPTH)) { perror("Restore app ownership; reauthorize root before managing files"); return 125; }
-    unlink(pending); lchown(lockpath, owner, owner); close(lock);
-    return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+    int code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+    if (cleanupLease(state.lock)) {
+        close(state.lock);
+        return code;
+    }
+    if (recoverOwnership(&state, root)) {
+        perror("Ownership recovery incomplete; guest files remain locked");
+        return 125;
+    }
+    return code;
 }

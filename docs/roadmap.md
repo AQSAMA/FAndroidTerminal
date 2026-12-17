@@ -1,44 +1,36 @@
-# Vertical slices
+# Roadmap
 
-## Working foundation
+## Established foundations
 
-Android shell -> real PTY -> termlib -> Compose is implemented. It includes tabs,
-keyboard controls, foreground session ownership, CI and Preview infrastructure.
-The first Linux implementation adds downloadable Debian environments.
+Native Android sessions use a real PTY, an owned foreground service and a
+Compose terminal workspace. ARM64 native Linux workspaces use pinned PRoot
+images, separate durable files and structured management tools. The starting
+scope is recorded in the [foundation decision](decisions/0001-foundation.md) and
+the [standalone Linux decision](decisions/0002-linux-environments.md).
 
-## PR 1: standalone Linux with native management
+The separate Alpine VM boots a pinned unkernel runtime and has private disk,
+opt-in package downloads and an explicit save/stop path. Device tools use
+visible Android controls with normal permission gates. Explicit Shizuku/root
+and root-chroot modes are separate from the default app-UID terminal; don't
+count them as ordinary-device capabilities. See [architecture](architecture.md).
 
-Follow [decision 0002](decisions/0002-linux-environments.md): package PRoot/loader and
-install Debian ARM64 through a Kotlin-managed flow with a pinned digest, bounded
-extraction, staging, guest verification, progress, cancellation and interrupted-install
-recovery. Open the installed guest in the existing service-owned terminal.
+## Next acceptance gates
 
-Separate environment instances from sessions and provide durable files/settings. Then
-extend management to multiple installed instances and additional images. Keep the first
-slice usable end to end; do not create placeholder modules for future capabilities.
-Phone acceptance targets include package installation, Python and OpenCode CLI, with
-actual versions/results recorded. Preview APKs come from GitHub Actions for user testing.
+1. **Phone behavior.** Verify the current APK on ARM64 across terminal input,
+   Arabic, larger text, real IME and Activity/background transitions. Record
+   what worked and what was not exercised.
+2. **Real daily workflows.** On disposable fixtures, verify native guest
+   install/retry, package operations, files and backup round trips. Separately
+   verify WebView JSPI, VM package/download gates, recovery and disk persistence.
+3. **Device and policy differences.** Exercise denied permissions, missing
+   hardware, OEM panels and background limits. Privileged modes require a
+   separately authorized test target; keep ordinary-device and root results apart.
 
-## Environment tools and settings
+## Not implemented commitments
 
-Build on working environments: coherent terminal/input settings, environment switching,
-file access, backup/restore and useful package operations. Use structured execution
-results for graphical actions. Keep advanced options accessible without crowding the terminal.
-
-## SSH and existing Termux
-
-Add a maintained SSH stack, verified host keys, keys, shell/exec/SFTP, connection profiles
-and transfer cancellation. Existing Termux can be reached through authenticated loopback
-SSH; supported RUN_COMMAND setup is separate from attaching arbitrary original tabs.
-
-## Privilege and native packages
-
-Add authorized root/shell services or rooted chroot only in a requested slice. Keep
-execution authority explicit. A standalone native package environment needs its own
-bootstrap/prefix and validated modern Android execution; it is not required for rootless Linux.
-
-## Engine evaluation when justified
-
-Compare alternative engines with termlib only for a concrete need, using the same traces
-and real phone acceptance for input, Arabic, sustained output, memory and power. Desktop
-benchmarks or rendering branding alone are not reasons to replace the working engine.
+SSH/SFTP profiles, authenticated existing-Termux integration and a Termux-style
+native package prefix remain future possibilities. Do not promise attaching
+arbitrary Termux tabs, broader guest networking, Android APK commands in the VM,
+or background/device authority without a separate permission model and tests.
+Evaluate another terminal engine only for a measurable gap, comparing real input,
+text rendering, sustained output, memory and power before changing the adapter.

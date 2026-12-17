@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="device_tools_title">Device tools</string>
+    <string name="device_tools_summary">Battery, flashlight, vibration and Android controls</string>
+    <string name="device_battery">Battery</string>
+    <string name="device_charging">Charging</string>
+    <string name="device_discharging">On battery</string>
+    <string name="device_not_charging">Not charging</string>
+    <string name="device_full">Fully charged</string>
+    <string name="device_unknown">Status unavailable</string>
+    <string name="device_copy_json">Copy battery JSON</string>
+    <string name="device_copied">Battery data copied</string>
+    <string name="device_copy_failed">Clipboard unavailable</string>
+    <string name="device_hardware">Quick controls</string>
+    <string name="device_torch">Flashlight</string>
+    <string name="device_no_torch">No flash on this device</string>
+    <string name="device_torch_allow">Tap to allow camera access for the flash. No photos are taken.</string>
+    <string name="device_torch_denied">Camera access denied. Tap to review app permissions.</string>
+    <string name="device_torch_busy">Waiting for the camera to become available</string>
+    <string name="device_torch_external">Already on outside this app</string>
+    <string name="device_torch_help">Turns off when you leave this screen</string>
+    <string name="device_torch_loading">Looking for a rear flash…</string>
+    <string name="device_torch_retry">Flash unavailable. Tap to try again.</string>
+    <string name="device_torch_failed">Could not switch the flashlight. Check camera access.</string>
+    <string name="device_vibrate">Vibrate</string>
+    <string name="device_vibration_help">Play one short pulse</string>
+    <string name="device_vibration_missing">No vibration motor on this device</string>
+    <string name="device_vibration_failed">Could not start vibration</string>
+    <string name="device_panels">Android controls</string>
+    <string name="device_network">Internet</string>
+    <string name="device_network_help">Wi-Fi and mobile data</string>
+    <string name="device_volume">Volume</string>
+    <string name="device_volume_help">Media and alert levels</string>
+    <string name="device_panel_failed">Android could not open this control</string>
+    <string name="device_boundary">Only your taps control the device. Linux sessions cannot access these tools.</string>
+</resources>
