@@ -103,3 +103,11 @@ side or calls the comparison unavailable; it records numeric framework
 cold-file-cache, shell-ready, task-ready or physical-device result. The base
 opens a shell while Runbook loads its project surface, so the first frames
 also represent different useful work.
+
+## Incomplete trials
+
+After offline assembly the guarded disposable emulator receives a normal wake
+event before each trial. It cannot unlock a device or dismiss a blocking dialog.
+Launch timeouts report only Boolean readiness signals (interactive screen, window
+focus, service binding and entry UI). A failed initial trial still fails the job.
+No retry, fallback or timing extrapolation is used.

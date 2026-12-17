@@ -28,6 +28,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.aqsama.fandroidterminal.runtime.linux.CliLauncher
 import io.github.aqsama.fandroidterminal.runtime.linux.ReadOnlyGuestFiles
 import io.github.aqsama.fandroidterminal.sessions.SessionStatus
@@ -478,7 +480,7 @@ internal enum class LiveGuestEditor(val executable: String, private val switches
 private fun vimFlags() = listOf("-u", "NONE", "-i", "NONE", "-n", "--noplugin", "--cmd", "set nomodeline", "--")
 
 @Composable
-private fun LiveEditorReview(
+internal fun LiveEditorReview(
     service: TerminalService,
     id: String,
     environmentName: String,
@@ -488,6 +490,8 @@ private fun LiveEditorReview(
     dismiss: () -> Unit,
     unavailable: (Int) -> Unit,
     launch: (CliLauncher) -> Unit,
+    handoff: DraftHandoff? = null,
+    current: () -> Boolean = { true },
 ) {
     val scope = rememberCoroutineScope()
     val label = stringResource(R.string.live_context_check_editor)
@@ -497,6 +501,10 @@ private fun LiveEditorReview(
     var failure by remember { mutableStateOf<Int?>(null) }
     var closed by remember { mutableStateOf(false) }
     val stillPending by rememberUpdatedState(launchPending)
+    val stillCurrent by rememberUpdatedState(current)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    fun valid() = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && stillCurrent()
+    DisposableEffect(service, id, path) { onDispose { closed = true } }
 
     fun abandon() {
         // Suppress late I/O callbacks immediately, not just after recomposition.
@@ -521,8 +529,62 @@ private fun LiveEditorReview(
         if (candidate == null) block(if (foundDirectory) R.string.live_context_no_editor else R.string.live_context_editor_unchecked)
         checking = false
     }
+    LiveEditorDialog(environmentName, path, candidate, checking, failure, launchPending,
+        handoff, ::abandon, copySelection = {
+            !closed && !checking && valid() && handoff?.copySelection(service.applicationContext) == true
+        }, approve = approve@{
+            if (closed || checking || !valid()) return@approve
+            val editor = candidate ?: return@approve
+            checking = true
+            scope.launch verify@ {
+                try {
+                    if (service.sessions.sessions.value.size >= SESSION_LIMIT) {
+                        block(R.string.live_context_session_cap)
+                        return@verify
+                    }
+                    if (stillPending || !service.environments.canLaunch(id)) {
+                        block(R.string.live_context_launch_busy)
+                        return@verify
+                    }
+                    // Recheck the path's confinement and contents on the live lease.
+                    // Its fd never crosses into the new guest editor process.
+                    if (service.readEditorPath(id, path, label, preview = true) != expected) {
+                        block(R.string.live_context_editor_stale)
+                        return@verify
+                    }
+                    val roster = service.sessions.sessions.value
+                    if (roster.size >= SESSION_LIMIT) {
+                        block(R.string.live_context_session_cap)
+                        return@verify
+                    }
+                    if (stillPending || !service.environments.canLaunch(id) ||
+                        !canBrowseLive(id, roster.map { it.environmentId to it.mode })) {
+                        block(R.string.live_context_launch_busy)
+                        return@verify
+                    }
+                    val shortcut = editor.launcher(id, sessionName, path)
+                    currentCoroutineContext().ensureActive()
+                    if (!closed && valid()) {
+                        closed = true
+                        launch(shortcut)
+                    }
+                } finally {
+                    checking = false
+                }
+            }
+        })
+}
+
+/** App dialog shared with the consent tests; state changes still live at the
+ * service boundary. Rendering and canceling cannot start an editor or copy text. */
+@Composable
+internal fun LiveEditorDialog(
+    environmentName: String, path: String, candidate: LiveGuestEditor?,
+    checking: Boolean, failure: Int?, launchPending: Boolean,
+    handoff: DraftHandoff?, abandon: () -> Unit, copySelection: () -> Boolean, approve: () -> Unit,
+) {
     AlertDialog(
-        onDismissRequest = ::abandon,
+        onDismissRequest = abandon,
         title = { Text(stringResource(R.string.live_context_edit_terminal)) },
         text = {
             val problem = failure
@@ -536,56 +598,17 @@ private fun LiveEditorReview(
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
                 else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TerminalEditorReviewContent(environmentName, path, requireNotNull(candidate))
+                    if (handoff == null) TerminalEditorReviewContent(environmentName, path, requireNotNull(candidate))
+                    else DraftHandoffPanel(environmentName, handoff, requireNotNull(candidate), copySelection)
                     if (checking) LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
             }
         },
         confirmButton = {
-            if (failure != null) TextButton(onClick = ::abandon) { Text(stringResource(R.string.close_label)) }
-            else TextButton(enabled = !checking && candidate != null && !launchPending, onClick = {
-                if (closed || checking) return@TextButton
-                val editor = candidate ?: return@TextButton
-                checking = true
-                scope.launch verify@ {
-                    try {
-                        if (service.sessions.sessions.value.size >= SESSION_LIMIT) {
-                            block(R.string.live_context_session_cap)
-                            return@verify
-                        }
-                        if (stillPending || !service.environments.canLaunch(id)) {
-                            block(R.string.live_context_launch_busy)
-                            return@verify
-                        }
-                        // Recheck the path's confinement and contents on the live lease.
-                        // Its fd never crosses into the new guest editor process.
-                        if (service.readEditorPath(id, path, label, preview = true) != expected) {
-                            block(R.string.live_context_editor_stale)
-                            return@verify
-                        }
-                        val roster = service.sessions.sessions.value
-                        if (roster.size >= SESSION_LIMIT) {
-                            block(R.string.live_context_session_cap)
-                            return@verify
-                        }
-                        if (stillPending || !service.environments.canLaunch(id) ||
-                            !canBrowseLive(id, roster.map { it.environmentId to it.mode })) {
-                            block(R.string.live_context_launch_busy)
-                            return@verify
-                        }
-                        val shortcut = editor.launcher(id, sessionName, path)
-                        currentCoroutineContext().ensureActive()
-                        if (!closed) {
-                            closed = true
-                            launch(shortcut)
-                        }
-                    } finally {
-                        checking = false
-                    }
-                }
-            }) { Text(stringResource(R.string.live_context_open_editor)) }
+            if (failure != null) TextButton(onClick = abandon) { Text(stringResource(R.string.close_label)) }
+            else TextButton(enabled = !checking && candidate != null && !launchPending, onClick = approve) { Text(stringResource(R.string.live_context_open_editor)) }
         },
-        dismissButton = if (failure == null) ({ TextButton(onClick = ::abandon) { Text(stringResource(R.string.cancel_label)) } }) else null,
+        dismissButton = if (failure == null) ({ TextButton(onClick = abandon) { Text(stringResource(R.string.cancel_label)) } }) else null,
     )
 }
 

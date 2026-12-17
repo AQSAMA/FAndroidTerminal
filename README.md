@@ -10,8 +10,11 @@ it across launches. Saved startup preferences still apply.
 On an ARM64 phone, **Set up Linux** opens the native installer. In a ready
 workspace choose **Files → Use folder in Runbook** to work in a project.
 Switching projects keeps each unfinished command and input separate in memory.
-A reviewed Git status check can lead to **Unstaged changes**, then back to
-the project files, without keeping completed task consoles open.
+A reviewed Git status check can lead straight to a patch, a summary or
+the project folder. For an eligible patch, review the named file and jump
+to the matching line. Earlier project results reopen without running commands.
+If Git is missing, the package manager can return to the original task after
+a successful Git install. Running the task again still requires confirmation.
 
 **Open Android shell** starts an ordinary shell with app permissions and no download. Tap it or the keyboard button for full-height input;
 choose **Focus mode** from session actions to keep that layout when the keyboard closes. Tap the session

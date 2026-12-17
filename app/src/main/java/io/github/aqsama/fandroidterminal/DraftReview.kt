@@ -64,6 +64,7 @@ internal class DraftReview(val source: DraftSnapshot, contents: String) {
     val local = ReviewVersion(source.local)
     val original = ReviewVersion(source.original)
     val latest = ReviewVersion(contents)
+    val merge = DraftMerge.create(source.original, source.local, contents)
     val count = maxOf(local.pages.size, original.pages.size, latest.pages.size)
     private fun differs(index: Int) = !local.samePage(original, index) || !latest.samePage(original, index)
     val differences = (0 until count).filter(::differs)

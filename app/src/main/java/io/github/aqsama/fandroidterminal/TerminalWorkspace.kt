@@ -159,8 +159,20 @@ internal fun TerminalWorkspace(
                 },
                 sendPath = if (current.entry.status == SessionStatus.Running && selected.mode == ExecutionMode.PRoot)
                     ({ path -> controller.offerPath(selected, guest, path) }) else null,
-                launchEditor = { launcher ->
-                    if (controller.navigator.current == Screen.Terminal && controller.selectedId == selected.id) {
+                activeOwner = {
+                    controller.navigator.current == Screen.Terminal && controller.service === service &&
+                        workspace.ownsGeneration(service.sessions.generation) && controller.overlay == null &&
+                        controller.selectedId == selected.id && controller.session(selected.id) === selected &&
+                        selected.environmentId == guest && selected.mode == ExecutionMode.PRoot
+                },
+                launchEditor = { launcher, transfer ->
+                    if (controller.navigator.current == Screen.Terminal && controller.service === service &&
+                        workspace.ownsGeneration(service.sessions.generation) && controller.overlay == null &&
+                        controller.selectedId == selected.id && controller.session(selected.id) === selected &&
+                        selected.environmentId == guest && selected.mode == ExecutionMode.PRoot &&
+                        launcher.environmentId == guest && (transfer == null ||
+                            transfer.matches(fileDraft) && launcher.arguments.lastOrNull() == transfer.path &&
+                                workspace.pinDraft(guest, fileDraft.files.editorIdentity))) {
                         close()
                         controller.launch(launcher)
                     }

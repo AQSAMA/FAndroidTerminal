@@ -376,7 +376,15 @@ class PairedTerminalPerformanceTest {
     private fun await(description: String, ready: () -> Boolean) {
         val end = SystemClock.uptimeMillis() + 10_000
         while (!main(ready)) {
-            check(SystemClock.uptimeMillis() < end) { "Timed out waiting for $description" }
+            check(SystemClock.uptimeMillis() < end) {
+                val state = main {
+                    val awake = activity.getSystemService(android.os.PowerManager::class.java)?.isInteractive
+                    val focused = decor.hasWindowFocus()
+                    val entry = find("runbook-terminal") != null || find("terminal-viewport") != null
+                    "interactive=$awake, focus=$focused, bound=${::owner.isInitialized}, launchUi=$entry"
+                }
+                "Timed out waiting for $description ($state)"
+            }
             SystemClock.sleep(5)
         }
     }

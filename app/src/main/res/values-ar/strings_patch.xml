@@ -21,7 +21,12 @@
     <string name="patch_home">تصفّح المجلد الرئيسي في لينكس</string>
     <string name="patch_folder_changed">تغيّر مجلد المشروع. اختر مجلدًا من جديد.</string>
     <string name="patch_recheck_packages">تحقّق من كل بيئة قبل التطبيق.</string>
-    <string name="patch_status_help">افحص الفرع والملفات المعدّلة داخل هذا المجلد، ثم عاين التغييرات من النتيجة.</string>
-    <string name="patch_custom_help">عاين الأمر ومجلد العمل قبل فتح طرفية جديدة.</string>
+    <string name="patch_status_help">الفرع والتغييرات في هذا المجلد.</string>
+    <string name="patch_custom_help">عاين الأمر قبل تشغيله.</string>
     <string name="patch_input_help">يُمرّر النص بشكل منفصل ولا يُدمج في الأمر. قد يبقى ظاهرًا لعمليات أخرى.</string>
+    <string name="git_direct">عرض التغييرات…</string>
+    <string name="git_summary">ملخّص الملفات…</string>
+    <string name="git_scope">التغييرات غير المضافة في الملفات المتتبعة فقط. افتح الملفات لعرض غير المتتبّع منها.</string>
+    <string name="git_hide_command">إخفاء الأمر</string>
+    <string name="git_return">العودة إلى %1$s</string>
 </resources>

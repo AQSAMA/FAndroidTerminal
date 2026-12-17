@@ -98,14 +98,38 @@ internal fun packageExitCode(outcome: String?): String? =
 
 /** Diagnostic wording only. Never extract a package name or target from output,
  * and never use a guessed cause to enable or dispatch an operation. */
-internal fun packageMissingDiagnostic(outcome: String?, output: String?): Boolean {
-    if (packageExitCode(outcome) == null || output.isNullOrBlank()) return false
-    val lines = output.lineSequence().map { it.trimStart() }
-    return lines.any { it.startsWith("E: Unable to locate package ") ||
-        it.startsWith("E: Package '") && it.endsWith("' has no installation candidate") } ||
-        lines.any { it.startsWith("ERROR: unable to select packages:") } &&
-        lines.any { it.endsWith(" (no such package):") }
+internal fun packageMissingDiagnostic(outcome: String?, output: String?): Boolean =
+    missingPackageNames(outcome, output).any()
+
+/** Return a validated name from the reviewed request, never a token from guest output.
+ * An ambiguous or unmatched diagnostic is not enough to name a package. */
+internal fun requestedMissingPackage(outcome: String?, output: String?, requested: List<String>): String? {
+    val diagnostics = missingPackageNames(outcome, output).distinct().take(2).toList()
+    val missing = diagnostics.singleOrNull() ?: return null
+    return requested.singleOrNull { name ->
+        name == missing && runCatching { PackageMetadata.names(name) == listOf(name) }.getOrDefault(false)
+    }
 }
+
+private fun missingPackageNames(outcome: String?, output: String?): Sequence<String> {
+    if (packageExitCode(outcome) == null || output.isNullOrBlank()) return emptySequence()
+    val lines = output.lineSequence().map { it.trimStart() }
+    val apk = lines.any { it == "ERROR: unable to select packages:" }
+    return lines.mapNotNull { line ->
+        when {
+            line.startsWith("E: Unable to locate package ") -> line.removePrefix("E: Unable to locate package ")
+            line.startsWith("E: Package '") && line.endsWith("' has no installation candidate") ->
+                line.removePrefix("E: Package '").removeSuffix("' has no installation candidate")
+            apk && line.endsWith(" (no such package):") -> line.removeSuffix(" (no such package):")
+            else -> null
+        }
+    }
+}
+
+/** A return shortcut is only relevant to a completed Git install in the initiating guest. */
+internal fun PackagePlan.installsGitFor(id: String?): Boolean =
+    id != null && intent == PackageIntent.Install && groups.keys == setOf(id) &&
+        groups.getValue(id).any { it.substringBefore(':') == "git" }
 
 /** Counts the same lazy items rendered beneath each catalog header. */
 internal class PackageCatalogRows(val hasSnapshot: Boolean, matchCount: Int?, limit: Int) {

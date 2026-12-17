@@ -52,7 +52,8 @@ internal fun Prompt(title: String, initial: String = "", label: String = stringR
 internal fun FilesPage(
     service: TerminalService, id: String, environmentName: String, preferences: Preferences,
     draft: EditorDraft, manageSessions: () -> Unit, returnToTerminal: () -> Unit,
-    editorLaunchPending: Boolean, launchEditor: (CliLauncher) -> Unit, liveActive: Boolean = true, sendPath: ((String) -> Unit)? = null,
+    editorLaunchPending: Boolean, launchEditor: (CliLauncher, DraftHandoff?) -> Unit,
+    activeOwner: () -> Boolean, liveActive: Boolean = true, sendPath: ((String) -> Unit)? = null,
     openProject: ((String) -> Unit)? = null, pin: ((Any) -> Unit)? = null, terminal: (String, String?) -> Unit,
 ) {
     val sessions by service.sessions.sessions.collectAsStateWithLifecycle()
@@ -111,7 +112,8 @@ internal fun FilesPage(
                     }
                 }
                 ReadOnlyFilesPage(service, id, environmentName, owners, sessions, draft.previewDirectory ?: draft.directory,
-                    draft, liveActive, progress.isEmpty(), manageSessions, returnToTerminal, editorLaunchPending, launchEditor,
+                    draft, liveActive, progress.isEmpty(), manageSessions, returnToTerminal, editorLaunchPending,
+                    { launchEditor(it, null) },
                     rememberDirectory = { draft.previewDirectory = it }, newShell = { terminal(id, it) }, sendPath = sendPath,
                     openProject = openProject)
             }
@@ -140,10 +142,48 @@ internal fun FilesPage(
     }
     if (editing) {
         val editor = state.editorIdentity
+        var requested by remember(service, id, editor, liveActive, live, sessions) { mutableStateOf<DraftHandoff?>(null) }
+        val eligible = liveActive && live && !editorLaunchPending && owners > 0 &&
+            sessions.size < SESSION_LIMIT && !state.conflict && draft.dirty && state.canonical == draft.path &&
+            remember(draft.baseline, draft.path) {
+                draft.baseline.length <= ReadOnlyGuestFiles.TEXT_LIMIT &&
+                    draft.baseline.toByteArray().size <= ReadOnlyGuestFiles.TEXT_LIMIT &&
+                    draft.path?.let(InputReview::guestArgument) != null
+            }
+        requested?.let { transfer ->
+            val startingRoster = remember(transfer) { sessions }
+            val peers by service.environments.environments.collectAsStateWithLifecycle()
+            // A rename or replacement while this window is open invalidates
+            // consent. Never retarget the existing window to a new guest.
+            val guest = remember(transfer) { peers.singleOrNull { it.id == id && it.ready } }
+            val available = guest != null && guest in peers && eligible && sessions === startingRoster &&
+                transfer.matches(draft) && activeOwner()
+            fun current() = available && activeOwner() && transfer.matches(draft) &&
+                service.environments.environments.value.any { it == guest } &&
+                service.sessions.sessions.value === startingRoster &&
+                sessions.none { it.environmentId == id && it.status.value == SessionStatus.Closing }
+            if (!available) LaunchedEffect(transfer) { if (requested === transfer) requested = null }
+            else LiveEditorReview(service, id, bookGuestLabel(requireNotNull(guest), peers), transfer.path,
+                ReadOnlyGuestFiles.Text(transfer.baseline), editorLaunchPending,
+                dismiss = { requested = null }, unavailable = {},
+                launch = { launcher ->
+                    if (requested === transfer && current()) {
+                        requested = null
+                        launchEditor(launcher, transfer)
+                    }
+                }, handoff = transfer, current = { requested === transfer && current() })
+        }
         GuestFilesEditor(draft, busy, state.problem?.let { operationLabel(it) }, state.notice, owners,
             active = liveActive, reload = files::reloadDraft, compare = files::compareDraft, androidCopy = pickers.copyDraftToAndroid,
             browse = if (live) ({ state.browsingLiveWithDraft = true }) else null,
             manage = manageSessions, terminal = returnToTerminal, pathInfo = { state.details = draft.path },
+            continueInTerminal = if (eligible) ({
+                if (requested == null && activeOwner() && state.editorIdentity === editor &&
+                    service.sessions.sessions.value === sessions) {
+                    requested = DraftHandoff.offer(draft)
+                    if (requested == null) state.problem = service.getString(R.string.live_context_editor_stale)
+                }
+            }) else null,
             save = { files.save() }, copy = {
                 state.clearFeedback()
                 state.form = FileForm(FileCommand.SaveCopy, requireNotNull(draft.path))

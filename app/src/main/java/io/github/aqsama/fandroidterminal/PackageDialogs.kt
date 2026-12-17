@@ -42,6 +42,17 @@ private fun PackageWindow(title: String, dismiss: () -> Unit, body: LazyListScop
 internal fun PackageWindowContent(
     title: String, dismiss: () -> Unit, running: Boolean = false, body: LazyListScope.() -> Unit,
 ) {
+    PackageWindowFrame(title, dismiss, running) {
+        LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth(),
+            contentPadding = PaddingValues(start = 16.dp, top = 6.dp, end = 16.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp), content = body)
+    }
+}
+
+@Composable
+internal fun PackageWindowFrame(
+    title: String, dismiss: () -> Unit, running: Boolean, content: @Composable ColumnScope.() -> Unit,
+) {
     Surface(Modifier.imePadding().padding(12.dp).widthIn(max = 640.dp).fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer) {
         Column {
@@ -57,9 +68,7 @@ internal fun PackageWindowContent(
                         if (running) R.string.pkg_panel_close_running else R.string.close_label))
                 }
             }
-            LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth(),
-                contentPadding = PaddingValues(start = 16.dp, top = 6.dp, end = 16.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp), content = body)
+            content()
         }
     }
 }
@@ -233,6 +242,7 @@ internal fun PackageReviewDialog(
     manager: EnvironmentManager, plan: PackagePlan, guests: Map<String, LinuxEnvironment>,
     occupied: Set<String>, busy: Boolean, dismiss: () -> Unit, apply: () -> Boolean,
     reviewSessions: (String) -> Unit, returnToSelection: (() -> Unit)?, returnToCatalog: (String) -> Unit,
+    returnToTask: (() -> Unit)?, returnToTaskLabel: String?, reviewRefresh: (String) -> Unit,
 ) {
     var applying by remember(plan) { mutableStateOf(false) }
     var invalid by remember(plan) { mutableStateOf(false) }
@@ -264,7 +274,19 @@ internal fun PackageReviewDialog(
                 apply = { if (!applying && apply()) applying = true },
                 stop = active?.let { id -> { manager.cancel(id) } },
                 peers = peers, busy = busy, reviewSessions = reviewSessions,
-                returnToSelection = returnToSelection, returnToCatalog = returnToCatalog)
+                returnToSelection = returnToSelection, returnToCatalog = returnToCatalog,
+                returnToTask = returnToTask?.let { open ->
+                    {
+                        val latest = manager.packageBatchOutcomes.value
+                        if (applying && !manager.packageBatchRunning.value && latest.keys == plan.groups.keys &&
+                            latest.values.all { it == "Complete" }) open()
+                    }
+                }, returnToTaskLabel = returnToTaskLabel,
+                reviewRefresh = { id ->
+                    val latest = manager.packageBatchOutcomes.value
+                    if (id in plan.groups && latest.keys == plan.groups.keys && !manager.packageBatchRunning.value &&
+                        packageExitCode(latest[id]) != null) reviewRefresh(id)
+                })
         }
     }
 }

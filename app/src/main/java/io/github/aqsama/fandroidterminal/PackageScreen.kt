@@ -37,6 +37,8 @@ internal fun PackageScreen(
     changeScope: ((String?, String) -> Unit)? = null,
     shelf: PackageShelf = remember(service) { PackageShelf(service.sessions.generation) },
     current: () -> Boolean = { true },
+    returnToTask: (() -> Unit)? = null,
+    returnToTaskLabel: String? = null,
 ) {
     val manager = service.environments
     val generation = service.sessions.generation
@@ -65,6 +67,7 @@ internal fun PackageScreen(
     var repair by remember(generation, target) { mutableStateOf<LinuxEnvironment?>(null) }
     var preview by remember(generation, target) { mutableStateOf<PackagePlan?>(null) }
     var recoveryCatalog by remember(generation, target) { mutableStateOf<String?>(null) }
+    var refreshGuest by remember(generation, target) { mutableStateOf<LinuxEnvironment?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
     val guests = ready.filter { target == null || it.id == target }.associateBy { it.id }
@@ -336,6 +339,20 @@ internal fun PackageScreen(
             manager.packageAction(guest.id, service.sessions, "Repair")
         }
     }
+    refreshGuest?.let { guest ->
+        val title = stringResource(R.string.pkg_download)
+        val unavailable = stringResource(R.string.package_target_unavailable)
+        val locked = stringResource(R.string.package_close_sessions)
+        val working = stringResource(R.string.operation_busy)
+        Prompt(title, label = "", message = stringResource(R.string.pkg_panel_refresh_confirm,
+            bookGuestLabel(guest, environments)), confirm = title, dismiss = { refreshGuest = null }) {
+            check(current() && refreshGuest == guest &&
+                manager.environments.value.any { it == guest && it.ready }) { unavailable }
+            check(service.sessions.sessions.value.none { it.environmentId == guest.id }) { locked }
+            check(!manager.packageBatchRunning.value && manager.progress.value.isEmpty()) { working }
+            manager.packageAction(guest.id, service.sessions, "Refresh")
+        }
+    }
     preview?.let { plan ->
         PackageReviewDialog(manager, plan, guests, owners.keys, busy, dismiss = { preview = null },
             apply = { submit(plan, apply = true) },
@@ -357,6 +374,26 @@ internal fun PackageScreen(
                     preview = null
                     // Keep the query, filter and checks in their original scope.
                     // Focus that guest without changing scope or refreshing any indexes.
+                    recoveryCatalog = id
+                }
+            },
+            returnToTask = returnToTask?.takeIf { target == initialTarget && plan.installsGitFor(target) }?.let { open ->
+                {
+                    if (current() && preview === plan && plan.installsGitFor(target) &&
+                        manager.environments.value.any { it.id == target && it.ready }) {
+                        preview = null
+                        open()
+                    }
+                }
+            }, returnToTaskLabel = returnToTaskLabel,
+            reviewRefresh = { id ->
+                val guest = guests[id]
+                if (current() && preview === plan && plan.intent != PackageIntent.Remove && id in plan.groups &&
+                    guest != null && manager.environments.value.any { it == guest && it.ready } &&
+                    service.sessions.sessions.value.none { it.environmentId == id } &&
+                    !manager.packageBatchRunning.value && manager.progress.value.isEmpty()) {
+                    preview = null
+                    refreshGuest = guest
                     recoveryCatalog = id
                 }
             })
@@ -382,7 +419,7 @@ private fun PackageActivity(manager: EnvironmentManager, id: String, working: Bo
     Column {
         if (result != null) {
             Text(when {
-                missing -> stringResource(R.string.pkg_panel_missing)
+                missing -> stringResource(R.string.pkg_panel_missing_unknown)
                 exit != null -> stringResource(R.string.pkg_panel_apply_failed)
                 else -> operationLabel(result)
             }, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall,

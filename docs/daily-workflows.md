@@ -20,7 +20,7 @@ For a Linux project on ARM64:
 3. Choose **Preview** next to **Repository status**. Check the guest identity,
    folder and command before **Run once**. **Edit before running** moves the
    command to the composer instead; you can customize and save it there.
-4. From the result, review **Unstaged changes** to inspect a diff summary.
+4. From the result, choose **Show patch…** directly or **File summary…** for per-file counts.
    Built-in Git checks disable paging so large results never wait for a hidden
    keyboard prompt. Diff commands also disable external diff and text conversion.
    **Show line changes…** shows a patch in the task console; no command is
@@ -119,9 +119,9 @@ A change of active session cannot silently retarget a command you’re reviewing
    or delete the local copy. Recovery does not write to the guest or sync between devices.
    Use **Save Android copy** to keep the edited text in a document
    you choose without interrupting any job. This does not change the guest file.
-   Saving to the guest itself requires closing its sessions before leaving the app. If another process changed the file, compare the original,
-   your draft and the latest version. Keep both at separate paths or review
-   reload before discarding edits. A fresh check guards against a second change.
+   Saving directly from the app requires closing this guest’s sessions. If another process changed the file, compare the original,
+   your draft and the latest version. Review a merge when available, keep both at separate
+   paths or confirm a reload before discarding edits. A fresh check guards against a second change.
    **Review later** pins that exact unsaved editor inside the app. Runbook
    shows your pinned drafts. The terminal offers a shortcut if it is free; opening the pin still requires
    you to check and save the draft. No notification is sent outside the app.
@@ -158,6 +158,21 @@ A change of active session cannot silently retarget a command you’re reviewing
    shell or start directory, or configure an existing instance to inherit/override
    defaults. An optional provisioning failure can leave the base ready; review
    diagnostics, edit and retry, or skip extras.
+
+### Continue with a server running
+
+For small text files in a live PRoot environment, **Continue in terminal…**
+checks the original file again and offers a supported guest editor. You can
+copy a short, contiguous replacement explicitly from the review. It uses
+the Android clipboard, so do not copy a secret. Check the intended editor
+and cursor before you paste. Opening the editor never copies, pastes,
+presses Enter, ends existing jobs or sends draft text in process arguments.
+The guest editor opens the **original**, not the app draft. Save there yourself.
+If other sessions change the file, the guest editor's own behavior applies.
+Your private app draft stays separate. Its direct Linux save still requires
+exclusive access and rechecks the original. In a conflict, eligible small
+matching-line files support a line-by-line choice and full merged preview.
+Using a merge revises only the app draft; saving is a separate action.
 
 ## Use the separate Linux VM
 

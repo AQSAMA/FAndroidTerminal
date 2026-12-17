@@ -81,10 +81,30 @@ internal fun Destination(screen: Screen, controller: WorkspaceController, servic
                             if (previous == Screen.Terminal) navigator.pop() else navigator.push(Screen.Runbook)
                         }
                     }) else null,
-                    launchEditor = { launcher ->
-                        if (navigator.current == screen) controller.launch(launcher)
+                    activeOwner = {
+                        navigator.current == screen && controller.service === service && controller.overlay == null &&
+                            workspace.ownsGeneration(service.sessions.generation)
+                    },
+                    launchEditor = { launcher, transfer ->
+                        val draft = workspace.draft(guest.id)
+                        if (navigator.current == screen && controller.service === service && controller.overlay == null &&
+                            launcher.environmentId == guest.id && workspace.ownsGeneration(service.sessions.generation) &&
+                            (transfer == null || transfer.matches(draft) && launcher.arguments.lastOrNull() == transfer.path &&
+                                workspace.pinDraft(guest.id, draft.files.editorIdentity))) {
+                            controller.launch(launcher)
+                        }
                     }) { id, dir -> controller.open(id, dir) }
-                is Screen.Packages -> PackageScreen(service, screen.environmentId, screen.query, environmentsPage = { navigator.push(Screen.Environments) },
+                is Screen.Packages -> {
+                    val book = workspace.runbook
+                    val resume = book.gitReturn?.takeIf {
+                        previous == Screen.Runbook && it.matches(screen, service.sessions.generation, book)
+                    }
+                    val subject = when (book.cell?.command) {
+                        STATUS_CELL -> R.string.book_git
+                        CHANGES_CELL -> R.string.book_diff
+                        else -> R.string.book_patch
+                    }
+                    PackageScreen(service, screen.environmentId, screen.query, environmentsPage = { navigator.push(Screen.Environments) },
                     manageSessions = { controller.overlay = Overlay.Owners(it) }, vm = { navigator.push(Screen.Unkernel) },
                     shelf = workspace.packageShelf,
                     current = { navigator.current == screen && controller.service === service &&
@@ -95,7 +115,17 @@ internal fun Destination(screen: Screen, controller: WorkspaceController, servic
                     manageSessionsWithQuery = { id, query ->
                         if (navigator.current == screen) controller.overlay = Overlay.Owners(
                             id, packageQuery = query, keepPackageScope = true)
-                    })
+                    }, returnToTask = resume?.let { point ->
+                        {
+                            if (controller.overlay == null && controller.service === service && navigator.current === screen &&
+                                book.gitReturn === point && point.matches(screen, service.sessions.generation, book)) {
+                                book.gitReturn = null
+                                navigator.push(Screen.Runbook)
+                            }
+                        }
+                    }, returnToTaskLabel = if (resume != null)
+                        stringResource(R.string.git_return, stringResource(subject)) else null)
+                }
                 Screen.Launchers -> LauncherScreen(preferences, environments, controller::launch, { launcher ->
                     try { service.environments.launcherSpecification(launcher); true } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { false }
                 }, installer = { OpenCodeInstaller(service, preferences) }) { launcher ->

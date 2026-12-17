@@ -22,7 +22,21 @@ import kotlinx.coroutines.*
 
 /** The only persisted state is a recipe the user explicitly chose to save.
  * Inputs and the run ledger live only in this Activity's ViewModel. */
+/** A short-lived navigation reference, never a saved screen parameter or
+ * automatic retry. The exact failed session, guest and editor must still match. */
+internal class GitInstallReturn(
+    val route: Screen.Packages, private val generation: String, private val ticket: Any,
+    private val origin: String, private val task: BookCell,
+) {
+    fun matches(screen: Screen, owner: String, state: RunbookState): Boolean =
+        screen === route && owner == generation && route.environmentId == task.guest && task.guest != null &&
+            route.query == "git" && state.editorTicket === ticket && state.cell == task && !state.changed &&
+            (state.current == origin || state.current == null && state.cells[origin] == null)
+    override fun toString() = "GitInstallReturn(redacted)"
+}
+
 internal class RunbookState {
+    var gitReturn by mutableStateOf<GitInstallReturn?>(null)
     var cell by mutableStateOf<BookCell?>(null)
     var editorTicket by mutableStateOf(Any())
         private set
@@ -73,6 +87,7 @@ internal class RunbookState {
 
     fun load(value: BookCell, result: String? = null) {
         editorTicket = Any()
+        gitReturn = null
         cell = value
         current = result
         changed = false
@@ -457,7 +472,11 @@ internal fun Runbook(
                 openBookFiles(controller, workspace, service, guest.id, cell.directory)
             }
             BookEvent.FindGit -> if (guest != null && result?.nextStep() == ProjectStep.FindGit) {
-                controller.navigator.push(Screen.Packages(guest.id, "git"))
+                val route = Screen.Packages(guest.id, "git")
+                state.gitReturn = if (!state.changed && state.cell == result.cell && result.cell.directCheck())
+                    GitInstallReturn(route, service.sessions.generation, state.editorTicket, result.session, result.cell)
+                else null
+                controller.navigator.push(route)
             }
             BookEvent.Packages -> if (guest != null) controller.navigator.push(Screen.Packages(guest.id))
             BookEvent.Linux -> { prompt = null; controller.navigator.push(Screen.Environments) }

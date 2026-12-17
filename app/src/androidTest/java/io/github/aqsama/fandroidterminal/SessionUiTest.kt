@@ -31,9 +31,19 @@ class SessionUiTest {
         previousHardwareIme = shellSetting("settings get secure show_ime_with_hard_keyboard")
         shellSetting("settings put secure show_ime_with_hard_keyboard 1")
         val entry = hasTestTag("runbook-terminal")
-        rule.waitUntil(10_000) {
-            rule.activity.window.decorView.hasWindowFocus() &&
-                rule.onAllNodes((entry and isEnabled()) or hasTestTag("terminal-viewport")).fetchSemanticsNodes().isNotEmpty()
+        // Keep the same window and entry criteria; make a failed disposable
+        // AVD distinguishable from missing UI without dumping view contents.
+        try {
+            rule.waitUntil(10_000) {
+                rule.activity.window.decorView.hasWindowFocus() &&
+                    rule.onAllNodes((entry and isEnabled()) or hasTestTag("terminal-viewport")).fetchSemanticsNodes().isNotEmpty()
+            }
+        } catch (timeout: ComposeTimeoutException) {
+            val activity = rule.activity
+            val awake = activity.getSystemService(android.os.PowerManager::class.java)?.isInteractive
+            val focused = activity.window.decorView.hasWindowFocus()
+            val shown = rule.onAllNodes(entry or hasTestTag("terminal-viewport")).fetchSemanticsNodes().isNotEmpty()
+            throw AssertionError("Launch timeout: interactive=$awake, focus=$focused, launchUi=$shown", timeout)
         }
         if (rule.onAllNodes(entry).fetchSemanticsNodes().isNotEmpty()) {
             rule.onNode(entry).assertIsDisplayed().performClick()

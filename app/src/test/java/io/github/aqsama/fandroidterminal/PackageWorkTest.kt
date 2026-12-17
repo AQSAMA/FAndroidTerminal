@@ -116,4 +116,33 @@ class PackageWorkTest {
         assertEquals(132, packageCatalogHeaderIndex(sections, "f", showScopeRow = true))
         assertNull(packageCatalogHeaderIndex(sections, "missing", showScopeRow = true))
     }
+
+    @Test fun unavailableNamesAreOnlyTakenFromTheValidatedRequest() {
+        val failed = "Package command exited 100. Review package output."
+        val apt = "E: Unable to locate package git"
+        assertEquals("git", requestedMissingPackage(failed, apt, listOf("curl", "git")))
+        assertEquals("git:arm64", requestedMissingPackage(failed, "$apt:arm64", listOf("git:arm64", "curl")))
+        assertNull(requestedMissingPackage(failed, apt, listOf("git:arm64", "curl")))
+        assertNull(requestedMissingPackage(failed, "$apt\nE: Unable to locate package curl", listOf("git", "curl")))
+        assertNull(requestedMissingPackage(failed, "$apt --help", listOf("git")))
+        assertNull(requestedMissingPackage(failed, "E: Unable to locate package --help", listOf("--help")))
+        assertNull(requestedMissingPackage("Complete", apt, listOf("git")))
+        val alpine = "ERROR: unable to select packages:\n  git (no such package):"
+        assertEquals("git", requestedMissingPackage(failed, alpine, listOf("git", "curl")))
+    }
+
+    @Test fun gitTaskReturnOnlyMatchesInstallIntoTheOriginalGuest() {
+        val git = GuestPackage("git", null, "2", "arm64", "main")
+        val install = PackagePlan.imported(debian, "git curl")
+        assertTrue(install.installsGitFor(debian.id))
+        assertTrue(PackagePlan.imported(debian, "git:arm64").installsGitFor(debian.id))
+        assertFalse(install.installsGitFor(ubuntu.id))
+        assertFalse(install.installsGitFor(null))
+        assertFalse(PackagePlan.imported(debian, "git-lfs").installsGitFor(debian.id))
+        assertFalse(PackagePlan.allUpdates(setOf(debian.id)).installsGitFor(debian.id))
+        val partial = mapOf(debian.packageKey(git) to git, ubuntu.packageKey(git) to git)
+        assertFalse(PackagePlan.options(partial.keys.toList(), partial, guests).single().installsGitFor(debian.id))
+        val installed = mapOf(debian.packageKey(update) to update)
+        assertTrue(PackagePlan.options(installed.keys.toList(), installed, guests).none { it.installsGitFor(debian.id) })
+    }
 }

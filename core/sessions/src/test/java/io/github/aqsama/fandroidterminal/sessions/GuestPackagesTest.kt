@@ -29,6 +29,21 @@ class GuestPackagesTest {
         }
     }
 
+    @Test fun interruptionDependsOnTheActualActionAndCancellationNotItsDisplayText() {
+        val state = GuestPackages(EnvironmentFiles(temp.newFolder())) { error("No native calls") }
+        val names = listOf("git")
+        for (action in listOf("Review", "Review upgrades", "Read", "Refresh", "Details")) {
+            state.completed("one", action, names, CancellationException())
+            assertFalse(state.results.value.getValue("one").interruptedWrite)
+        }
+        for (action in listOf("Install", "Remove", "Upgrade", "Repair")) {
+            state.completed("one", action, names, CancellationException())
+            assertTrue(state.results.value.getValue("one").interruptedWrite)
+            state.completed("one", action, names, IOException("Cancelled"))
+            assertFalse(state.results.value.getValue("one").interruptedWrite)
+        }
+    }
+
     @Test fun selectedAndFullUpgradeKeepTheirSimulationAndApplyArguments() {
         val selected = listOf("git:arm64")
         val change = PackageChange.Upgrade

@@ -51,6 +51,7 @@ internal class GuestFilesState {
     var editorIdentity by mutableStateOf(Any())
     var conflict by mutableStateOf(false)
     var review by mutableStateOf<DraftReview?>(null)
+    var mergeUndo by mutableStateOf<DraftMergeUndo?>(null)
     var androidCopy by mutableStateOf<LiveDraftAndroidCopy?>(null)
     var androidCopyFeedback by mutableStateOf<Int?>(null)
     var reviewPinned by mutableStateOf(false)
@@ -148,6 +149,7 @@ internal class GuestFilesState {
 
     fun resetEditorIdentity() {
         reviewPinned = false
+        mergeUndo = null
         spot = null
         editorIdentity = Any()
         androidCopy = null
@@ -266,6 +268,7 @@ internal class GuestFileWork(
                     if (keepBoth) source.finishKeepBoth(draft, copy, resolved)
                 } else if (source.matches(draft)) {
                     state.reviewPinned = false
+                    state.mergeUndo = null
                     draft.baseline = source.local
                     // An earlier export may still say "Linux unchanged". Announce only this
                     // exact editor's successful Linux write, never a different pending draft.

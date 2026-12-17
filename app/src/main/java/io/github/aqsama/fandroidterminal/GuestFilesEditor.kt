@@ -46,6 +46,7 @@ internal fun GuestFilesEditor(
     compare: (() -> Unit)? = null,
     guest: String? = null,
     pinForLater: (() -> Unit)? = null,
+    continueInTerminal: (() -> Unit)? = null,
 ) {
     val path = draft.path ?: return
     val filename = remember(path) { draftDisplayPath(path.substringAfterLast('/')) }
@@ -112,7 +113,8 @@ internal fun GuestFilesEditor(
                 enabled = ready, canReturn = active && state.running == null,
                 dismiss = { if (state.running == null && state.review === review) state.review = null },
                 refresh = { if (stillCurrent()) compare?.invoke() },
-                saveCopy = { if (stillCurrent()) copy() }, reload = ::requestReload)
+                saveCopy = { if (stillCurrent()) copy() }, reload = ::requestReload,
+                useMerge = { preview -> if (stillCurrent()) review.useMerge(draft, preview) })
         }
         return
     }
@@ -122,20 +124,24 @@ internal fun GuestFilesEditor(
     val pages = remember(path, rendered) { draftPages(rendered) }
     val pageIndex = state.page.coerceIn(0, pages.lastIndex)
     val page = pages[pageIndex]
-    var cursor by remember(identity, pageIndex) { mutableStateOf(TextFieldValue(page.slice(rendered),
+    var cursor by remember(identity, pageIndex, draft.baseline) { mutableStateOf(TextFieldValue(page.slice(rendered),
         TextRange(state.offset.coerceIn(0, page.end - page.start)))) }
     val code = remember(page, rendered) { page.slice(rendered) }
-    val origin = remember(identity, page.start) { PageOrigin(rendered, page.start) }
+    val origin = remember(identity, page.start, draft.baseline) { PageOrigin(rendered, page.start) }
     val value = if (cursor.text == code) cursor else TextFieldValue(code, TextRange(state.offset.coerceIn(0, code.length)))
     fun changePage(index: Int) {
         state.page = index
         state.offset = 0
     }
     // A disposed split pane must not send a final IME update into its replacement.
-    val input = remember(identity, pageIndex, active) { DraftInput(active) }
+    // A merge and its Undo deliberately keep the recovery identity. The
+    // Linux baseline still distinguishes a late IME callback from a new edit.
+    val original = draft.baseline
+    val input = remember(identity, pageIndex, active, original) { DraftInput(active) }
     DisposableEffect(input) { onDispose { input.active = false } }
     fun edit(next: TextFieldValue) {
-        if (!input.active || state.editorIdentity !== identity || state.running != null || state.androidCopy != null ||
+        if (!input.active || state.editorIdentity !== identity || original != draft.baseline ||
+            state.running != null || state.androidCopy != null ||
             state.review != null || state.form != null || draft.path != path) return
         // Two IME edits may land before recomposition. The page offsets belong to the
         // immutable source that the editor displayed, not the preceding callback's draft.
@@ -147,7 +153,10 @@ internal fun GuestFilesEditor(
                 else -> null
             }
             if (validation != null) return
-            if (draft.text != updated) state.androidCopyFeedback = null
+            if (draft.text != updated) {
+                state.androidCopyFeedback = null
+                state.mergeUndo = null
+            }
             draft.text = updated
             draft.recovery?.changed(draft)
             state.notice = null
@@ -269,8 +278,18 @@ internal fun GuestFilesEditor(
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                         SettingsHint(stringResource(R.string.live_draft_android_copying))
                     } else if (owners > 0) {
+                        if (continueInTerminal != null) {
+                            Button(onClick = { reviewOwners(continueInTerminal) }, enabled = canReviewOwners,
+                                modifier = Modifier.fillMaxWidth()) {
+                                Icon(painterResource(R.drawable.ic_terminal), null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.courier_action))
+                            }
+                            Text(stringResource(R.string.courier_action_hint), style = MaterialTheme.typography.bodySmall)
+                            if (problem != null) FileFeedback(problem, error = true)
+                        }
                         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { reviewOwners() }, enabled = canReviewOwners,
+                            OutlinedButton(onClick = { reviewOwners() }, enabled = canReviewOwners,
                                 modifier = Modifier.weight(1f), contentPadding = PaddingValues(12.dp, 8.dp)) {
                                 Text(reviewSessionLabel(owners))
                             }
@@ -295,6 +314,7 @@ internal fun GuestFilesEditor(
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                         SettingsHint(busy)
                     } else {
+                        MergeUndoBar(draft, enabled = ready)
                         if (problem != null || state.conflict) {
                             Surface(color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.small) {
                                 Text(problem ?: stringResource(R.string.conflict_detected),

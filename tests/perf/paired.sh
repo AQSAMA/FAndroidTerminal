@@ -74,6 +74,9 @@ for trial in 1-base 2-head 3-head 4-base; do
   device install -t "$apk/debug/app-debug.apk"
   device install -t "$apk/androidTest/debug/app-debug-androidTest.apk"
   device shell pm grant "$app" android.permission.POST_NOTIFICATIONS
+  # The offline baseline build can outlast the display's idle timeout.
+  # Only wake this empty disposable AVD. Never dismiss a lock screen or dialog.
+  device shell input keyevent KEYCODE_WAKEUP
   sleep 2
   timeout 180 adb -s "$serial" shell am instrument -w -r \
     -e class io.github.aqsama.fandroidterminal.PairedTerminalPerformanceTest \

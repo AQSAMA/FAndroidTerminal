@@ -130,7 +130,11 @@ internal class GuestPackages(
             reviewed.update { it + (id to selected) }
         }
         val outcome = operationOutcome(failure)
-        val interruptedWrite = outcome == "Cancelled" && (action == change?.apply || action == "Repair")
+        val writing = action == change?.apply || action == "Repair"
+        val interruptedWrite = failure is java.util.concurrent.CancellationException && writing
+        // A failed manager command may have made partial changes. Keep the
+        // outcome and logs, not stale package rows that could enable replay.
+        if (failure != null && (writing || action == "Refresh")) catalogs.update { it - id }
         results.update { it + (id to EnvironmentManager.PackageResult(outcome, interruptedWrite)) }
     }
 

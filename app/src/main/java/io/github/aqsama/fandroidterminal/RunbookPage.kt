@@ -300,8 +300,15 @@ private fun CellOutput(output: BookResult, event: (BookEvent) -> Unit, pick: (Bo
         when (output.nextStep()) {
             ProjectStep.Changes -> {
                 val title = stringResource(R.string.book_diff)
-                Button({ pick(BookCell(title, CHANGES_CELL, guest = output.cell.guest,
-                    directory = output.cell.directory)) }) { Text(stringResource(R.string.book_load_diff)) }
+                val patchTitle = stringResource(R.string.book_patch)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button({ pick(BookCell(patchTitle, PATCH_CELL, guest = output.cell.guest,
+                        directory = output.cell.directory)) }) { Text(stringResource(R.string.git_direct)) }
+                    TextButton({ pick(BookCell(title, CHANGES_CELL, guest = output.cell.guest,
+                        directory = output.cell.directory)) }) { Text(stringResource(R.string.git_summary)) }
+                }
+                Text(stringResource(R.string.git_scope), color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall)
             }
             ProjectStep.Patch -> {
                 val title = stringResource(R.string.book_patch)
@@ -326,10 +333,10 @@ private fun CellOutput(output: BookResult, event: (BookEvent) -> Unit, pick: (Bo
                 } else Button({ event(BookEvent.Files) }) { Text(stringResource(R.string.book_open_folder)) }
             }
         }
-        if (!output.released || output.canReuse || output.nextStep() == ProjectStep.Patch) {
+        if (!output.released || output.canReuse || output.nextStep() in setOf(ProjectStep.Patch, ProjectStep.Changes)) {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (spot != null) TextButton({ event(BookEvent.ReviewFiles) }) { Text(stringResource(R.string.patch_in_folder)) }
-                if (output.nextStep() == ProjectStep.Patch) TextButton({ event(BookEvent.Files) }) {
+                if (output.nextStep() in setOf(ProjectStep.Patch, ProjectStep.Changes)) TextButton({ event(BookEvent.Files) }) {
                     Text(stringResource(R.string.book_open_folder))
                 }
                 if (output.canReuse) TextButton({ event(BookEvent.PasteResult) }) { Text(stringResource(R.string.book_use)) }
@@ -474,10 +481,22 @@ private fun BookComposer(page: BookPage, update: ((BookCell) -> BookCell) -> Uni
 private fun LogEntry(output: BookResult, event: (BookEvent) -> Unit, pick: (BookCell) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-        Text(output.cell.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text(output.cell.command, Modifier.padding(top = 6.dp, bottom = 10.dp),
-            color = colors.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr))
+        var expanded by remember(output.session) { mutableStateOf(false) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(output.cell.title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold)
+            TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                Text(stringResource(if (expanded) R.string.git_hide_command else R.string.book_command),
+                    style = MaterialTheme.typography.labelMedium)
+                Icon(painterResource(R.drawable.ic_chevron_down), null,
+                    Modifier.size(16.dp).rotate(if (expanded) 180f else 0f))
+            }
+        }
+        if (expanded) SelectionContainer {
+            Text(output.cell.command, Modifier.padding(bottom = 10.dp),
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr))
+        }
         CellOutput(output, event, pick)
     }
 }
@@ -737,7 +756,10 @@ internal fun RunbookPage(
                 Column(Modifier.weight(1f).fillMaxHeight().then(
                     if (tiny) Modifier.verticalScroll(shortScroll) else Modifier
                 )) {
-                    val area = if (tiny) Modifier else Modifier.weight(1f).verticalScroll(stream)
+                    // Keep the focused task and its script together. A long stream
+                    // still scrolls above the same editor when the keyboard opens.
+                    val area = if (tiny) Modifier else Modifier.weight(1f, fill = !focusTask || page.result != null)
+                        .verticalScroll(stream)
                     Column(Modifier.fillMaxWidth().then(area).padding(horizontal = margin, vertical = space)) { log() }
                     HorizontalDivider(color = colors.outlineVariant)
                     val inputArea = if (tiny) Modifier else Modifier.heightIn(max = editorLimit).verticalScroll(editorScroll)

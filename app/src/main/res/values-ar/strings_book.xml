@@ -71,7 +71,6 @@
     <string name="book_theme">ورق دفتر المهام</string>
     <string name="book_load_short">إدراج</string>
     <string name="book_shell_here">طرفية جديدة هنا</string>
-    <string name="book_load_diff">تفحّص التغييرات غير المضافة…</string>
     <string name="book_find_git">البحث عن Git في الحزم</string>
     <string name="book_check_folder">التحقق من مجلد المشروع</string>
     <string name="book_occupied">راجع الجلسات المفتوحة قبل تغيير الملفات أو الحزم</string>

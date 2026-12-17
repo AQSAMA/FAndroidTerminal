@@ -13,7 +13,6 @@
     <string name="conflict_check">Check file again</string>
     <string name="conflict_local">Your draft</string>
     <string name="conflict_file">Linux file at last check</string>
-    <string name="conflict_base">When opened</string>
     <string name="conflict_same">All three versions match.</string>
     <string name="conflict_local_same">Your draft matches the Linux file.</string>
     <string name="conflict_file_same">The Linux file hasn’t changed. Return to your draft to save edits.</string>

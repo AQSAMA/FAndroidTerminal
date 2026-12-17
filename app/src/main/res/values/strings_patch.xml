@@ -21,7 +21,12 @@
     <string name="patch_home">Browse Linux home instead</string>
     <string name="patch_folder_changed">The project folder changed. Choose a folder again.</string>
     <string name="patch_recheck_packages">Check each environment before applying.</string>
-    <string name="patch_status_help">Check the branch and changed files under this folder. Inspect the line changes from the result.</string>
-    <string name="patch_custom_help">Preview the command and its working folder before starting a new shell.</string>
+    <string name="patch_status_help">Branch and changes in this folder.</string>
+    <string name="patch_custom_help">Preview the command before running.</string>
     <string name="patch_input_help">The text is passed separately, not inserted into the script. It can still be visible to other processes.</string>
+    <string name="git_direct">Show patch…</string>
+    <string name="git_summary">File summary…</string>
+    <string name="git_scope">Unstaged tracked changes only. Open Files to see untracked files.</string>
+    <string name="git_hide_command">Hide command</string>
+    <string name="git_return">Return to %1$s</string>
 </resources>

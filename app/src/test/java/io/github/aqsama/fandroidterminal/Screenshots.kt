@@ -429,7 +429,7 @@ class Screenshots {
             path = "/root/app/main.kt"
             baseline = "fun main() = println(\"Hello\")"
             text = "fun main() {\n    val name = \"Folio\"\n    println(name)\n}"
-        } }, owners = 3, browse = {}, reload = {}, androidCopy = {}, pinForLater = {})
+        } }, owners = 3, browse = {}, reload = {}, androidCopy = {}, pinForLater = {}, continueInTerminal = {})
     }
 
     @Test fun draftConflicts() = destination("58-draft-conflict", Screen.Files("d1"), dark = false, parent = R.string.runbook_title) {
@@ -618,7 +618,8 @@ class Screenshots {
             outcome = if (failure) "Package command exited 100" else "Complete", output = output)
         PackageReviewPanel(plan = plan, targets = listOf(item), applying = applied || failure, running = false,
             canApply = !occupied && !applied && !failure, dismiss = {}, apply = {}, stop = null,
-            reviewSessions = {}, returnToCatalog = {})
+            reviewSessions = {}, returnToCatalog = {}, reviewRefresh = {},
+            returnToTask = {}, returnToTaskLabel = stringResource(R.string.git_return, stringResource(R.string.book_git)))
     }
 
     @Test fun packageInstallReview() = shot("85-package-review") { gitReview() }
@@ -626,4 +627,28 @@ class Screenshots {
     @Test fun packageReviewBusy() = shot("87-package-blocked", dark = false) { gitReview(occupied = true) }
     @Config(sdk = [35], qualifiers = "ar-ldrtl-w360dp-h700dp-xhdpi")
     @Test fun packageFailed() = shot("88-package-failure", dark = false, rtl = true) { gitReview(failure = true) }
+
+    @Composable private fun stagedMerge(phase: Int) {
+        val draft = remember {
+            EditorDraft().apply {
+                startEditor("/root/app/config.ini", "/root/app/config.ini", "[app]\nport=8080\nlevel=info\n")
+                text = "[app]\nport=8081\nlevel=debug\n"
+                files.conflict = true
+                val review = DraftReview(this, "[app]\nport=9090\nlevel=info\n")
+                files.review = review
+                val merge = requireNotNull(review.merge)
+                merge.begin()
+                if (phase >= 1) {
+                    merge.choose(DraftSide.Linux)
+                    merge.advance()
+                }
+                if (phase >= 2) check(review.useMerge(this, requireNotNull(merge.preview)))
+            }
+        }
+        GuestFilesEditor(draft, compare = {}, reload = {})
+    }
+
+    @Test fun resolveLine() = destination("89-line-conflict", Screen.Files("d1")) { stagedMerge(0) }
+    @Test fun mergedPreview() = destination("90-merged-preview", Screen.Files("d1")) { stagedMerge(1) }
+    @Test fun mergeApplied() = destination("91-merged-draft", Screen.Files("d1")) { stagedMerge(2) }
 }

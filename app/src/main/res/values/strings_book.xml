@@ -71,7 +71,6 @@
     <string name="book_theme">Runbook paper</string>
     <string name="book_load_short">Load</string>
     <string name="book_shell_here">New shell here</string>
-    <string name="book_load_diff">Inspect unstaged changes…</string>
     <string name="book_find_git">Find Git in Packages</string>
     <string name="book_check_folder">Check project folder</string>
     <string name="book_occupied">Review open sessions before changing files or packages</string>
