@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-only
-# Called only inside the opt-in device job, after the normal candidate build.
+# Called only inside the opt-in device job, after prepare.sh stages both builds.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 die() { printf '%s\n' "$*" >&2; exit 1; }
@@ -18,16 +18,17 @@ packages=$(device shell pm list packages "$app")
 [[ -z $packages ]] || die 'Refusing to replace an existing installation.'
 base=000253bcf89c83cb45772c82dde7eb41476d0d49
 head=$(git rev-parse HEAD)
-test=app/src/androidTest/java/io/github/aqsama/fandroidterminal/PairedTerminalPerformanceTest.kt
+[[ ${GITHUB_RUN_ID:-} =~ ^[0-9]+$ && ${GITHUB_RUN_ATTEMPT:-} =~ ^[0-9]+$ ]] ||
+  die 'Expected a single hosted run identity.'
+[[ -d ${RUNNER_TEMP:-} && $RUNNER_TEMP == /* ]] || die 'Runner staging directory unavailable.'
+pair="$RUNNER_TEMP/paired-terminal-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 out=build/device-screenshots/paired
 mkdir -p "$out"
 git diff --quiet HEAD -- || die 'Expected a clean candidate checkout.'
-if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
-  GIT_TERMINAL_PROMPT=0 git fetch --no-tags --depth=1 https://github.com/AQSAMA/FAndroidTerminal.git "$base"
-fi
-
+[[ -d $pair && ! -L $pair ]] || die 'Paired inputs missing; run prepare.sh before starting the AVD.'
+printf '%s\n' "$base" "$head" | cmp - "$pair/revisions" || die 'Checkout changed after assembly.'
+(cd "$pair" && sha256sum base.apk base-test.apk head.apk head-test.apk | cmp - SHA256SUMS)
 temp=$(mktemp -d)
-previous="$temp/baseline"
 owned=false
 declare -A saved=()
 uninstall() {
@@ -45,19 +46,10 @@ cleanup() {
       device shell settings put "${key%:*}" "${key#*:}" "${saved[$key]}"
     fi
   done
-  if [[ -f $previous/.git ]]; then git worktree remove --force "$previous"; fi
   if [[ -f $temp/instrument.log ]]; then unlink "$temp/instrument.log"; fi
   rmdir "$temp"
 }
 trap cleanup EXIT
-git worktree add --quiet --detach "$previous" "$base"
-[[ $(git -C "$previous" rev-parse HEAD) == "$base" ]]
-python3 tests/perf/compare.py pins "$previous"
-install -m 644 -D "$test" "$previous/$test"
-cmp "$test" "$previous/$test"
-# The workflow has already populated Gradle caches and assembled both candidate APKs.
-(cd "$previous" && ./gradlew --offline :app:assembleDebug :app:assembleDebugAndroidTest --console=plain)
-
 for key in secure:show_ime_with_hard_keyboard global:animator_duration_scale \
            global:window_animation_scale global:transition_animation_scale; do
   saved[$key]=$(device shell settings get "${key%:*}" "${key#*:}" | tr -d '\r')
@@ -66,15 +58,13 @@ for key in secure:show_ime_with_hard_keyboard global:animator_duration_scale \
 done
 # ABBA, with the same cold app data, permissions, visible IME and APK per arm.
 for trial in 1-base 2-head 3-head 4-base; do
-  src=.
-  if [[ $trial == *-base ]]; then src=$previous; fi
-  apk="$src/app/build/outputs/apk"
+  side=${trial#*-}
   echo "Paired trial: $trial"
   owned=true
-  device install -t "$apk/debug/app-debug.apk"
-  device install -t "$apk/androidTest/debug/app-debug-androidTest.apk"
+  device install -t "$pair/$side.apk"
+  device install -t "$pair/$side-test.apk"
   device shell pm grant "$app" android.permission.POST_NOTIFICATIONS
-  # The offline baseline build can outlast the display's idle timeout.
+  # Wake the same screen before each trial, including the first clean boot.
   # Only wake this empty disposable AVD. Never dismiss a lock screen or dialog.
   device shell input keyevent KEYCODE_WAKEUP
   sleep 2

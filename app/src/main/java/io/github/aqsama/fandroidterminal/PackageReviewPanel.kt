@@ -28,6 +28,43 @@ internal class PackageReviewTarget(
     val occupied: Boolean = false, val stage: String? = null,
 )
 
+internal enum class PackageRecoveryStep { Sessions, Read, Checking, Review }
+
+@Composable
+internal fun PackageRecoveryCard(
+    step: PackageRecoveryStep, guest: String?, busy: Boolean, dismiss: () -> Unit, next: () -> Unit,
+) {
+    Surface(Modifier.fillMaxWidth().padding(bottom = 6.dp), shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.padding(start = 12.dp, end = 8.dp, bottom = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.pkg_recovery_title), Modifier.weight(1f).semantics { heading() },
+                    style = MaterialTheme.typography.titleSmall)
+                IconButton(dismiss) {
+                    Icon(painterResource(R.drawable.ic_close), stringResource(R.string.pkg_recovery_dismiss))
+                }
+            }
+            if (guest != null) SettingsHint(guest)
+            val message = when (step) {
+                PackageRecoveryStep.Sessions -> R.string.pkg_recovery_sessions
+                PackageRecoveryStep.Read -> R.string.pkg_recovery_read
+                PackageRecoveryStep.Checking -> R.string.pkg_recovery_checking
+                PackageRecoveryStep.Review -> R.string.pkg_recovery_review
+            }
+            SettingsHint(stringResource(message), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            val action = when (step) {
+                PackageRecoveryStep.Sessions -> R.string.pkg_panel_review_sessions
+                PackageRecoveryStep.Read -> R.string.pkg_local
+                PackageRecoveryStep.Review -> R.string.pkg_recovery_simulate
+                PackageRecoveryStep.Checking -> null
+            }
+            if (action != null) FilledTonalButton(next, Modifier.padding(top = 4.dp), enabled = !busy) {
+                Text(stringResource(action))
+            }
+        }
+    }
+}
+
 @Composable
 internal fun PackageReviewPanel(
     plan: PackagePlan, targets: List<PackageReviewTarget>, applying: Boolean, running: Boolean,

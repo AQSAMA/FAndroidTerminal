@@ -21,4 +21,6 @@
     <string name="conflict_end">End of file</string>
     <string name="conflict_empty">Empty file</string>
     <string name="conflict_bytes">%1$d bytes</string>
+    <string name="conflict_last_checked">File checked %1$s</string>
+    <string name="conflict_reload_name">Reload %1$s…</string>
 </resources>

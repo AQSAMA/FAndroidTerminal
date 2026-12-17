@@ -1,14 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 <resources>
-    <string name="courier_action">متابعة التعديل في الطرفية…</string>
-    <string name="courier_action_hint">اترك المهام تعمل. راجع التعديل قبل فتح ملف لينكس.</string>
+    <string name="courier_action">فتح الأصل في الطرفية…</string>
+    <string name="courier_action_hint">راجع التغيير أولًا، ثم الصقه واحفظه بنفسك.</string>
     <string name="courier_program">%2$s · %1$s</string>
-    <string name="courier_policy">يفتح المحرر الملف الأصلي وتبقى المسودة هنا. عليك لصق التعديل وحفظه بنفسك. قد تُعدّل الجلسات الأخرى الملف أيضًا.</string>
+    <string name="courier_policy">يفتح المحرّر الملف الأصلي وتبقى مسودتك هنا. قد تغيّر الجلسات الأخرى الملف.</string>
     <string name="courier_line">النص البديل للسطر %1$d</string>
     <string name="courier_lines">النص البديل للأسطر من %1$d إلى %2$d</string>
-    <string name="courier_privacy">يستخدم النسخ حافظة أندرويد. لا تنسخ أي أسرار. الصق داخل المحرر فقط، ولا تلصق في سطر الأوامر.</string>
+    <string name="courier_privacy">لا تنسخ أسرارًا إلى حافظة أندرويد. الصق في المحرّر لا في سطر الأوامر.</string>
     <string name="courier_copy">نسخ النص البديل</string>
     <string name="courier_copied">تم النسخ. استبدل الأسطر المحددة داخل المحرر.</string>
     <string name="courier_clip">التعديل المحدد</string>
+    <string name="courier_at_line">فتح عند السطر %1$d</string>
 </resources>

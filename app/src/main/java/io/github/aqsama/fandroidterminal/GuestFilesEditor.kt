@@ -47,6 +47,7 @@ internal fun GuestFilesEditor(
     guest: String? = null,
     pinForLater: (() -> Unit)? = null,
     continueInTerminal: (() -> Unit)? = null,
+    checkAgainstLinux: (() -> Unit)? = null,
 ) {
     val path = draft.path ?: return
     val filename = remember(path) { draftDisplayPath(path.substringAfterLast('/')) }
@@ -278,8 +279,14 @@ internal fun GuestFilesEditor(
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                         SettingsHint(stringResource(R.string.live_draft_android_copying))
                     } else if (owners > 0) {
+                        if (checkAgainstLinux != null) {
+                            Button(onClick = { reviewOwners(checkAgainstLinux) },
+                                enabled = canReviewOwners && busy == null, modifier = Modifier.fillMaxWidth()) {
+                                Text(stringResource(R.string.readback_action))
+                            }
+                        }
                         if (continueInTerminal != null) {
-                            Button(onClick = { reviewOwners(continueInTerminal) }, enabled = canReviewOwners,
+                            FilledTonalButton(onClick = { reviewOwners(continueInTerminal) }, enabled = canReviewOwners,
                                 modifier = Modifier.fillMaxWidth()) {
                                 Icon(painterResource(R.drawable.ic_terminal), null, Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))

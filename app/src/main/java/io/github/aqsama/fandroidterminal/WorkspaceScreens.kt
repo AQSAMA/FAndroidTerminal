@@ -173,10 +173,14 @@ internal fun FilesPage(
                     }
                 }, handoff = transfer, current = { requested === transfer && current() })
         }
+        val readBack = draftReadBackAction(service, id, draft, sessions,
+            live = liveActive && live && requested == null && !editorLaunchPending,
+            idle = busy == null, visibleOwner = activeOwner)
         GuestFilesEditor(draft, busy, state.problem?.let { operationLabel(it) }, state.notice, owners,
             active = liveActive, reload = files::reloadDraft, compare = files::compareDraft, androidCopy = pickers.copyDraftToAndroid,
             browse = if (live) ({ state.browsingLiveWithDraft = true }) else null,
             manage = manageSessions, terminal = returnToTerminal, pathInfo = { state.details = draft.path },
+            checkAgainstLinux = readBack,
             continueInTerminal = if (eligible) ({
                 if (requested == null && activeOwner() && state.editorIdentity === editor &&
                     service.sessions.sessions.value === sessions) {

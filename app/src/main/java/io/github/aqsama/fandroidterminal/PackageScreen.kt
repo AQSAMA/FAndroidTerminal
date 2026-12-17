@@ -66,6 +66,7 @@ internal fun PackageScreen(
     var profile by rememberSaveable { mutableStateOf(false) }
     var repair by remember(generation, target) { mutableStateOf<LinuxEnvironment?>(null) }
     var preview by remember(generation, target) { mutableStateOf<PackagePlan?>(null) }
+    var previewSource by remember(generation, target) { mutableStateOf<PackageReviewSource?>(null) }
     var recoveryCatalog by remember(generation, target) { mutableStateOf<String?>(null) }
     var refreshGuest by remember(generation, target) { mutableStateOf<LinuxEnvironment?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -109,7 +110,9 @@ internal fun PackageScreen(
 
     // Recheck the live service at the click boundary as well as deriving button states.
     // The service independently validates admission, operation identity and each guest.
-    fun submit(plan: PackagePlan, apply: Boolean = false): Boolean = attempt {
+    fun submit(
+        plan: PackagePlan, apply: Boolean = false, checks: Map<String, PackageCheck> = emptyMap(),
+    ): Boolean = attempt {
         check(current()) { stale }
         val live = manager.environments.value.filter { it.id in guests }.associateBy { it.id }
         val occupied = service.sessions.sessions.value.mapNotNull { it.environmentId }.toSet()
@@ -122,6 +125,8 @@ internal fun PackageScreen(
         if (!apply) {
             editing = null
             basket = false
+            previewSource = PackageReviewSource(plan, shelf.selection(generation, target),
+                live.filterKeys { it in plan.groups }, checks)
             preview = plan
         }
     }
@@ -140,6 +145,36 @@ internal fun PackageScreen(
             }
         }
     }
+
+    val rememberedRecovery = shelf.recovery(generation, target)
+    val recovery = rememberedRecovery?.takeIf { it.source.matches(guests, selection) }
+    if (manager.isLoaded && rememberedRecovery != null && recovery == null) SideEffect {
+        shelf.clearRecovery(generation, rememberedRecovery)
+    }
+    val recoveryGroups = recovery?.source?.plan?.groups.orEmpty().keys
+    val lockedRecovery = recoveryGroups.firstOrNull { it in owners }
+    val recoveryRead = recoveryGroups.firstOrNull { id ->
+        recovery?.needsRead(id, snapshots[id], shelf.needsRead(generation, id, snapshots[id])) == true
+    }
+    var rechecked by remember(recovery, snapshots, guests, lockedRecovery, recoveryRead) { mutableStateOf<Boolean?>(null) }
+    if (recovery != null && lockedRecovery == null && recoveryRead == null) {
+        LaunchedEffect(recovery, snapshots, guests) {
+            val matches = withContext(Dispatchers.Default) { recovery.rowsStillMatch(guests, snapshots) }
+            if (current() && shelf.recovery(generation, target) === recovery && manager.packages.value === snapshots &&
+                recovery.source.matches(manager.environments.value.filter { it.ready }.associateBy { it.id },
+                    shelf.selection(generation, target))) {
+                rechecked = matches
+                if (!matches) {
+                    shelf.clearRecovery(generation, recovery)
+                    error = changed
+                }
+            }
+        }
+    }
+    fun recoveryIsCurrent(recovery: PackageRecovery): Boolean = current() &&
+        shelf.recovery(generation, target) === recovery &&
+        recovery.source.matches(manager.environments.value.filter { it.ready }.associateBy { it.id },
+            shelf.selection(generation, target))
 
     // A changed search starts with no matches, never stale actionable rows. Only
     // inspect in-memory snapshots; even a missing catalog needs an explicit tap.
@@ -271,7 +306,12 @@ internal fun PackageScreen(
                                             }),
                                             review = if (!direct) null else ({
                                                 val plans = PackagePlan.options(listOf(key), mapOf(key to row), guests)
-                                                plans.firstOrNull { it.intent != PackageIntent.Remove }?.let { submit(it) }
+                                                plans.firstOrNull { it.intent != PackageIntent.Remove }?.let {
+                                                    if (manager.packages.value[id] === snapshot &&
+                                                        !shelf.needsRead(generation, id, snapshot))
+                                                        submit(it, checks = mapOf(key to PackageCheck(guest, row)))
+                                                    else error = changed
+                                                }
                                             }))
                                     }
                                 }
@@ -281,6 +321,47 @@ internal fun PackageScreen(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+                if (preview == null && recovery != null) {
+                    val step = when {
+                        lockedRecovery != null -> PackageRecoveryStep.Sessions
+                        recoveryRead != null -> PackageRecoveryStep.Read
+                        rechecked == true -> PackageRecoveryStep.Review
+                        else -> PackageRecoveryStep.Checking
+                    }
+                    val affected = (lockedRecovery ?: recoveryRead)?.let(guests::get)
+                    PackageRecoveryCard(
+                        step, affected?.let { bookGuestLabel(it, environments) }, busy,
+                        dismiss = { shelf.clearRecovery(generation, recovery) },
+                    ) {
+                        if (!recoveryIsCurrent(recovery)) return@PackageRecoveryCard
+                        val liveSnapshots = manager.packages.value
+                        when (step) {
+                            PackageRecoveryStep.Sessions -> lockedRecovery?.let { id ->
+                                if (service.sessions.sessions.value.any { it.environmentId == id }) ownersFor(id)
+                            }
+                            PackageRecoveryStep.Read -> {
+                                val id = recoveryRead ?: return@PackageRecoveryCard
+                                if (recovery.needsRead(id, liveSnapshots[id],
+                                        shelf.needsRead(generation, id, liveSnapshots[id])) &&
+                                    service.sessions.sessions.value.none { it.environmentId == id } &&
+                                    !manager.packageBatchRunning.value && manager.progress.value.isEmpty()) {
+                                    attempt { manager.packageAction(id, service.sessions, "Read") }
+                                }
+                            }
+                            PackageRecoveryStep.Review -> {
+                                val checkedSnapshots = recoveryGroups.all { id ->
+                                    liveSnapshots[id] === snapshots[id] && !recovery.needsRead(id, liveSnapshots[id],
+                                        shelf.needsRead(generation, id, liveSnapshots[id]))
+                                }
+                                if (rechecked == true && checkedSnapshots &&
+                                    submit(recovery.source.plan.freshReview(), checks = recovery.source.checks)) {
+                                    shelf.clearRecovery(generation, recovery)
+                                }
+                            }
+                            PackageRecoveryStep.Checking -> Unit
                         }
                     }
                 }
@@ -318,8 +399,12 @@ internal fun PackageScreen(
                 guests[id]?.let { action(it, PackageCatalogAction.Read) }
             },
             review = { plan ->
-                if (shelf.canReview(generation, target, selection, plan, snapshots, manager.packages.value)) submit(plan)
-                else error = changed
+                if (shelf.canReview(generation, target, selection, plan, snapshots, manager.packages.value)) {
+                    val checks = selection.filterKeys { key ->
+                        plan.groups[key.substringBefore('|')]?.contains(key.substringAfter('|')) == true
+                    }
+                    submit(plan, checks = checks)
+                } else error = changed
             }, failure = { error = it })
     }
     editing?.let { id ->
@@ -356,11 +441,21 @@ internal fun PackageScreen(
     preview?.let { plan ->
         PackageReviewDialog(manager, plan, guests, owners.keys, busy, dismiss = { preview = null },
             apply = { submit(plan, apply = true) },
-            reviewSessions = { id ->
-                if (current() && preview === plan && id in plan.groups &&
-                    service.sessions.sessions.value.any { it.environmentId == id }) {
-                    preview = null
-                    ownersFor(id)
+            reviewSessions = { id, retainPreview ->
+                val source = previewSource
+                if (current() && preview === plan && source != null && source.plan === plan && id in plan.groups) {
+                    val live = manager.environments.value.filter { it.ready }.associateBy { it.id }
+                    val occupied = service.sessions.sessions.value.mapNotNull { it.environmentId }.toSet()
+                    // Include the rendered blocker if its last session finished just before the tap.
+                    val blocked = (occupied + id).intersect(plan.groups.keys)
+                    if (!retainPreview || shelf.rememberRecovery(generation, target, source, live, blocked,
+                            manager.packages.value)) {
+                        preview = null
+                        if (id in occupied) ownersFor(id)
+                    } else {
+                        preview = null
+                        error = changed
+                    }
                 }
             },
             returnToSelection = if (selection.isNotEmpty()) ({

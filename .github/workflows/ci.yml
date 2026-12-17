@@ -111,6 +111,8 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0 ndk;28.2.13676358 cmake;3.22.1'
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c
+      - name: Prepare both Debug targets before starting the emulator
+        run: bash tests/perf/prepare.sh
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -123,7 +125,6 @@ jobs:
           profile: pixel_6
           disable-animations: true
           script: |
-            ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --console=plain
             bash tests/perf/paired.sh || touch build/paired-incomplete
             ./gradlew :core:runtime:connectedDebugAndroidTest :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.runbookCapture=disposable-ci -Pandroid.testInstrumentationRunnerArguments.notClass=io.github.aqsama.fandroidterminal.PairedTerminalPerformanceTest --console=plain || touch build/functional-incomplete
             mkdir -p build/device-screenshots

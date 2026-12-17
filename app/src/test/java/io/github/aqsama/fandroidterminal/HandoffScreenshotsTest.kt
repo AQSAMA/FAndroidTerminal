@@ -29,8 +29,8 @@ class HandoffScreenshotsTest {
 
     private fun exercise(approve: Boolean, rtl: Boolean) {
         val draft = EditorDraft().apply {
-            startEditor("/root/app/main.kt", "/root/app/main.kt", "val mode = 1\nval api = 2\nval port = 9090\n")
-            text = "val mode = 1\nval api = 2\nval port = 9443\n"
+            startEditor("/root/app/main.kt", "/root/app/main.kt", "val title = 1\nval test = 0\nval port = 9090\n")
+            text = "val title = 1\nval test = 0\nval port = 9443\n"
         }
         val transfer = requireNotNull(DraftHandoff.offer(draft))
         val activity = rule.activity
@@ -52,7 +52,8 @@ class HandoffScreenshotsTest {
         }
         val dialog = rule.onNode(isDialog())
         dialog.assertExists()
-        rule.onNodeWithText("val port = 9443").assertExists()
+        rule.onNodeWithText("− val port = 9090").assertExists()
+        rule.onNodeWithText("+ val port = 9443").assertExists()
         val name = if (rtl) "93-arabic-transfer" else "92-review-transfer"
         if (System.getProperty("roborazzi.test.record") == "true") {
             dialog.captureRoboImage("${System.getProperty("roborazzi.output.dir") ?: "build/screenshots"}/$name.png")
@@ -62,8 +63,8 @@ class HandoffScreenshotsTest {
             rule.onNodeWithText(activity.getString(R.string.courier_copy)).performScrollTo().performClick()
             rule.runOnIdle { assertEquals(1, copies); assertEquals(0, starts) }
         }
-        val button = if (approve) R.string.live_context_open_editor else R.string.cancel_label
-        rule.onNodeWithText(activity.getString(button)).performClick()
+        val button = if (approve) activity.getString(R.string.courier_at_line, 3) else activity.getString(R.string.cancel_label)
+        rule.onNodeWithText(button).performClick()
         rule.onNode(isDialog()).assertDoesNotExist()
         assertEquals(if (approve) 1 else 0, starts)
         assertEquals(if (approve) 1 else 0, copies)
@@ -74,4 +75,30 @@ class HandoffScreenshotsTest {
     @Test fun transferReview() = exercise(approve = true, rtl = false)
     @Config(sdk = [35], qualifiers = "ar-ldrtl-w340dp-h620dp-xhdpi")
     @Test fun cancelArabicReview() = exercise(approve = false, rtl = true)
+    private fun readBack(outcome: ReadBackOutcome, name: String) {
+        var closed = false
+        val activity = rule.activity
+        rule.setContent {
+            var visible by remember { mutableStateOf(true) }
+            TerminalTheme(dark = true, paper = true) {
+                if (visible) DraftReadBackDialog("Debian Work · d1", "/root/app/main.kt", outcome) {
+                    visible = false
+                    closed = true
+                }
+            }
+        }
+        val dialog = rule.onNode(isDialog())
+        dialog.assertExists()
+        rule.onNodeWithText(activity.getString(outcome.message)).assertIsDisplayed()
+        if (System.getProperty("roborazzi.test.record") == "true") {
+            dialog.captureRoboImage("${System.getProperty("roborazzi.output.dir") ?: "build/screenshots"}/$name.png")
+        }
+        assertFalse(closed)
+        rule.onNodeWithText(activity.getString(R.string.close_label)).performClick()
+        dialog.assertDoesNotExist()
+        assertTrue(closed)
+    }
+
+    @Test fun exactMatch() = readBack(ReadBackOutcome.MatchesDraft, "94-draft-matches")
+    @Test fun conflictingChanges() = readBack(ReadBackOutcome.Differs, "95-file-diverged")
 }

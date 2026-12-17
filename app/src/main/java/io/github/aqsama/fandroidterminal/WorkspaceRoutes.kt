@@ -82,7 +82,7 @@ internal fun Destination(screen: Screen, controller: WorkspaceController, servic
                         }
                     }) else null,
                     activeOwner = {
-                        navigator.current == screen && controller.service === service && controller.overlay == null &&
+                        navigator.current === screen && controller.service === service && controller.overlay == null &&
                             workspace.ownsGeneration(service.sessions.generation)
                     },
                     launchEditor = { launcher, transfer ->

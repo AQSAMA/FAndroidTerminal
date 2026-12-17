@@ -116,6 +116,15 @@ internal fun OwnerSheetContent(
     var exclusive by remember(target, liveFiles, editing) { mutableStateOf(editing) }
     val draftTitle = if (editing) stringResource(if (dirtyDraft) R.string.draft_pending else R.string.draft_unedited) else null
     val file = draftName?.let { ltr(draftDisplayPath(it)) }
+    if (target?.screen is Screen.Packages && entries.isEmpty()) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SheetHeader(guest, dismiss)
+            Text(stringResource(R.string.no_owned_sessions))
+            Button(onClick = dismiss, Modifier.fillMaxWidth()) { Text(stringResource(R.string.project_packages_back)) }
+        }
+        return
+    }
     if (draftTitle != null && entries.isEmpty() && backToFiles != null) {
         // Returning only reveals the editor. The user still reviews and saves through its lease.
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),

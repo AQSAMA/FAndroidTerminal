@@ -17,6 +17,11 @@ For a Linux project on ARM64:
 2. In **Files**, browse to the repository (for example `/root/app`) and choose
    **Use folder in Runbook**. You can also tap the workspace name on Runbook and
    enter an absolute folder. No task runs when you select a folder.
+   **In this folder** puts your running jobs and saved tasks above generic
+   checks. **View job** and recent result buttons reopen an existing run;
+   **Load** opens a script in the editor. Neither starts a new command.
+   Text utilities are collapsed in Linux. Use **Task library** to browse all
+   saved commands and snippets.
 3. Choose **Preview** next to **Repository status**. Check the guest identity,
    folder and command before **Run once**. **Edit before running** moves the
    command to the composer instead; you can customize and save it there.
@@ -34,6 +39,10 @@ For a Linux project on ARM64:
    regular file, no links, an exclusive read lease and a matching source line.
    It never retries automatically, runs a command or writes to the file.
    Other completed Git results for this project reopen without new commands.
+   When a package preview is blocked by sessions, return to Packages to
+   read the local list and review the preserved selection. A fresh simulation
+   is not approval to install. Changes to the guest or selection invalidate
+   the request.
    This summary covers tracked files, not staged or untracked content. Tap
    **Open project files** to inspect a file. A command requiring input can be
    continued in **Task console**. **New shell here** opens a separate ordinary
@@ -161,8 +170,16 @@ A change of active session cannot silently retarget a command you’re reviewing
 
 ### Continue with a server running
 
-For small text files in a live PRoot environment, **Continue in terminal…**
-checks the original file again and offers a supported guest editor. You can
+For small text files in a live PRoot environment, **Check against Linux**
+reads the original through the restricted live reader. It tells you whether
+the file matched your draft or the baseline, changed again or could not
+be checked. A match is a point-in-time observation, not a write or a reason
+to discard your app copy. The private draft remains pending.
+
+**Open original in terminal…** checks the original again and offers a
+supported guest editor. For a short replacement, review both the old and
+new lines. Nano and Vim can open at the first affected line; BusyBox vi
+opens the file without positioning. You can
 copy a short, contiguous replacement explicitly from the review. It uses
 the Android clipboard, so do not copy a secret. Check the intended editor
 and cursor before you paste. Opening the editor never copies, pastes,

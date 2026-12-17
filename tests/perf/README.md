@@ -1,8 +1,12 @@
 # Paired Android terminal measurements
 
 Only the opted-in **Android device integration** job runs this script. Keep its full
-checkout, normal bootstrap and Debug / DebugAndroidTest assembly before
-`bash tests/perf/paired.sh`. Do not point it at a workstation or a user's phone.
+checkout and normal bootstrap. Run `bash tests/perf/prepare.sh` before
+starting the AVD so neither build leaves the emulator idle during compilation.
+This step verifies the two Debug package identities for each revision and stages
+the checksums in private runner scratch space. In the same job, run
+`bash tests/perf/paired.sh` to recheck both revisions and all four APKs before
+the first install. Do not point it at a workstation or a user's phone.
 The ordinary instrumentation runner excludes only that dedicated class using
 `notClass`: the paired job runs it directly with a required argument on both builds.
 Android's test report can otherwise count an unmet JUnit assumption as a failure.

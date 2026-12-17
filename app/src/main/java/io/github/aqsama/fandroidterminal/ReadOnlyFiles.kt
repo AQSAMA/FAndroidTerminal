@@ -456,13 +456,26 @@ internal enum class LiveGuestEditor(val executable: String, private val switches
         BusyBox, UsrBusyBox -> "BusyBox vi"
     }
 
-    fun launcher(environmentId: String, name: String, path: String): CliLauncher {
+    // Only a bounded, positive line number may be appended. BusyBox vi
+    // varies by build and has no reliable +line support.
+    fun reviewLine(transfer: DraftHandoff?): Int? = transfer?.start?.takeIf {
+        transfer.replacement != null && this != BusyBox && this != UsrBusyBox && it in 1..2001
+    }
+
+    fun launcher(environmentId: String, name: String, path: String, line: Int? = null): CliLauncher {
         require(path.startsWith('/') && path.length < 4096 && path.none(Char::isISOControl) &&
             path.drop(1).split('/').none { it in listOf("", ".", "..") })
         // The path is always the last *single* argument, not parsed or pasted.
         // BusyBox vi needs an absolute path, so it cannot become an option.
+        val options = when {
+            line == null -> switches
+            line !in 1..2001 || this == BusyBox || this == UsrBusyBox ->
+                throw IllegalArgumentException("Unsupported editor position")
+            this == Nano -> switches + "+$line"
+            else -> switches.dropLast(1) + listOf("+$line", "--")
+        }
         return CliLauncher(UUID.randomUUID().toString(), name, environmentId, "/",
-            listOf(executable) + switches + path).validated()
+            listOf(executable) + options + path).validated()
     }
 
     companion object {
@@ -562,7 +575,7 @@ internal fun LiveEditorReview(
                         block(R.string.live_context_launch_busy)
                         return@verify
                     }
-                    val shortcut = editor.launcher(id, sessionName, path)
+                    val shortcut = editor.launcher(id, sessionName, path, editor.reviewLine(handoff))
                     currentCoroutineContext().ensureActive()
                     if (!closed && valid()) {
                         closed = true
@@ -606,7 +619,11 @@ internal fun LiveEditorDialog(
         },
         confirmButton = {
             if (failure != null) TextButton(onClick = abandon) { Text(stringResource(R.string.close_label)) }
-            else TextButton(enabled = !checking && candidate != null && !launchPending, onClick = approve) { Text(stringResource(R.string.live_context_open_editor)) }
+            else TextButton(enabled = !checking && candidate != null && !launchPending, onClick = approve) {
+                val line = candidate?.reviewLine(handoff)
+                Text(if (line == null) stringResource(R.string.live_context_open_editor)
+                    else stringResource(R.string.courier_at_line, line))
+            }
         },
         dismissButton = if (failure == null) ({ TextButton(onClick = abandon) { Text(stringResource(R.string.cancel_label)) } }) else null,
     )
@@ -636,7 +653,7 @@ internal fun TerminalEditorReviewContent(environmentName: String, path: String, 
 }
 
 /** Back/dismiss abandons the request even if the service's bounded read finishes later. */
-private suspend fun TerminalService.readEditorPath(
+internal suspend fun TerminalService.readEditorPath(
     id: String, path: String, label: String, preview: Boolean = false,
 ): ReadOnlyGuestFiles.Snapshot? = suspendCancellableCoroutine { result ->
     try {

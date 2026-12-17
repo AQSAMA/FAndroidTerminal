@@ -426,17 +426,17 @@ class Screenshots {
 
     @Test fun liveGuestDraft() = destination("57-live-draft", Screen.Files("d1"), parent = R.string.runbook_title) {
         GuestFilesEditor(remember { EditorDraft().apply {
-            path = "/root/app/main.kt"
-            baseline = "fun main() = println(\"Hello\")"
-            text = "fun main() {\n    val name = \"Folio\"\n    println(name)\n}"
-        } }, owners = 3, browse = {}, reload = {}, androidCopy = {}, pinForLater = {}, continueInTerminal = {})
+            startEditor("/root/app/main.kt", "/root/app/main.kt", "val title = 1\nval test = 0\nval port = 9090\n")
+            text = "val title = 1\nval test = 0\nval port = 9443\n"
+            files.offset = text.indexOf("val port")
+        } }, owners = 3, browse = {}, reload = {}, androidCopy = {}, pinForLater = {},
+            continueInTerminal = {}, checkAgainstLinux = {})
     }
 
     @Test fun draftConflicts() = destination("58-draft-conflict", Screen.Files("d1"), dark = false, parent = R.string.runbook_title) {
         GuestFilesEditor(remember { EditorDraft().apply {
-            path = "/root/app/main.kt"
-            baseline = "fun main() = println(\"Hello\")"
-            text = "fun main() = println(\"Folio\")"
+            startEditor("/root/app/config.ini", "/root/app/config.ini", "[app]\nport=8080\nlevel=info\n")
+            text = "[app]\nport=8081\nlevel=debug\n"
             files.conflict = true
         } }, problem = "File changed outside the editor", compare = {}, reload = {})
     }
@@ -494,7 +494,7 @@ class Screenshots {
             startEditor("/root/app/config.ini", "/root/app/config.ini", "[app]\nport=8080\nlevel=info\n")
             text = "[app]\nport=8081\nlevel=debug\n"
             files.conflict = true
-            files.review = DraftReview(this, "[app]\nport=9090\nlevel=info\n")
+            files.review = DraftReview(this, "[app]\nport=9090\nlevel=info\n", 1797451200000L)
         } }, compare = {}, reload = {})
     }
 
@@ -555,10 +555,12 @@ class Screenshots {
         }
     }
 
+    private fun unitTestsCell() = projectCell().copy(title = "Unit tests", command = "python3 -m unittest")
+
     @Test fun freshProjectFolder() = shot("79-open-project", dark = false) {
         RunbookPage(BookPage(BookCell("Scratchpad", guest = "d1", directory = "/root/app"),
             "Debian Work", canRun = false, projects = listOf(BookCell("Android shell")),
-            paused = setOf(BookScope(null))))
+            saved = listOf(unitTestsCell(), projectCell()), paused = setOf(BookScope(null))))
     }
 
     @Test fun newLinuxProject() = destination("80-debian-installed", Screen.Environments, dark = false, parent = R.string.runbook_title) {
@@ -580,6 +582,12 @@ class Screenshots {
     @Test fun pinnedDraft() = shot("82-waiting-for-sessions", dark = false) {
         val cell = BookCell("Scratchpad", guest = "d1", directory = "/root/app")
         RunbookPage(BookPage(cell, "Debian Work", occupied = true, canRun = false,
+            saved = listOf(unitTestsCell(), projectCell()),
+            previous = listOf(
+                BookResult("serve", projectCell().copy(title = "Dev server", command = "python3 -m http.server --bind 127.0.0.1"),
+                    "Running", "", true, false, false, time = "10:31"),
+                BookResult("tests", unitTestsCell(), "Complete · Exit 0", "OK", false, true, true,
+                    exitCode = 0, time = "10:27", released = true)),
             drafts = listOf(BookDraft("d1", "Debian Work", false, "main.kt", waiting = 3))))
     }
 
@@ -634,7 +642,7 @@ class Screenshots {
                 startEditor("/root/app/config.ini", "/root/app/config.ini", "[app]\nport=8080\nlevel=info\n")
                 text = "[app]\nport=8081\nlevel=debug\n"
                 files.conflict = true
-                val review = DraftReview(this, "[app]\nport=9090\nlevel=info\n")
+                val review = DraftReview(this, "[app]\nport=9090\nlevel=info\n", 1797451200000L)
                 files.review = review
                 val merge = requireNotNull(review.merge)
                 merge.begin()
@@ -651,4 +659,32 @@ class Screenshots {
     @Test fun resolveLine() = destination("89-line-conflict", Screen.Files("d1")) { stagedMerge(0) }
     @Test fun mergedPreview() = destination("90-merged-preview", Screen.Files("d1")) { stagedMerge(1) }
     @Test fun mergeApplied() = destination("91-merged-draft", Screen.Files("d1")) { stagedMerge(2) }
+    @Test fun ownersClosed() = shot("59-return-to-packages", dark = false) {
+        OwnerSheetContent(debian.name, emptyList(), null, ToolReturn.from(Screen.Packages("d1"), "d1"),
+            {}, {}, { _, _ -> }, {}, {})
+    }
+
+    @Test fun localReview() = destination("96-read-again", Screen.Packages("d1"), parent = R.string.runbook_title) {
+        Column(Modifier.padding(16.dp)) {
+            PackageRecoveryCard(PackageRecoveryStep.Read, "Debian Work · d1", busy = false, dismiss = {}, next = {})
+        }
+    }
+
+    @Test fun readyReview() = destination("97-review-again", Screen.Packages("d1"), parent = R.string.runbook_title) {
+        Column(Modifier.padding(16.dp)) {
+            PackageRecoveryCard(PackageRecoveryStep.Review, null, busy = false, dismiss = {}, next = {})
+        }
+    }
+
+    @Test fun loadedUnitTests() = shot("98-review-tests", dark = false) {
+        RunbookPage(BookPage(unitTestsCell(), "Debian Work", saved = listOf(unitTestsCell(), projectCell())))
+    }
+
+    @Test fun returnedUnitTests() = shot("99-passing-tests", dark = false) {
+        val task = unitTestsCell()
+        val result = BookResult("tests", task, "Complete · Exit 0", "......\nRan 6 tests in 0.214s\n\nOK", false,
+            true, true, exitCode = 0, time = "10:40")
+        RunbookPage(BookPage(task, "Debian Work", result, saved = listOf(task, projectCell()),
+            occupied = true, heldCount = 1))
+    }
 }

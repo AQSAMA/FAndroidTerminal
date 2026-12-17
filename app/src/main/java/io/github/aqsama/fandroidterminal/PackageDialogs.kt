@@ -241,7 +241,7 @@ internal fun PackageBasket(
 internal fun PackageReviewDialog(
     manager: EnvironmentManager, plan: PackagePlan, guests: Map<String, LinuxEnvironment>,
     occupied: Set<String>, busy: Boolean, dismiss: () -> Unit, apply: () -> Boolean,
-    reviewSessions: (String) -> Unit, returnToSelection: (() -> Unit)?, returnToCatalog: (String) -> Unit,
+    reviewSessions: (String, Boolean) -> Unit, returnToSelection: (() -> Unit)?, returnToCatalog: (String) -> Unit,
     returnToTask: (() -> Unit)?, returnToTaskLabel: String?, reviewRefresh: (String) -> Unit,
 ) {
     var applying by remember(plan) { mutableStateOf(false) }
@@ -273,7 +273,7 @@ internal fun PackageReviewDialog(
             PackageReviewPanel(plan, targets, applying, running, canApply, dismiss,
                 apply = { if (!applying && apply()) applying = true },
                 stop = active?.let { id -> { manager.cancel(id) } },
-                peers = peers, busy = busy, reviewSessions = reviewSessions,
+                peers = peers, busy = busy, reviewSessions = { id -> reviewSessions(id, !applying) },
                 returnToSelection = returnToSelection, returnToCatalog = returnToCatalog,
                 returnToTask = returnToTask?.let { open ->
                     {

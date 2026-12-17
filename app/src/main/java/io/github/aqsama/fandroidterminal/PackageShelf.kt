@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.aqsama.fandroidterminal
 
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import io.github.aqsama.fandroidterminal.runtime.linux.GuestPackage
 import io.github.aqsama.fandroidterminal.runtime.linux.LinuxEnvironment
 import io.github.aqsama.fandroidterminal.runtime.linux.PackageMetadata
@@ -21,6 +24,34 @@ internal class PackageCheck(guest: LinuxEnvironment, row: GuestPackage) {
             (row.installed != null) == installed && row.updateAvailable == upgradable
 }
 
+/** No permission to apply is retained. Names and guests come from the original review, never the logs. */
+internal class PackageReviewSource(
+    val plan: PackagePlan, val selection: Map<String, PackageCheck>,
+    val guests: Map<String, LinuxEnvironment>, val checks: Map<String, PackageCheck>,
+) {
+    fun matches(current: Map<String, LinuxEnvironment>, selected: Map<String, PackageCheck>): Boolean =
+        selected === selection && plan.groups.keys == guests.keys && guests.all { (id, guest) -> current[id] == guest }
+}
+
+internal class PackageRecovery(
+    val scope: String?, val source: PackageReviewSource, private val beforeRead: Map<String, Long?>,
+) {
+    fun needsRead(id: String, snapshot: PackageSnapshot?, stale: Boolean): Boolean =
+        (id in beforeRead && (snapshot == null || snapshot.readAt == beforeRead[id])) ||
+            (stale && (id in beforeRead || source.checks.keys.any { it.substringBefore('|') == id }))
+
+    fun rowsStillMatch(guests: Map<String, LinuxEnvironment>, snapshots: Map<String, PackageSnapshot>): Boolean {
+        val checks = source.checks
+        if (checks.isEmpty()) return true
+        val rows = selectedRows(checks.keys, checks) { snapshots[it]?.packages.orEmpty() }
+        return checks.all { (key, check) ->
+            val guest = guests[key.substringBefore('|')] ?: return@all false
+            val row = rows[key] ?: return@all false
+            check.matches(guest, row) && guest.packageKey(row) == key
+        }
+    }
+}
+
 /**
  * Workspace memory only. The combined route (null) never borrows a guest's checks or
  * vice versa. Searches and filters change visibility, not the scope of a selection.
@@ -28,11 +59,31 @@ internal class PackageCheck(guest: LinuxEnvironment, row: GuestPackage) {
 internal class PackageShelf(private var generation: String? = null) {
     private val scopes = mutableStateMapOf<String?, Map<String, PackageCheck>>()
     private val inUseAt = mutableStateMapOf<String, Long>()
+    private var pendingRecovery by mutableStateOf<PackageRecovery?>(null)
+
+    fun recovery(owner: String, scope: String?): PackageRecovery? =
+        pendingRecovery?.takeIf { owner == generation && it.scope == scope &&
+            it.source.selection === selection(owner, scope) }
+
+    fun rememberRecovery(
+        owner: String, scope: String?, source: PackageReviewSource, current: Map<String, LinuxEnvironment>,
+        blocked: Set<String>, snapshots: Map<String, PackageSnapshot>,
+    ): Boolean {
+        if (owner != generation || blocked.isEmpty() || !source.plan.groups.keys.containsAll(blocked) ||
+            !source.matches(current, selection(owner, scope))) return false
+        pendingRecovery = PackageRecovery(scope, source, blocked.associateWith { snapshots[it]?.readAt })
+        return true
+    }
+
+    fun clearRecovery(owner: String, recovery: PackageRecovery) {
+        if (owner == generation && pendingRecovery === recovery) pendingRecovery = null
+    }
 
     fun bind(owner: String?) {
         if (generation == owner) return
         scopes.clear()
         inUseAt.clear()
+        pendingRecovery = null
         generation = owner
     }
 
@@ -41,6 +92,10 @@ internal class PackageShelf(private var generation: String? = null) {
     fun observe(owner: String, ready: Set<String>, occupied: Set<String>, snapshots: Map<String, PackageSnapshot>) {
         if (owner != generation) return
         scopes.keys.filterNotNull().filterNot { it in ready }.forEach { scopes.remove(it) }
+        pendingRecovery?.let { recovery ->
+            if (!ready.containsAll(recovery.source.guests.keys) ||
+                recovery.source.selection !== selection(owner, recovery.scope)) pendingRecovery = null
+        }
         inUseAt.keys.filterNot { it in ready && snapshots[it]?.readAt == inUseAt[it] }.forEach { inUseAt.remove(it) }
         for (id in occupied) {
             if (id in ready) snapshots[id]?.let { if (inUseAt[id] != it.readAt) inUseAt[id] = it.readAt }
@@ -76,6 +131,7 @@ internal class PackageShelf(private var generation: String? = null) {
         try {
             if (PackageMetadata.names(name) != listOf(name)) return false
         } catch (_: IllegalArgumentException) { return false }
+        if (pendingRecovery?.scope == target) pendingRecovery = null
         scopes[target] = checks + (key to PackageCheck(guest, row))
         return true
     }
@@ -83,11 +139,15 @@ internal class PackageShelf(private var generation: String? = null) {
     fun remove(owner: String, target: String?, key: String) {
         val checks = selection(owner, target)
         if (key !in checks) return
+        if (pendingRecovery?.scope == target) pendingRecovery = null
         if (checks.size == 1) scopes.remove(target) else scopes[target] = checks - key
     }
 
     fun clear(owner: String, target: String?) {
-        if (owner == generation) scopes.remove(target)
+        if (owner == generation) {
+            if (pendingRecovery?.scope == target) pendingRecovery = null
+            scopes.remove(target)
+        }
     }
 
     private companion object {

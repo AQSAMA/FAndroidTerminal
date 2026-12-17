@@ -21,4 +21,6 @@
     <string name="conflict_end">نهاية الملف</string>
     <string name="conflict_empty">ملف فارغ</string>
     <string name="conflict_bytes">%1$d بايت</string>
+    <string name="conflict_last_checked">آخر فحص للملف: %1$s</string>
+    <string name="conflict_reload_name">إعادة تحميل %1$s…</string>
 </resources>

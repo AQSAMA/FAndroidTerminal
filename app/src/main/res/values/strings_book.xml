@@ -134,4 +134,7 @@
     <string name="book_stat_info">Line counts for tracked files</string>
     <string name="book_is_saved">Saved</string>
     <string name="book_enter_text">Text to process</string>
+    <string name="project_work_here">Your tasks</string>
+    <string name="project_work_folder">In this folder</string>
+    <string name="project_packages_back">Return to packages</string>
 </resources>

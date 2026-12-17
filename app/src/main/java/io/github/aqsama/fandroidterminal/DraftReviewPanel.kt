@@ -53,6 +53,10 @@ internal fun DraftReviewPanel(
                 Icon(painterResource(R.drawable.ic_refresh), stringResource(R.string.conflict_check))
             }
         }
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val checked = android.text.format.DateUtils.formatDateTime(context, review.checkedAt,
+            android.text.format.DateUtils.FORMAT_SHOW_TIME or android.text.format.DateUtils.FORMAT_SHOW_DATE)
+        SettingsHint(stringResource(R.string.conflict_last_checked, checked))
         if (busy != null) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
             SettingsHint(busy)
@@ -75,7 +79,10 @@ internal fun DraftReviewPanel(
             FilledTonalButton(onClick = saveCopy, enabled = enabled) {
                 Text(stringResource(if (conflict) R.string.conflict_keep_both else R.string.ff_save_copy))
             }
-            TextButton(onClick = reload, enabled = enabled) { Text(stringResource(R.string.live_draft_reload)) }
+            TextButton(onClick = reload, enabled = enabled) {
+                val name = ltr(draftDisplayPath(review.source.path.substringAfterLast('/')))
+                Text(stringResource(R.string.conflict_reload_name, name))
+            }
         }
         val page = review.page
         if (review.count > 1) {

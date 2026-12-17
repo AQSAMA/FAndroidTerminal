@@ -1,14 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 <resources>
-    <string name="courier_action">Continue in terminal…</string>
-    <string name="courier_action_hint">Keep jobs running. Review your edit before opening the Linux file.</string>
+    <string name="courier_action">Open original in terminal…</string>
+    <string name="courier_action_hint">Review the change first. You paste and save it yourself.</string>
     <string name="courier_program">%1$s · %2$s</string>
-    <string name="courier_policy">The guest editor opens the original, not your draft. Your draft stays here. Only you can paste and save. Other sessions may edit this file.</string>
+    <string name="courier_policy">A new session opens the original. Your draft stays here. Other jobs keep running and may edit the file.</string>
     <string name="courier_line">Replacement for line %1$d</string>
     <string name="courier_lines">Replacement for lines %1$d–%2$d</string>
-    <string name="courier_privacy">Copying uses the Android clipboard. Do not copy secrets. Paste only into the open editor, never into a shell.</string>
+    <string name="courier_privacy">Android clipboard: avoid secrets. Paste into the editor, never the shell.</string>
     <string name="courier_copy">Copy replacement</string>
     <string name="courier_copied">Copied. Replace the indicated lines in the editor.</string>
     <string name="courier_clip">Selected edit</string>
+    <string name="courier_at_line">Open at line %1$d</string>
 </resources>

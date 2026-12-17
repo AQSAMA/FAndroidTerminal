@@ -57,6 +57,26 @@ class RunbookDeviceTest {
         }
     }
 
+    @Test fun typedCommandSurvivesLayoutSwitchAndCancelWithoutStartingAShell() {
+        // A first keystroke switches from the launcher to the focused composer.
+        // Text must stay attached to one input node when the keyboard changes size.
+        rule.waitUntil(15_000) {
+            rule.onAllNodes(hasTestTag("runbook-script")).fetchSemanticsNodes().size == 1
+        }
+        val field = rule.onNodeWithTag("runbook-script")
+        field.performClick()
+        field.performTextInput("p")
+        field.assertIsFocused().assertTextContains("p")
+        field.performTextInput("rintf runbook")
+        field.assertTextContains("printf runbook")
+        rule.onNodeWithTag("runbook-run").performScrollTo().performClick()
+        rule.onNodeWithTag("runbook-confirm").assertExists()
+        rule.onNodeWithText(rule.activity.getString(R.string.cancel_label)).performClick()
+        field.assertTextContains("printf runbook")
+        rule.onNodeWithTag("terminal-viewport").assertDoesNotExist()
+        rule.onNodeWithTag("runbook-output").assertDoesNotExist()
+    }
+
     @Test fun defaultLaunchRequiresReviewAndRendersAnActualLocalDigest() {
         fun ready(tag: String) {
             rule.waitUntil(15_000) { rule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().size == 1 }

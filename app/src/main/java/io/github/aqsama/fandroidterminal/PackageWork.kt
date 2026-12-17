@@ -33,6 +33,9 @@ internal class PackagePlan private constructor(
 ) {
     val count = groups.values.sumOf { it.size }
 
+    /** Return controls cannot reuse a preview identity or its old click handlers. */
+    fun freshReview(): PackagePlan = PackagePlan(intent, groups, omitted)
+
     fun available(guests: Map<String, LinuxEnvironment>, occupied: Set<String>, busy: Boolean): Boolean =
         !busy && groups.all { (id, _) ->
             val guest = guests[id]

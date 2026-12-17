@@ -109,6 +109,52 @@ class PackageShelfTest {
         assertTrue(plan.canApply(guests, emptySet(), false, plan.groups, completed))
     }
 
+    @Test fun retainedReviewRequiresAnExactFreshLocalSnapshotBeforeANewReview() {
+        val shelf = PackageShelf(owner)
+        shelf.add(owner, guest.id, guest, row)
+        val selection = shelf.selection(owner, guest.id)
+        val guests = mapOf(guest.id to guest)
+        val plan = PackagePlan.options(listOf(key), mapOf(key to row), guests).single()
+        val source = PackageReviewSource(plan, selection, guests, selection)
+        assertFalse(shelf.rememberRecovery("unrelated", guest.id, source, guests, setOf(guest.id), catalogs))
+        assertFalse(shelf.rememberRecovery(owner, guest.id, source, guests, setOf(other.id), catalogs))
+        assertTrue(shelf.rememberRecovery(owner, guest.id, source, guests, setOf(guest.id), catalogs))
+        val recovery = requireNotNull(shelf.recovery(owner, guest.id))
+        assertNull(shelf.recovery(owner, null))
+        assertTrue(recovery.needsRead(guest.id, snapshot, stale = false))
+        val detailsOnly = snapshot.copy(packages = listOf(row.copy(description = "new details")))
+        assertTrue(recovery.needsRead(guest.id, detailsOnly, stale = false))
+        val fresh = snapshot.copy(readAt = 11L)
+        assertFalse(recovery.needsRead(guest.id, fresh, stale = false))
+        assertTrue(recovery.needsRead(guest.id, fresh, stale = true))
+        assertTrue(recovery.rowsStillMatch(guests, mapOf(guest.id to fresh)))
+        val installed = fresh.copy(packages = listOf(row.copy(installed = "2")))
+        assertFalse(recovery.rowsStillMatch(guests, mapOf(guest.id to installed)))
+        assertFalse(source.matches(mapOf(guest.id to guest.copy(release = "14")), selection))
+        assertFalse(source.matches(mapOf(other.id to other), selection))
+        assertNotSame(plan, recovery.source.plan.freshReview())
+        assertEquals(plan.groups, recovery.source.plan.freshReview().groups)
+        shelf.remove(owner, guest.id, key)
+        shelf.add(owner, guest.id, guest, row)
+        assertNull(shelf.recovery(owner, guest.id)) // same checked names, different selection identity
+        shelf.bind("new-service")
+        assertNull(shelf.recovery("new-service", guest.id))
+    }
+
+    @Test fun retainedImportedReviewAlsoNeedsALocalReadWhenNoCatalogWasLoaded() {
+        val shelf = PackageShelf(owner)
+        val guests = mapOf(guest.id to guest)
+        val plan = PackagePlan.imported(guest, "git")
+        val source = PackageReviewSource(plan, shelf.selection(owner, guest.id), guests, emptyMap())
+        assertTrue(shelf.rememberRecovery(owner, guest.id, source, guests, guests.keys, emptyMap()))
+        val recovery = requireNotNull(shelf.recovery(owner, guest.id))
+        assertTrue(recovery.needsRead(guest.id, null, stale = true))
+        assertFalse(recovery.needsRead(guest.id, snapshot, stale = false))
+        assertTrue(recovery.rowsStillMatch(guests, catalogs))
+        shelf.observe(owner, emptySet(), emptySet(), emptyMap())
+        assertNull(shelf.recovery(owner, guest.id))
+    }
+
     @Test fun closingOwnersOrLoadingDetailsCannotRefreshAnInUseSnapshotOrApproveAPlan() {
         val shelf = PackageShelf(owner)
         val ready = setOf(guest.id, other.id)

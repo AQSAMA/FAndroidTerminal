@@ -248,9 +248,11 @@ private fun BookSection(title: Int) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CellOutput(output: BookResult, event: (BookEvent) -> Unit, pick: (BookCell) -> Unit) {
+private fun CellOutput(output: BookResult, event: (BookEvent) -> Unit, pick: (BookCell) -> Unit, previous: Boolean) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().background(colors.surfaceContainer, RoundedCornerShape(16.dp)).padding(14.dp)) {
+        if (previous) Text(stringResource(R.string.book_prev), color = colors.primary,
+            style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(bottom = 4.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             // An interactive job can wait indefinitely. There is no measurable
             // completion fraction; leave the display idle between output bursts.
@@ -362,7 +364,7 @@ private fun WorkingFolder(page: BookPage, event: (BookEvent) -> Unit, compact: B
                 Icon(painterResource(if (page.cell.guest == null) R.drawable.ic_android else R.drawable.ic_files),
                     null, Modifier.size(15.dp), tint = colors.tertiary)
                 Text(if (!page.validGuest) page.target else if (page.cell.guest != null)
-                    (if (compact) "" else "PRoot · ") + ltr(page.cell.directory ?: "/root") else stringResource(R.string.book_permissions), Modifier.weight(1f, fill = false).padding(horizontal = 6.dp),
+                    "PRoot · " + ltr(page.cell.directory ?: "/root") else stringResource(R.string.book_permissions), Modifier.weight(1f, fill = false).padding(horizontal = 6.dp),
                     style = MaterialTheme.typography.bodyMedium, color = if (page.validGuest) colors.onSurfaceVariant else colors.error,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
@@ -373,7 +375,8 @@ private fun WorkingFolder(page: BookPage, event: (BookEvent) -> Unit, compact: B
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BookComposer(page: BookPage, update: ((BookCell) -> BookCell) -> Unit, event: (BookEvent) -> Unit) {
+private fun BookComposer(page: BookPage, update: ((BookCell) -> BookCell) -> Unit, event: (BookEvent) -> Unit,
+    focusTask: Boolean) {
     val cell = page.cell
     val colors = MaterialTheme.colorScheme
     val script = remember { FocusRequester() }
@@ -430,6 +433,15 @@ private fun BookComposer(page: BookPage, update: ((BookCell) -> BookCell) -> Uni
             }
             save()
         }
+        if (focusTask && !cell.showsArgument) {
+            val purpose = when {
+                cell.directCheck() && cell.command == STATUS_CELL -> R.string.patch_status_help
+                cell.directCheck() && cell.command in setOf(CHANGES_CELL, PATCH_CELL) -> R.string.book_diff_scope
+                else -> R.string.patch_custom_help
+            }
+            Text(stringResource(purpose), color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 10.dp))
+        }
         if (cell.showsArgument) {
             Text(stringResource(when (cell.command) {
                 CHECKSUM_CELL, COUNT_CELL, ENCODE_CELL -> R.string.book_enter_text
@@ -442,14 +454,12 @@ private fun BookComposer(page: BookPage, update: ((BookCell) -> BookCell) -> Uni
             }
             Spacer(Modifier.height(6.dp))
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.weight(1f)) {
-                BookField(cell.command, R.string.book_command, R.string.book_command_hint, "runbook-script", Modifier.focusRequester(script)) {
-                    val text = it
-                    update { latest -> latest.commandEdit(text) }
-                }
-            }
+        BookField(cell.command, R.string.book_command, R.string.book_command_hint, "runbook-script", Modifier.focusRequester(script)) {
+            val text = it
+            update { latest -> latest.commandEdit(text) }
+        }
+        if (writing) {
+            Spacer(Modifier.height(9.dp))
             val control = if (stopping) BookEvent.ClearResult else BookEvent.Run
             val label = when {
                 stopping -> R.string.book_stop
@@ -457,7 +467,7 @@ private fun BookComposer(page: BookPage, update: ((BookCell) -> BookCell) -> Uni
                 page.result?.cell?.sameCommand(cell) == true -> R.string.book_repeat
                 else -> R.string.book_review_short
             }
-            if (writing) Button({ event(control) }, Modifier.heightIn(min = 56.dp).widthIn(min = 74.dp, max = 104.dp)
+            Button({ event(control) }, Modifier.heightIn(min = 50.dp).fillMaxWidth()
                 .testTag("runbook-run"), enabled = !page.busy && (page.canRun || stopping),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                 shape = RoundedCornerShape(15.dp),
@@ -478,7 +488,7 @@ private fun BookComposer(page: BookPage, update: ((BookCell) -> BookCell) -> Uni
 }
 
 @Composable
-private fun LogEntry(output: BookResult, event: (BookEvent) -> Unit, pick: (BookCell) -> Unit) {
+private fun LogEntry(output: BookResult, event: (BookEvent) -> Unit, pick: (BookCell) -> Unit, previous: Boolean) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
         var expanded by remember(output.session) { mutableStateOf(false) }
@@ -497,7 +507,84 @@ private fun LogEntry(output: BookResult, event: (BookEvent) -> Unit, pick: (Book
                 color = colors.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr))
         }
-        CellOutput(output, event, pick)
+        CellOutput(output, event, pick, previous)
+    }
+}
+
+/** Already-owned entries, limited to this folder. The UI exposes names and status,
+ * never an implicit transfer of output, a new command or another project's input. */
+internal fun BookPage.projectRuns(): List<BookResult> =
+    previous.filter { it.cell.scopeKey() == cell.scopeKey() && it.session != result?.session }
+        .sortedByDescending { it.working }.distinctBy { it.session }.take(3)
+
+internal fun BookPage.repositoryUnavailable(): Boolean = result?.let {
+    it.cell.scopeKey() == cell.scopeKey() && it.cell.directCheck() &&
+        it.nextStep() in setOf(ProjectStep.FindGit, ProjectStep.Folder)
+} == true && !edits
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ProjectWork(
+    page: BookPage, runs: List<BookResult>, event: (BookEvent) -> Unit, revisit: (BookResult) -> Unit,
+    pick: (BookCell) -> Unit, loaded: (BookCell) -> Boolean,
+) {
+    val colors = MaterialTheme.colorScheme
+    val tasks = page.saved.filterNot { loaded(it) || it.command == page.result?.cell?.command }
+    val home = page.result == null && page.cell.command.isEmpty() && !page.cell.showsArgument
+    val active = runs.filter { it.working }
+    val recent = runs.filterNot { it.working }
+    val showLibrary = page.hasSaved && page.loaded
+    if (tasks.isEmpty() && runs.isEmpty() && !showLibrary) return
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        val title = if (page.cell.guest == null) R.string.project_work_here else R.string.project_work_folder
+        Text(stringResource(title), Modifier.weight(1f).semantics { heading() },
+            fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+        if (showLibrary) TextButton({ event(BookEvent.Library) }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+            Text(stringResource(R.string.book_manage))
+        }
+    }
+    if (home && active.isNotEmpty()) {
+        active.forEach { item ->
+            Surface(onClick = { revisit(item) }, enabled = !page.busy,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                color = colors.tertiaryContainer, contentColor = colors.onTertiaryContainer,
+                shape = RoundedCornerShape(14.dp)) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(painterResource(R.drawable.ic_play_book), null, Modifier.size(20.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(item.cell.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(listOfNotNull(item.state, item.time).joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text(stringResource(R.string.book_running_task), style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+    tasks.take(3).forEach { item ->
+        val last = runs.firstOrNull { it.cell.sameCommand(item) }
+        val subtitle = when {
+            last != null -> listOfNotNull(last.state, last.time).joinToString(" · ")
+            item.command == STATUS_CELL -> stringResource(R.string.book_status_info)
+            item.command == CHANGES_CELL -> stringResource(R.string.book_stat_info)
+            else -> ltr(item.command)
+        }
+        if (!home || last?.working != true) {
+            BookLine(R.drawable.ic_save, item.title, subtitle, load = true) { pick(item) }
+        }
+    }
+    if (home && recent.isNotEmpty()) {
+        Text(stringResource(R.string.patch_history), style = MaterialTheme.typography.labelMedium,
+            color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            recent.forEach { past ->
+                OutlinedButton({ revisit(past) }, enabled = !page.busy) {
+                    Text(listOfNotNull(past.cell.title, past.time).joinToString(" · "), maxLines = 2,
+                        overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
     }
 }
 
@@ -511,7 +598,8 @@ internal fun RunbookPage(
     val colors = MaterialTheme.colorScheme
     val cell = page.cell
     val phone = cell.guest == null
-    val welcome = phone && page.projects.isEmpty() && page.saved.isEmpty() && page.drafts.isEmpty() &&
+    val localRuns = page.projectRuns()
+    val welcome = phone && localRuns.isEmpty() && page.projects.isEmpty() && page.saved.isEmpty() && page.drafts.isEmpty() &&
         page.result == null && cell.command.isEmpty() && !cell.showsArgument
     val checks = (if (phone) listOf(
         BookCell(stringResource(R.string.book_storage), "df -h ."),
@@ -523,6 +611,7 @@ internal fun RunbookPage(
         BookCell(stringResource(R.string.book_tools), LINUX_TOOLS)))
         .filterNot { suggestion ->
             suggestion.command == page.result?.cell?.command ||
+                (suggestion.command in setOf(STATUS_CELL, CHANGES_CELL) && page.repositoryUnavailable()) ||
                 (suggestion.command == CHANGES_CELL && page.result?.nextStep() == ProjectStep.Changes) ||
                 page.saved.take(3).any { it.command == suggestion.command }
         }
@@ -539,7 +628,8 @@ internal fun RunbookPage(
                 Icon(painterResource(R.drawable.ic_add), null, Modifier.size(16.dp))
                 Text(stringResource(R.string.book_new))
             }
-            if (!welcome && compact) BookIcon(R.drawable.ic_terminal, if (phone) R.string.book_shell else R.string.book_shell_here,
+            if (!welcome && compact) BookIcon(if (phone) R.drawable.ic_terminal else R.drawable.ic_shell_plus,
+                if (phone) R.string.book_shell else R.string.book_shell_here,
                 modifier = Modifier.testTag("runbook-terminal")) { event(BookEvent.Shell) }
             else if (!welcome) Row(Modifier.testTag("runbook-terminal").heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp))
                 .clickable(role = Role.Button) { event(BookEvent.Shell) }.padding(horizontal = 10.dp),
@@ -559,6 +649,7 @@ internal fun RunbookPage(
                 item.command == cell.command && item.argument == cell.argument
             val stream = rememberScrollState()
             val focusTask = !wide && (page.result != null || cell.command.isNotEmpty() || cell.showsArgument)
+            val composeTask = focusTask && page.result == null
             var extraTasks by remember(focusTask, cell.scopeKey(), page.result?.session) { mutableStateOf(false) }
             LaunchedEffect(page.result?.session, cell.guest, cell.directory) { stream.scrollTo(0) }
             val suggestions: @Composable () -> Unit = {
@@ -569,8 +660,14 @@ internal fun RunbookPage(
                     BookLine(R.drawable.ic_guest_vm, stringResource(R.string.book_vm),
                         stringResource(R.string.book_vm_info)) { event(BookEvent.Vm) }
                 }
-                BookSection(R.string.book_examples)
-                bookExamples().take(3).forEach { item ->
+                var showText by remember(cell.scopeKey()) { mutableStateOf(false) }
+                if (phone) BookSection(R.string.book_examples)
+                else TextButton({ showText = !showText }, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                    Text(stringResource(R.string.book_examples))
+                    Icon(painterResource(R.drawable.ic_chevron_down), null,
+                        Modifier.size(18.dp).rotate(if (showText) 180f else 0f))
+                }
+                if (phone || showText) bookExamples().take(3).forEach { item ->
                     BookLine(R.drawable.ic_prompt, item.title, null, load = true, loaded = loaded(item)) {
                         pick(item.copy(guest = cell.guest, directory = cell.directory))
                     }
@@ -592,16 +689,9 @@ internal fun RunbookPage(
                 }
             }
             val tasks: @Composable () -> Unit = {
+                if (!welcome) ProjectWork(page, localRuns, event, revisit, pick, ::loaded)
                 if (phone && page.result == null && cell.command.isEmpty()) projects()
-                val available = page.saved.filterNot { it.command == page.result?.cell?.command || (compact && loaded(it)) }
-                if (available.isNotEmpty()) {
-                    BookSection(R.string.book_mine)
-                    available.take(3).forEach { item ->
-                        BookLine(R.drawable.ic_commands, item.title, ltr(item.command), load = true, loaded = loaded(item)) { pick(item) }
-                    }
-                }
-                if (page.hasSaved && !(compact && available.isEmpty() && page.saved.any(::loaded))) TextButton({ event(BookEvent.Library) }) { Text(stringResource(R.string.book_manage)) }
-                else if (!page.loaded) TextButton({ event(BookEvent.Library) }) { Text(stringResource(R.string.book_retry)) }
+                if (!page.loaded) TextButton({ event(BookEvent.Library) }) { Text(stringResource(R.string.book_retry)) }
                 if (welcome) {
                     LinuxEntry(event)
                     BookLine(R.drawable.ic_guest_vm, stringResource(R.string.book_vm),
@@ -633,6 +723,43 @@ internal fun RunbookPage(
                 if (!phone || page.result != null || cell.command.isNotEmpty()) projects()
                 if (extraTasks || !compact || cell.command.isEmpty() || page.result != null) suggestions()
             }
+            val otherTasks: @Composable () -> Unit = {
+                HorizontalDivider(color = colors.outlineVariant)
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .clickable(role = Role.Button) { extraTasks = !extraTasks },
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(if (extraTasks) R.string.patch_hide_tasks else R.string.patch_other_tasks),
+                        Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                    Icon(painterResource(R.drawable.ic_chevron_down), null,
+                        Modifier.size(18.dp).rotate(if (extraTasks) 180f else 0f))
+                }
+            }
+            val related: @Composable () -> Unit = {
+                val count = maxOf(page.keptCount, page.previous.size + if (page.result == null) 0 else 1)
+                if (page.heldCount > 0 || count > 0) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (page.heldCount > 0 && page.result?.fileHandoff != true) TextButton({ event(BookEvent.Release) }) {
+                        Text(stringResource(R.string.book_release, page.heldCount))
+                    }
+                    if (count > 0) TextButton({ event(BookEvent.Held) }) {
+                        Text(stringResource(R.string.book_history, count))
+                    }
+                }
+                if (page.drafts.isNotEmpty()) {
+                    BookSection(R.string.book_drafts)
+                    page.drafts.forEach { edit ->
+                        val verb = if (edit.recovery) R.string.book_recover else if (edit.ready) R.string.book_finish_file else R.string.book_resume_edit
+                        val wait = edit.waiting?.takeUnless { edit.ready }?.let { count ->
+                            if (count == 0) stringResource(R.string.patch_checking)
+                            else stringResource(R.string.patch_review_pending, count)
+                        }
+                        val label = if (edit.waiting == null) Modifier else Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                        Column(label) {
+                            BookLine(if (edit.recovery) R.drawable.ic_restore else R.drawable.ic_edit, stringResource(verb),
+                                listOfNotNull(edit.workspace, edit.filename?.let { ltr(it) }, wait).joinToString(" · ")) { resume(edit) }
+                        }
+                    }
+                }
+            }
             val log: @Composable () -> Unit = {
                 if (welcome) OpenAndroidShell(event)
                 else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -662,53 +789,14 @@ internal fun RunbookPage(
                     }
                 }
                 page.result?.let { result ->
-                    if (cell.command != result.cell.command || cell.argument != result.cell.argument) {
-                        Text(stringResource(R.string.book_prev), color = colors.primary,
-                            style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 10.dp))
-                    }
-                    key(result.session) { LogEntry(result, event, if (page.edits) pick else inspect) }
-                }
-                val count = maxOf(page.keptCount, page.previous.size + if (page.result == null) 0 else 1)
-                if (page.heldCount > 0 || count > 0) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (page.heldCount > 0 && page.result?.fileHandoff != true) TextButton({ event(BookEvent.Release) }) {
-                        Text(stringResource(R.string.book_release, page.heldCount))
-                    }
-                    if (count > 0) TextButton({ event(BookEvent.Held) }) {
-                        Text(stringResource(R.string.book_history, count))
+                    key(result.session) {
+                        LogEntry(result, event, if (page.edits) pick else inspect,
+                            previous = cell.command != result.cell.command || cell.argument != result.cell.argument)
                     }
                 }
-                if (page.drafts.isNotEmpty()) {
-                    BookSection(R.string.book_drafts)
-                    page.drafts.forEach { edit ->
-                        val verb = if (edit.recovery) R.string.book_recover else if (edit.ready) R.string.book_finish_file else R.string.book_resume_edit
-                        val wait = edit.waiting?.takeUnless { edit.ready }?.let { count ->
-                            if (count == 0) stringResource(R.string.patch_checking)
-                            else stringResource(R.string.patch_review_pending, count)
-                        }
-                        val label = if (edit.waiting == null) Modifier else Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                        Column(label) {
-                            BookLine(if (edit.recovery) R.drawable.ic_restore else R.drawable.ic_edit, stringResource(verb),
-                                listOfNotNull(edit.workspace, edit.filename?.let { ltr(it) }, wait).joinToString(" · ")) { resume(edit) }
-                        }
-                    }
-                }
-                if (!wide) {
+                if (!composeTask) related()
+                if (!wide && !composeTask) {
                     if (focusTask) {
-                        if (page.result == null) {
-                            val purpose = when {
-                                cell.directCheck() && cell.command == STATUS_CELL -> R.string.patch_status_help
-                                cell.directCheck() && cell.command in setOf(CHANGES_CELL, PATCH_CELL) -> R.string.book_diff_scope
-                                cell.showsArgument -> R.string.patch_input_help
-                                else -> R.string.patch_custom_help
-                            }
-                            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Icon(painterResource(R.drawable.ic_prompt), null, Modifier.size(20.dp), tint = colors.primary)
-                                Text(stringResource(purpose), Modifier.weight(1f),
-                                    style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                            }
-                        }
                         val trail = page.checkTrail()
                         if (trail.isNotEmpty()) {
                             Text(stringResource(R.string.patch_history), style = MaterialTheme.typography.labelMedium,
@@ -726,15 +814,7 @@ internal fun RunbookPage(
                                 }
                             }
                         }
-                        HorizontalDivider(color = colors.outlineVariant)
-                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            .clickable(role = Role.Button) { extraTasks = !extraTasks },
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(if (extraTasks) R.string.patch_hide_tasks else R.string.patch_other_tasks),
-                                Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-                            Icon(painterResource(R.drawable.ic_chevron_down), null,
-                                Modifier.size(18.dp).rotate(if (extraTasks) 180f else 0f))
-                        }
+                        otherTasks()
                     }
                     if (!focusTask || extraTasks) tasks()
                 }
@@ -754,16 +834,23 @@ internal fun RunbookPage(
             }
             Row(Modifier.fillMaxSize()) {
                 Column(Modifier.weight(1f).fillMaxHeight().then(
-                    if (tiny) Modifier.verticalScroll(shortScroll) else Modifier
+                    if (tiny || composeTask) Modifier.verticalScroll(shortScroll) else Modifier
                 )) {
                     // Keep the focused task and its script together. A long stream
                     // still scrolls above the same editor when the keyboard opens.
-                    val area = if (tiny) Modifier else Modifier.weight(1f, fill = !focusTask || page.result != null)
+                    val area = if (tiny || composeTask) Modifier else Modifier.weight(1f)
                         .verticalScroll(stream)
                     Column(Modifier.fillMaxWidth().then(area).padding(horizontal = margin, vertical = space)) { log() }
                     HorizontalDivider(color = colors.outlineVariant)
-                    val inputArea = if (tiny) Modifier else Modifier.heightIn(max = editorLimit).verticalScroll(editorScroll)
-                    Column(Modifier.fillMaxWidth().then(inputArea)) { BookComposer(page, update, event) }
+                    val inputArea = if (tiny || composeTask) Modifier else Modifier.heightIn(max = editorLimit).verticalScroll(editorScroll)
+                    Column(Modifier.fillMaxWidth().then(inputArea)) {
+                        BookComposer(page, update, event, composeTask)
+                    }
+                    if (composeTask) Column(Modifier.fillMaxWidth().padding(horizontal = margin)) {
+                        related()
+                        otherTasks()
+                        if (extraTasks) tasks()
+                    }
                 }
                 if (wide) {
                     VerticalDivider(color = colors.outlineVariant)

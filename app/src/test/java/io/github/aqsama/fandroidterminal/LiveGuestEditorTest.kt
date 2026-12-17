@@ -40,4 +40,30 @@ class LiveGuestEditorTest {
         assertNull(LiveGuestEditor.findIn("/usr/bin", ReadOnlyGuestFiles.Directory(listOf(ReadOnlyGuestFiles.Entry("vi", false, 8)))))
         assertNull(LiveGuestEditor.findIn("/usr/bin", null))
     }
+    @Test fun editorJumpUsesOnlyAnApprovedNumericArgumentAndOneAbsolutePath() {
+        val path = "/root/app/main.kt"
+        val draft = EditorDraft().apply {
+            startEditor(path, path, "val title = 1\nval test = 0\nval port = 9090\n")
+            text = "val title = 1\nval test = 0\nval port = 9443\n"
+        }
+        val transfer = requireNotNull(DraftHandoff.offer(draft))
+        assertEquals("val port = 9090", transfer.original)
+        assertEquals("val port = 9443", transfer.replacement)
+        for (editor in LiveGuestEditor.entries) {
+            val line = editor.reviewLine(transfer)
+            val args = editor.launcher(guest, "Edit", path, line).arguments
+            assertEquals(path, args.last())
+            assertTrue(args.none { it.contains("port") })
+            if (editor == LiveGuestEditor.UsrBusyBox || editor == LiveGuestEditor.BusyBox) {
+                assertNull(line)
+                assertThrows(IllegalArgumentException::class.java) { editor.launcher(guest, "Edit", path, 3) }
+            } else {
+                assertEquals(3, line)
+                assertTrue(args.contains("+3"))
+                for (bad in listOf(-1,0,2002)) {
+                    assertThrows(IllegalArgumentException::class.java) { editor.launcher(guest, "Edit", path, bad) }
+                }
+            }
+        }
+    }
 }

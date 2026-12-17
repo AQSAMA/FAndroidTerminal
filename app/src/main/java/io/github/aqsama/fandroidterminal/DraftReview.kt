@@ -58,8 +58,9 @@ internal class ReviewVersion(val text: String) {
 }
 
 /** Built on the file worker; retained only as long as this comparison is open. */
-internal class DraftReview(val source: DraftSnapshot, contents: String) {
-    constructor(draft: EditorDraft, contents: String) : this(DraftSnapshot(draft), contents)
+internal class DraftReview(val source: DraftSnapshot, contents: String, val checkedAt: Long = System.currentTimeMillis()) {
+    constructor(draft: EditorDraft, contents: String, checkedAt: Long = System.currentTimeMillis()) :
+        this(DraftSnapshot(draft), contents, checkedAt)
 
     val local = ReviewVersion(source.local)
     val original = ReviewVersion(source.original)

@@ -134,4 +134,7 @@
     <string name="book_stat_info">عدد الأسطر في الملفات المتتبعة</string>
     <string name="book_is_saved">محفوظة</string>
     <string name="book_enter_text">النص المطلوب معالجته</string>
+    <string name="project_work_here">مهامك</string>
+    <string name="project_work_folder">في هذا المجلد</string>
+    <string name="project_packages_back">العودة إلى الحزم</string>
 </resources>

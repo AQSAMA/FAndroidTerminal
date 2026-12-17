@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<resources>
+    <string name="readback_action">Check against Linux</string>
+    <string name="readback_checking">Checking the Linux file…</string>
+    <string name="readback_matches_draft">The Linux file matched your draft when checked. Your app draft is still pending.</string>
+    <string name="readback_matches_original">The Linux file still matched the original when checked. It did not include your draft edits.</string>
+    <string name="readback_differs">The Linux file differed from both versions. Your draft is unchanged. When this guest’s sessions are closed, use Compare to review the differences.</string>
+    <string name="readback_unverified">Couldn’t verify the Linux file. Your draft is unchanged.</string>
+</resources>

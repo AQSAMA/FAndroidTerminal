@@ -491,7 +491,8 @@ internal fun Runbook(
         pick = { change(it) }, inspect = ::inspectCheck, project = { switch(it.guest, it.directory) },
         revisit = { past ->
             if (visible() && !launching && !writing && prompt == null && state.editorTicket === ticket &&
-                past in page.checkTrail() && state.cells[past.session] == past.cell &&
+                (past in page.checkTrail() || past in page.projectRuns()) &&
+                past.cell.scopeKey() == cell.scopeKey() && state.cells[past.session] == past.cell &&
                 (state.shelf[past.session] != null || controller.session(past.session) != null)) {
                 change(past.cell, past.session)
             }

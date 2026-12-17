@@ -31,6 +31,9 @@ internal class DraftHandoff private constructor(
     val replacement: String?,
 ) {
     val path get() = source.path
+    val original: String? = replacement?.let {
+        baseline.split('\n').subList(start - 1, start - 1 + removed).joinToString("\n")
+    }
     override fun toString() = "DraftHandoff(redacted)"
 
     fun matches(draft: EditorDraft): Boolean = source.matches(draft) && draft.baseline == baseline &&
@@ -76,7 +79,9 @@ internal class DraftHandoff private constructor(
             while (end > prefix && next > prefix && base[end - 1] == changed[next - 1]) { end--; next-- }
             if (next - prefix !in 1..12 || end - prefix !in 1..12) return simple()
             val lines = changed.subList(prefix, next)
-            if (lines.any { it in base.subList(prefix, end) }) return simple()
+            val prior = base.subList(prefix, end)
+            if (prior.sumOf { it.length + 1 } > 1024 || prior.any { draftDisplayPath(it) != it } ||
+                lines.any { it in prior }) return simple()
             val text = lines.joinToString("\n")
             if (text.isBlank() || text.length > 1024 || lines.any { draftDisplayPath(it) != it }) return simple()
             return DraftHandoff(source, old, prefix + 1, end - prefix, text).takeIf { it.matches(draft) }
@@ -104,10 +109,18 @@ internal fun DraftHandoffPanel(
             val through = from + handoff.removed - 1
             Text(if (from == through) stringResource(R.string.courier_line, from)
                 else stringResource(R.string.courier_lines, from, through), style = MaterialTheme.typography.labelLarge)
-            Surface(color = colors.tertiaryContainer, shape = MaterialTheme.shapes.small) {
-                Text(replacement, Modifier.fillMaxWidth().padding(12.dp),
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr))
+            val code = MaterialTheme.typography.bodyMedium.copy(
+                fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr)
+            Column(Modifier.fillMaxWidth()) {
+                Surface(color = colors.errorContainer, shape = MaterialTheme.shapes.small) {
+                    Text(requireNotNull(handoff.original).prependIndent("− "),
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp), style = code)
+                }
+                Spacer(Modifier.height(2.dp))
+                Surface(color = colors.tertiaryContainer, shape = MaterialTheme.shapes.small) {
+                    Text(replacement.prependIndent("+ "), Modifier.fillMaxWidth().padding(
+                        horizontal = 12.dp, vertical = 7.dp), style = code)
+                }
             }
             Text(stringResource(R.string.courier_privacy), style = MaterialTheme.typography.bodySmall)
             FilledTonalButton(onClick = { feedback = if (copy()) R.string.courier_copied else R.string.book_copy_error }) {
