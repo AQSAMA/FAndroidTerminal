@@ -429,7 +429,7 @@ class Screenshots {
             path = "/root/app/main.kt"
             baseline = "fun main() = println(\"Hello\")"
             text = "fun main() {\n    val name = \"Folio\"\n    println(name)\n}"
-        } }, owners = 3, browse = {}, reload = {}, androidCopy = {})
+        } }, owners = 3, browse = {}, reload = {}, androidCopy = {}, pinForLater = {})
     }
 
     @Test fun draftConflicts() = destination("58-draft-conflict", Screen.Files("d1"), dark = false, parent = R.string.runbook_title) {
@@ -574,4 +574,53 @@ class Screenshots {
         RunbookPage(BookPage(cell, "Debian Work", result, saved = listOf(projectCell()), occupied = true,
             heldCount = 1, keptCount = 2))
     }
+
+    @Test fun pinnedDraft() = shot("82-waiting-for-sessions", dark = false) {
+        val cell = BookCell("Scratchpad", guest = "d1", directory = "/root/app")
+        RunbookPage(BookPage(cell, "Debian Work", occupied = true, canRun = false,
+            drafts = listOf(BookDraft("d1", "Debian Work", false, "main.kt", waiting = 3))))
+    }
+
+    @Test fun matchedLine() = destination("83-patch-file", Screen.Files("d1"), parent = R.string.runbook_title) {
+        val cell = projectCell().copy(command = PATCH_CELL)
+        val diff = "diff --git a/main.kt b/main.kt\n--- a/main.kt\n+++ b/main.kt\n@@ -3 +3 @@\n-val port = 8080\n+val port = 9090"
+        val spot = requireNotNull(PatchSpot.from(cell, diff))
+        Column(Modifier.fillMaxSize()) {
+            PatchShortcut(spot, {}, {})
+            Box(Modifier.weight(1f)) {
+                GuestFilesBrowser("/root/app", listOf(GuestFiles.Entry("src", true, false, 4096L, 1792281600000L),
+                    GuestFiles.Entry("main.kt", false, false, 374L, 1792281600000L)), openProject = {})
+            }
+        }
+    }
+
+    @Test fun matchedSource() = destination("84-patch-editor", Screen.Files("d1"), parent = R.string.runbook_title) {
+        val draft = remember { EditorDraft().apply {
+            val text = "val title = 1\nval test = 0\nval port = 9090\n"
+            startEditor("/root/app/main.kt", "/root/app/main.kt", text)
+            files.offset = text.indexOf("val port")
+        } }
+        GuestFilesEditor(draft, notice = stringResource(R.string.patch_position, 3))
+    }
+
+    @Composable
+    private fun gitReview(applied: Boolean = false, occupied: Boolean = false, failure: Boolean = false) {
+        val guest = debian
+        val plan = PackagePlan.imported(guest, "git curl")
+        val output = when {
+            failure -> "E: Unable to locate package git"
+            applied -> "Setting up git …\nSetting up curl …"
+            else -> "The following NEW packages will be installed:\n  curl git git-man\n0 upgraded, 3 newly installed, 0 to remove."
+        }
+        val item = PackageReviewTarget(guest.id, guest = guest, occupied = occupied,
+            outcome = if (failure) "Package command exited 100" else "Complete", output = output)
+        PackageReviewPanel(plan = plan, targets = listOf(item), applying = applied, running = false,
+            canApply = !occupied && !applied && !failure, dismiss = {}, apply = {}, stop = null)
+    }
+
+    @Test fun packageInstallReview() = shot("85-package-review") { gitReview() }
+    @Test fun packageInstallResult() = shot("86-package-result") { gitReview(applied = true) }
+    @Test fun packageReviewBusy() = shot("87-package-blocked", dark = false) { gitReview(occupied = true) }
+    @Config(sdk = [35], qualifiers = "ar-ldrtl-w360dp-h700dp-xhdpi")
+    @Test fun packageFailed() = shot("88-package-failure", dark = false, rtl = true) { gitReview(failure = true) }
 }

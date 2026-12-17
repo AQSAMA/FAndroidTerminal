@@ -7,7 +7,6 @@ import android.os.PersistableBundle
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -20,7 +19,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -29,8 +27,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextDirection
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.aqsama.fandroidterminal.runtime.linux.CliLauncher
 import io.github.aqsama.fandroidterminal.runtime.linux.ReadOnlyGuestFiles
@@ -281,82 +277,59 @@ internal fun ReadOnlyFilesContent(
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 item {
-                    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { onOpen(parentFolder(path), false) }, enabled = path != "/") {
-                                Icon(painterResource(R.drawable.ic_chevron_up), stringResource(R.string.file_parent_folder))
+                    FileLocationBar(path, navigate = { onOpen(it, false) }, refresh = refresh, refreshEnabled = !loading) {
+                        Box {
+                            IconButton(onClick = { menu = true }) {
+                                Icon(painterResource(R.drawable.ic_more), stringResource(R.string.directory_options))
                             }
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                val scroll = rememberScrollState()
-                                LaunchedEffect(path, scroll.maxValue) {
-                                    if (scroll.maxValue != Int.MAX_VALUE) scroll.scrollTo(scroll.maxValue)
+                            DropdownMenu(menu, { menu = false }) {
+                                if (!preview) ActionMenuItem(
+                                    stringResource(if (hidden) R.string.hide_hidden_files else R.string.show_hidden_files),
+                                    R.drawable.ic_file,
+                                ) { menu = false; hidden = !hidden }
+                                ActionMenuItem(stringResource(R.string.live_guest_root), R.drawable.ic_files) {
+                                    menu = false; onOpen("/", false)
                                 }
-                                Box(Modifier.weight(1f).horizontalScroll(scroll)) {
-                                    Text(path, fontFamily = FontFamily.Monospace, maxLines = 1,
-                                        style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr))
+                                ActionMenuItem(stringResource(R.string.live_context_copy_path), R.drawable.ic_copy, snapshot != null) {
+                                    menu = false; copyPath()
                                 }
-                            }
-                            if (directory != null) IconButton(onClick = {
-                                searching = !searching
-                                if (!searching) search = ""
-                            }) {
-                                Icon(painterResource(if (searching) R.drawable.ic_close else R.drawable.ic_search),
-                                    stringResource(if (searching) R.string.clear_search else R.string.search_files))
-                            }
-                            IconButton(onClick = refresh, enabled = !loading) {
-                                Icon(painterResource(R.drawable.ic_refresh), stringResource(R.string.refresh_label))
-                            }
-                            Box {
-                                IconButton(onClick = { menu = true }) {
-                                    Icon(painterResource(R.drawable.ic_more), stringResource(R.string.directory_options))
+                                ActionMenuItem(stringResource(R.string.live_context_return_terminal), R.drawable.ic_terminal) {
+                                    menu = false; returnToTerminal()
                                 }
-                                DropdownMenu(menu, { menu = false }) {
-                                    if (!preview) ActionMenuItem(
-                                        stringResource(if (hidden) R.string.hide_hidden_files else R.string.show_hidden_files),
-                                        R.drawable.ic_file,
-                                    ) { menu = false; hidden = !hidden }
-                                    ActionMenuItem(stringResource(R.string.live_guest_root), R.drawable.ic_files) {
-                                        menu = false; onOpen("/", false)
-                                    }
-                                    ActionMenuItem(stringResource(R.string.live_context_copy_path), R.drawable.ic_copy, snapshot != null) {
-                                        menu = false; copyPath()
-                                    }
-                                    ActionMenuItem(stringResource(R.string.live_context_return_terminal), R.drawable.ic_terminal) {
-                                        menu = false; returnToTerminal()
-                                    }
-                                    HorizontalDivider()
-                                    ActionMenuItem(reviewSessionLabel(owners), R.drawable.ic_shell) {
-                                        menu = false; manageSessions()
-                                    }
+                                HorizontalDivider()
+                                ActionMenuItem(reviewSessionLabel(owners), R.drawable.ic_shell) {
+                                    menu = false; manageSessions()
                                 }
                             }
                         }
                     }
                     if (preview && snapshot is ReadOnlyGuestFiles.Text) {
-                        LivePreviewActions(copyFeedback ?: draftBlockedReason ?: R.string.draft_preview_hint,
-                            onEditDraft, onEditInTerminal)
-                    } else Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(painterResource(R.drawable.ic_shield), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(copyFeedback ?: R.string.live_read_only), Modifier.weight(1f)
-                            .semantics { liveRegion = LiveRegionMode.Polite },
-                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (onNewShell != null) {
-                            TextButton(onClick = onNewShell, modifier = Modifier.heightIn(min = 48.dp)) {
-                                Icon(painterResource(R.drawable.ic_add), null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(stringResource(R.string.new_shell_here))
+                        LivePreviewActions(draftBlockedReason ?: R.string.file_preview_modes, onEditDraft, onEditInTerminal)
+                    } else {
+                        FileActionStrip(searching, search, update = { search = it.take(255) }, toggleSearch = if (directory == null) null else ({
+                            searching = !searching
+                            if (!searching) search = ""
+                        }), leading = {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(painterResource(R.drawable.ic_shield), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.tertiary)
+                                Text(stringResource(R.string.live_read_only), style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                        } else {
-                            IconButton(onClick = ::copyPath, enabled = snapshot != null) {
-                                Icon(painterResource(R.drawable.ic_copy), stringResource(R.string.live_context_copy_path))
+                        }, trailing = {
+                            if (onNewShell != null) FileShellButton(click = onNewShell)
+                            else Row {
+                                IconButton(onClick = ::copyPath, enabled = snapshot != null) {
+                                    Icon(painterResource(R.drawable.ic_copy), stringResource(R.string.live_context_copy_path))
+                                }
+                                IconButton(onClick = returnToTerminal) {
+                                    Icon(painterResource(R.drawable.ic_terminal), stringResource(R.string.live_context_return_terminal))
+                                }
                             }
-                            IconButton(onClick = returnToTerminal) {
-                                Icon(painterResource(R.drawable.ic_terminal), stringResource(R.string.live_context_return_terminal))
-                            }
-                        }
+                        })
                     }
-                    if (openProject != null && !loading && !preview && directory != null) ProjectFolderAction(path, openProject)
+                    copyFeedback?.let {
+                        SettingsHint(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    }
                     editBlockedReason?.let {
                         Text(if (it == R.string.live_context_session_cap) stringResource(it, SESSION_LIMIT) else stringResource(it),
                             Modifier.padding(bottom = 4.dp), style = MaterialTheme.typography.bodySmall,
@@ -381,15 +354,8 @@ internal fun ReadOnlyFilesContent(
                     }
                     directory != null -> {
                         item {
-                            if (searching || search.isNotEmpty()) OutlinedTextField(search, { search = it.take(255) }, singleLine = true,
-                                modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.search_files)) },
-                                leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
-                                trailingIcon = if (search.isNotEmpty()) ({
-                                    IconButton(onClick = { search = "" }) {
-                                        Icon(painterResource(R.drawable.ic_close), stringResource(R.string.clear_search))
-                                    }
-                                }) else null)
                             if (hidden) InputChip(true, { hidden = false }, { Text(stringResource(R.string.files_hidden_on)) })
+                            if (!preview && (openProject != null || searching)) FileSummary(visible.size, path, openProject)
                             if (directory.limited || directory.omitted) Text(
                                 stringResource(if (directory.limited) R.string.live_limited else R.string.live_omitted),
                                 Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.bodySmall,
@@ -397,8 +363,10 @@ internal fun ReadOnlyFilesContent(
                         }
                         if (visible.isEmpty()) item {
                             val empty = directory.entries.isEmpty() && !directory.omitted && !directory.limited
-                            Text(stringResource(if (empty) R.string.empty_directory else R.string.live_no_results),
-                                Modifier.padding(vertical = 12.dp))
+                            FeatureEmptyState(R.drawable.ic_files,
+                                stringResource(if (empty) R.string.empty_directory else R.string.live_no_results),
+                                if (search.isNotEmpty()) stringResource(R.string.files_filter_hint) else "")
+                            if (search.isNotEmpty()) TextButton(onClick = { search = "" }) { Text(stringResource(R.string.clear_search)) }
                             if (!hidden && directory.entries.any { it.name.startsWith('.') }) {
                                 TextButton(onClick = { hidden = true }) { Text(stringResource(R.string.show_hidden_files)) }
                             }
@@ -406,41 +374,33 @@ internal fun ReadOnlyFilesContent(
                         items(visible, key = { it.name }) { entry ->
                             val tooLarge = !entry.directory && entry.bytes > ReadOnlyGuestFiles.TEXT_LIMIT
                             val candidate = path.trimEnd('/') + "/" + entry.name
-                            ListItem(
-                                modifier = Modifier.clickable(enabled = !tooLarge) {
-                                    onOpen(path.trimEnd('/') + "/" + entry.name, !entry.directory)
-                                },
-                                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                                leadingContent = { RowIcon(if (entry.directory) R.drawable.ic_files else R.drawable.ic_file) },
-                                headlineContent = {
-                                    Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                        style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr))
-                                },
-                                supportingContent = if (tooLarge) ({ Text(stringResource(R.string.live_too_large)) }) else null,
-                                trailingContent = {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        if (entry.directory) Icon(painterResource(R.drawable.ic_chevron),
-                                            stringResource(R.string.open_folder), Modifier.size(18.dp))
-                                        else Text(Formatter.formatShortFileSize(context, entry.bytes))
-                                        if (onSendPath != null) Box {
-                                            var actions by remember(candidate, snapshot) { mutableStateOf(false) }
-                                            IconButton(onClick = { actions = true }) {
-                                                Icon(painterResource(R.drawable.ic_more),
-                                                    stringResource(R.string.file_actions_a11y, entry.name))
-                                            }
-                                            DropdownMenu(actions, { actions = false }) {
-                                                ActionMenuItem(stringResource(R.string.path_insert), R.drawable.ic_terminal) {
-                                                    actions = false
-                                                    onSendPath(candidate)
-                                                }
-                                                ActionMenuItem(stringResource(R.string.live_context_copy_path), R.drawable.ic_copy) {
-                                                    actions = false
-                                                    copyPath(candidate)
-                                                }
-                                            }
+                            val kind = if (entry.directory) stringResource(R.string.file_type_directory)
+                                else Formatter.formatShortFileSize(context, entry.bytes)
+                            val details = if (tooLarge) "$kind · " + stringResource(R.string.live_too_large) else kind
+                            FileShelfRow(entry.name, entry.directory, details, Modifier.clickable(enabled = !tooLarge) {
+                                onOpen(candidate, !entry.directory)
+                            }) {
+                                if (onSendPath != null) Box {
+                                    var actions by remember(candidate, snapshot) { mutableStateOf(false) }
+                                    IconButton(onClick = { actions = true }) {
+                                        Icon(painterResource(R.drawable.ic_more),
+                                            stringResource(R.string.file_actions_a11y, entry.name))
+                                    }
+                                    DropdownMenu(actions, { actions = false }) {
+                                        ActionMenuItem(stringResource(R.string.path_insert), R.drawable.ic_terminal) {
+                                            actions = false
+                                            onSendPath(candidate)
+                                        }
+                                        ActionMenuItem(stringResource(R.string.live_context_copy_path), R.drawable.ic_copy) {
+                                            actions = false
+                                            copyPath(candidate)
                                         }
                                     }
-                                })
+                                } else if (entry.directory) {
+                                    Icon(painterResource(R.drawable.ic_chevron), stringResource(R.string.open_folder),
+                                        Modifier.padding(horizontal = 15.dp).size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
                         }
                     }
                 }
@@ -453,22 +413,23 @@ internal fun ReadOnlyFilesContent(
 @Composable
 private fun LivePreviewActions(reason: Int, editDraft: (() -> Unit)?, editTerminal: (() -> Unit)?) {
     Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Icon(painterResource(R.drawable.ic_file), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+        Icon(painterResource(R.drawable.ic_shield), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.tertiary)
         Text(stringResource(reason), Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (editDraft != null) FilledTonalButton(onClick = editDraft, contentPadding = PaddingValues(horizontal = 12.dp)) {
-            Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.live_draft_edit))
-        }
-        if (editTerminal != null) TextButton(onClick = editTerminal) {
+        if (editTerminal != null) FilledTonalButton(onClick = editTerminal, contentPadding = PaddingValues(horizontal = 12.dp)) {
             Icon(painterResource(R.drawable.ic_terminal), null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text(stringResource(R.string.live_context_edit_terminal))
         }
+        if (editDraft != null) TextButton(onClick = editDraft) {
+            Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(R.string.live_draft_edit))
+        }
     }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 /** Produce one POSIX shell argument, not a command. Only offer paths from a checked guest snapshot. */

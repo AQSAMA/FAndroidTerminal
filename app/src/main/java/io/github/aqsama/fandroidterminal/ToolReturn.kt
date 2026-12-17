@@ -24,6 +24,29 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
+/** Keep the reminder on its editor even if the one terminal shortcut is
+ * later used for a different tool. Never retain a callback to a write. */
+internal fun WorkspaceState.pinDraft(id: String, editor: Any): Boolean {
+    val draft = draft(id)
+    if (!draft.dirty || draft.files.editorIdentity !== editor || draft.files.browsingLiveWithDraft ||
+        draft.files.running != null || draft.files.androidCopy != null || draft.files.form != null) return false
+    val previous = returnPoint
+    val target = ToolReturn.from(Screen.Files(id), id, this) ?: return false
+    if (target.draftFor(this) !== draft) return false
+    draft.files.reviewPinned = true
+    if (previous == null || previous.expired(this) || previous.draftFor(this) === draft) returnPoint = target
+    return true
+}
+
+internal fun WorkspaceState.clearReturn(target: ToolReturn) {
+    if (returnPoint !== target) return
+    target.draftFor(this)?.files?.reviewPinned = false
+    returnPoint = null
+}
+
+internal fun WorkspaceState.canPinDraft(id: String): Boolean =
+    draft(id).let { it.dirty && !it.files.browsingLiveWithDraft }
+
 /** A place, not a deferred command. Nothing is executed, installed, closed or written automatically. */
 internal data class ToolReturn private constructor(val id: String, val screen: Screen, private val editor: Any?) {
     // A pin holds the opaque editor identity, never the filename, text or a pending save.
@@ -176,10 +199,13 @@ internal fun ToolReturnBanner(
     if (WindowInsets.isImeVisible) return
     val draft = workspace?.let(target::draftFor)
     val name = draft?.path?.substringAfterLast('/')?.let(::draftDisplayPath)
-    val ready = blockers == 0 && !operation
+    val pending = operation || draft?.files?.let {
+        it.running != null || it.androidCopy != null || it.form != null || it.review != null
+    } == true
+    val ready = blockers == 0 && !pending
     val detail = when {
         blockers > 0 -> stringResource(R.string.live_context_blocker_location, closeCount(blockers), guest)
-        operation -> stringResource(R.string.studio_pending_work, guest)
+        pending -> stringResource(R.string.studio_pending_work, guest)
         draft != null -> guest
         else -> stringResource(R.string.studio_ready)
     }

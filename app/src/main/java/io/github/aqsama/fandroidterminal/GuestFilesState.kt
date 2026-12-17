@@ -53,6 +53,8 @@ internal class GuestFilesState {
     var review by mutableStateOf<DraftReview?>(null)
     var androidCopy by mutableStateOf<LiveDraftAndroidCopy?>(null)
     var androidCopyFeedback by mutableStateOf<Int?>(null)
+    var reviewPinned by mutableStateOf(false)
+    var spot by mutableStateOf<PatchSpot?>(null)
     var page by mutableIntStateOf(0)
     var offset = 0
     var running by mutableStateOf<String?>(null)
@@ -143,6 +145,8 @@ internal class GuestFilesState {
     }
 
     fun resetEditorIdentity() {
+        reviewPinned = false
+        spot = null
         editorIdentity = Any()
         androidCopy = null
         androidCopyFeedback = null
@@ -204,6 +208,7 @@ internal class GuestFileWork(
     }
 
     fun navigate(path: String) {
+        state.spot = null
         state.clearFeedback()
         draft.directory = path.trimEnd('/').ifEmpty { "/" }
         state.revision++
@@ -257,6 +262,7 @@ internal class GuestFileWork(
                     state.form = null
                     if (keepBoth) source.finishKeepBoth(draft, copy, resolved)
                 } else if (source.matches(draft)) {
+                    state.reviewPinned = false
                     draft.baseline = source.local
                     // An earlier export may still say "Linux unchanged". Announce only this
                     // exact editor's successful Linux write, never a different pending draft.
@@ -267,6 +273,37 @@ internal class GuestFileWork(
             }, originalDraft = copy == null) { guest ->
             if (copy == null) guest.saveDraft(source.path, source.canonical, source.original, source.local)
             else resolved = guest.saveDraftCopy(copy, source.path, source.canonical, source.local)
+        }
+    }
+
+    fun openSpot(entry: Entry, spot: PatchSpot) {
+        val directory = draft.directory
+        if (state.spot !== spot || !spot.matches(directory, entry) ||
+            !draft.canAcceptBookFolder(directory, service.environments.progress.value.isNotEmpty())) return
+        // Build the path from the fresh listing, never from shell text.
+        val path = childPath(directory, entry.name)
+        var verified: Pair<Int, Int>? = null
+        var source = ""
+        submit(R.string.ff_opening, completed = {
+            if (draft.path == null && state.spot === spot && draft.directory == directory &&
+                draft.recovery?.protectsGuest != true) {
+                state.spot = null
+                val location = verified
+                if (location == null) state.problem = app.getString(R.string.patch_changed)
+                else {
+                    draft.startEditor(path, path, source)
+                    state.page = location.first
+                    state.offset = location.second
+                    state.notice = app.getString(R.string.patch_position, spot.line)
+                }
+            }
+        }) { guest ->
+            guest.requireRow(path, entry)
+            if (guest.canonicalPath(path) == path &&
+                Files.isRegularFile(guest.resolve(path), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                source = guest.read(path)
+                verified = spot.locate(source)
+            }
         }
     }
 

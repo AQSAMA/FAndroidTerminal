@@ -133,4 +133,6 @@
     <string name="book_files_action">Close console and open Files</string>
     <string name="book_status_info">Branch and changed paths</string>
     <string name="book_stat_info">Line counts for tracked files</string>
+    <string name="book_is_saved">Saved</string>
+    <string name="book_enter_text">Text to process</string>
 </resources>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<resources>
+    <string name="patch_open_line">فتح %1$s عند السطر %2$d</string>
+    <string name="patch_find_line">عرض %1$s · السطر %2$d</string>
+    <string name="patch_memory">تبقى التغييرات المعروضة في الذاكرة فقط، ولا تُحفَظ على القرص.</string>
+    <string name="patch_changed">تغيّر هذا السطر. راجع الملف أو أعد الفحص.</string>
+    <string name="patch_position">السطر المعدل %1$d</string>
+    <string name="patch_review_pending">مثبّتة · عدد الجلسات المفتوحة: %1$d</string>
+    <string name="patch_checking">مثبّتة · بانتظار إتاحة الملف</string>
+</resources>

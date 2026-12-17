@@ -67,11 +67,12 @@ internal fun EditorDraft.canAcceptBookFolder(directory: String?, busy: Boolean):
 
 internal fun openBookFiles(
     controller: WorkspaceController, workspace: WorkspaceState, service: TerminalService,
-    guest: String, directory: String?,
+    guest: String, directory: String?, spot: PatchSpot? = null,
 ) {
     val folder = directory ?: "/root"
     val draft = workspace.draft(guest)
     if (draft.canAcceptBookFolder(folder, busy = false)) {
+        draft.files.spot = spot?.takeIf { it.folder == folder }
         draft.directory = folder
         draft.previewDirectory = folder
         draft.files.openLive(LiveFilesLocation(guest, service.sessions.generation, folder, false))

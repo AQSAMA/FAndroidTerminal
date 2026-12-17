@@ -146,6 +146,11 @@ internal fun TerminalWorkspace(
                 manageSessions = { controller.overlay = Overlay.Owners(guest, fromFiles = true) },
                 returnToTerminal = close, editorLaunchPending = pending,
                 liveActive = controller.navigator.current == Screen.Terminal,
+                pin = if (workspace.canPinDraft(guest)) ({ editor ->
+                    if (controller.navigator.current == Screen.Terminal && controller.service === service &&
+                        controller.overlay == null && controller.selectedId == selected.id &&
+                        workspace.pinDraft(guest, editor)) close()
+                }) else null,
                 openProject = { path ->
                     if (controller.selectedId == selected.id && controller.session(selected.id) === selected &&
                         selected.environmentId == guest && selected.mode == ExecutionMode.PRoot) {

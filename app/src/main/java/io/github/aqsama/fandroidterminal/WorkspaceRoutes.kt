@@ -75,6 +75,12 @@ internal fun Destination(screen: Screen, controller: WorkspaceController, servic
                     { controller.overlay = Overlay.Owners(guest.id) }, { controller.returnFromFiles(guest.id) },
                     editorLaunchPending = workspace.launchSlot.busy || workspace.launchSlot.result != null,
                     liveActive = navigator.current == screen, openProject = { path -> project(guest.id, path) },
+                    pin = if (workspace.canPinDraft(guest.id)) ({ editor ->
+                        if (navigator.current == screen && controller.service === service && controller.overlay == null &&
+                            workspace.pinDraft(guest.id, editor)) {
+                            if (previous == Screen.Terminal) navigator.pop() else navigator.push(Screen.Runbook)
+                        }
+                    }) else null,
                     launchEditor = { launcher ->
                         if (navigator.current == screen) controller.launch(launcher)
                     }) { id, dir -> controller.open(id, dir) }

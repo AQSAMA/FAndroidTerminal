@@ -44,7 +44,7 @@ internal fun terminalReceipt(owner: TerminalSession, item: BookCell): HeldResult
 
 internal data class BookDraft(
     val guest: String, val workspace: String, val recovery: Boolean, val filename: String? = null, val ready: Boolean = false,
-    private val identity: Any? = null,
+    private val identity: Any? = null, val waiting: Int? = null,
 ) {
     /** Follow the editor instance rather than reopening a now unrelated
      * folder or issuing a deferred save when a session finally closes. */

@@ -133,4 +133,6 @@
     <string name="book_files_action">إغلاق الطرفية وفتح الملفات</string>
     <string name="book_status_info">الفرع والمسارات المتغيرة</string>
     <string name="book_stat_info">عدد الأسطر في الملفات المتتبعة</string>
+    <string name="book_is_saved">محفوظة</string>
+    <string name="book_enter_text">النص المطلوب معالجته</string>
 </resources>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<resources>
+    <string name="patch_open_line">Open %1$s at line %2$d</string>
+    <string name="patch_find_line">Find %1$s · line %2$d</string>
+    <string name="patch_memory">The patch stays in memory, not on disk.</string>
+    <string name="patch_changed">This line has changed. Review the file in Files or run a fresh check.</string>
+    <string name="patch_position">Changed line %1$d</string>
+    <string name="patch_review_pending">Pinned · %1$d sessions still open</string>
+    <string name="patch_checking">Pinned · waiting for file access</string>
+</resources>

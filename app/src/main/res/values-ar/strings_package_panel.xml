@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pkg_panel_install">تثبيت الحزم</string>
+    <string name="pkg_panel_remove">إزالة الحزم</string>
+    <string name="pkg_panel_update">تحديث الحزم</string>
+    <string name="pkg_panel_preview">محاكاة فقط · لم تُطبّق أي تغييرات</string>
+    <string name="pkg_panel_running">جارٍ تطبيق التغييرات…</string>
+    <string name="pkg_panel_completed">بيئات لينكس التي اكتملت فيها العملية: %1$d من %2$d</string>
+    <string name="pkg_panel_all">كل التحديثات · عدد بيئات لينكس: %1$d</string>
+    <string name="pkg_panel_count">الحزم المطلوبة: %1$d · بيئات لينكس: %2$d</string>
+    <string name="pkg_panel_close_running">إغلاق النافذة ومتابعة العملية</string>
+    <string name="pkg_panel_remove_warning">قد تُزال حزم أخرى أيضًا. راجع الاعتماديات في نتائج المحاكاة قبل تأكيد الإزالة.</string>
+    <string name="pkg_panel_partial">لن يؤدي إيقاف العملية أو فشلها إلى التراجع عن التغييرات السابقة. تحقّق من كل بيئة قبل إعادة المحاولة. استخدم الإصلاح إذا انقطعت العملية.</string>
+    <string name="pkg_panel_queued">في الانتظار</string>
+    <string name="pkg_panel_simulating">جارٍ محاكاة التغييرات…</string>
+    <string name="pkg_panel_simulated">اكتملت المحاكاة</string>
+    <string name="pkg_panel_applied">اكتملت العملية</string>
+    <string name="pkg_panel_occupied">بيئة لينكس هذه قيد الاستخدام. أغلق المعاينة واحفظ عملك، ثم أغلق كل جلسات هذه البيئة، بما فيها المؤرشفة والمنتهية. اقرأ القائمة المحلية وراجع العملية مجددًا.</string>
+    <string name="pkg_panel_simulation">مخرجات المحاكاة</string>
+    <string name="pkg_panel_no_output">لا تتوفّر مخرجات من مدير الحزم.</string>
+</resources>

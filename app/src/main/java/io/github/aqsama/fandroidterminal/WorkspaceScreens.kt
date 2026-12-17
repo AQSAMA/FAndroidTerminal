@@ -53,7 +53,7 @@ internal fun FilesPage(
     service: TerminalService, id: String, environmentName: String, preferences: Preferences,
     draft: EditorDraft, manageSessions: () -> Unit, returnToTerminal: () -> Unit,
     editorLaunchPending: Boolean, launchEditor: (CliLauncher) -> Unit, liveActive: Boolean = true, sendPath: ((String) -> Unit)? = null,
-    openProject: ((String) -> Unit)? = null, terminal: (String, String?) -> Unit,
+    openProject: ((String) -> Unit)? = null, pin: ((Any) -> Unit)? = null, terminal: (String, String?) -> Unit,
 ) {
     val sessions by service.sessions.sessions.collectAsStateWithLifecycle()
     val progress by service.environments.progress.collectAsStateWithLifecycle()
@@ -123,6 +123,7 @@ internal fun FilesPage(
         if (editing) closeEditor() else if (busy == null) files.navigate(guestParent(path))
     }
     if (editing) {
+        val editor = state.editorIdentity
         GuestFilesEditor(draft, busy, state.problem?.let { operationLabel(it) }, state.notice, owners,
             active = liveActive, reload = files::reloadDraft, compare = files::compareDraft, androidCopy = pickers.copyDraftToAndroid,
             browse = if (live) ({ state.browsingLiveWithDraft = true }) else null,
@@ -130,7 +131,10 @@ internal fun FilesPage(
             save = { files.save() }, copy = {
                 state.clearFeedback()
                 state.form = FileForm(FileCommand.SaveCopy, requireNotNull(draft.path))
-            }, close = ::closeEditor, guest = environmentName)
+            }, close = ::closeEditor, guest = environmentName,
+            pinForLater = if (liveActive && owners > 0 && draft.dirty && pin != null) ({
+                if (state.editorIdentity === editor) pin(editor)
+            }) else null)
     } else {
         val listing = remember(files, path, state.revision) { GuestListing() }
         DisposableEffect(listing, liveActive) {
@@ -164,37 +168,49 @@ internal fun FilesPage(
         val stage = busy ?: if (loading) stringResource(R.string.files_working) else null
         val folder = listing.projectPath
         val revision = state.revision
-        GuestFilesBrowser(path, listing.rows.orEmpty(), listing.rows != null, stage,
-            error?.let { operationLabel(it) }, state.notice, sessions.size < SESSION_LIMIT && !editorLaunchPending,
-            cancel = if (state.running != null && id in progress) ({ service.environments.cancel(id) }) else null,
-            clearNotice = state::clearFeedback, navigate = files::navigate,
-            open = files::open, actions = files::inspect,
-            openProject = if (openProject != null && liveActive && folder != null && stage == null && !editorLaunchPending)
-                ({ candidate ->
-                    if (listing.visible && candidate == folder && draft.directory == folder && state.revision == revision &&
-                        draft.canStartLiveDraft && state.details == null && state.usage == null &&
-                        service.sessions.sessions.value === sessions && service.environments.progress.value.isEmpty()
-                    ) openProject(folder)
-                }) else null,
-            task = { task ->
-                state.clearFeedback()
-                when (task) {
-                    FolderTask.Terminal -> terminal(id, path)
-                    FolderTask.Path -> state.details = path
-                    FolderTask.Refresh -> state.revision++
-                    FolderTask.Import -> pickers.importFile()
-                    FolderTask.External -> pickers.external()
-                    FolderTask.NewFolder -> state.form = FileForm(FileCommand.Folder, path)
-                    FolderTask.NewText -> state.form = FileForm(FileCommand.New, path)
-                    FolderTask.GoTo -> state.form = FileForm(FileCommand.Go, path)
-                    FolderTask.Storage -> {
-                        var usage = 0L to 0L
-                        files.submit(R.string.storage_usage, completed = { state.usage = usage }) {
-                            usage = it.usage() to service.filesDir.usableSpace
+        Column(Modifier.fillMaxSize()) {
+            val spot = state.spot
+            if (liveActive && spot != null && stage == null && folder == path && owners == 0) {
+                val row = listing.rows?.singleOrNull { spot.matches(path, it) }
+                if (row != null) PatchShortcut(spot, open = {
+                    if (listing.visible && state.revision == revision && draft.directory == path &&
+                        service.sessions.sessions.value === sessions) files.openSpot(row, spot)
+                }, clear = { if (state.spot === spot) state.spot = null })
+            }
+            Box(Modifier.weight(1f)) {
+                GuestFilesBrowser(path, listing.rows.orEmpty(), listing.rows != null, stage,
+                    error?.let { operationLabel(it) }, state.notice, sessions.size < SESSION_LIMIT && !editorLaunchPending,
+                    cancel = if (state.running != null && id in progress) ({ service.environments.cancel(id) }) else null,
+                    clearNotice = state::clearFeedback, navigate = files::navigate,
+                    open = files::open, actions = files::inspect,
+                    openProject = if (openProject != null && liveActive && folder != null && stage == null && !editorLaunchPending)
+                        ({ candidate ->
+                            if (listing.visible && candidate == folder && draft.directory == folder && state.revision == revision &&
+                                draft.canStartLiveDraft && state.details == null && state.usage == null &&
+                                service.sessions.sessions.value === sessions && service.environments.progress.value.isEmpty()
+                            ) openProject(folder)
+                        }) else null,
+                    task = { task ->
+                        state.clearFeedback()
+                        when (task) {
+                            FolderTask.Terminal -> terminal(id, path)
+                            FolderTask.Path -> state.details = path
+                            FolderTask.Refresh -> state.revision++
+                            FolderTask.Import -> pickers.importFile()
+                            FolderTask.External -> pickers.external()
+                            FolderTask.NewFolder -> state.form = FileForm(FileCommand.Folder, path)
+                            FolderTask.NewText -> state.form = FileForm(FileCommand.New, path)
+                            FolderTask.GoTo -> state.form = FileForm(FileCommand.Go, path)
+                            FolderTask.Storage -> {
+                                var usage = 0L to 0L
+                                files.submit(R.string.storage_usage, completed = { state.usage = usage }) {
+                                    usage = it.usage() to service.filesDir.usableSpace
+                                }
+                            }
                         }
-                    }
-                }
-            })
+                    })
+            }
+        }
     }
 
     val form = state.form

@@ -244,9 +244,11 @@ internal fun Runbook(
             draft.path?.substringAfterLast('/')?.takeIf(::validCellArgument),
             ready = !needsAttention && progress.isEmpty() && sessions.none { it.environmentId == env.id } &&
                 draft.dirty && !draft.files.conflict && draft.files.review == null &&
-                draft.files.running == null && draft.files.androidCopy == null, identity = draft.files.editorIdentity)
+                draft.files.running == null && draft.files.androidCopy == null, identity = draft.files.editorIdentity,
+            waiting = if (!needsAttention && draft.files.reviewPinned)
+                sessions.count { it.environmentId == env.id } else null)
         else null
-    }
+    }.sortedByDescending { it.waiting != null }
     val draftScopes = state.drafts
     val recentProjects = (draftScopes.map { BookCell(name, guest = it.guest, directory = it.directory) } +
         runs.map { it.cell } + saved.map { it.asCell() } +
@@ -389,7 +391,8 @@ internal fun Runbook(
         owners.forEach(controller::close)
         // Files independently enforces its lease. An arriving shell or active
         // operation can still make it read-only; this shortcut never writes.
-        if (dialog.openFiles && guest != null) openBookFiles(controller, workspace, service, guest.id, cell.directory)
+        if (dialog.openFiles && guest != null) openBookFiles(controller, workspace, service, guest.id, cell.directory,
+            PatchSpot.from(cell, dialog.tasks.single().text))
     }
     fun event(action: BookEvent) {
         if (!visible() || launching || writing) return
@@ -467,6 +470,9 @@ internal fun Runbook(
                 service.environments.environments.value.any { it.ready && it.id == item.guest } &&
                 item.prepare(workspace.draft(item.guest))) {
                 keyboard?.hide()
+                val resumed = workspace.draft(item.guest)
+                resumed.files.reviewPinned = false
+                workspace.returnPoint?.takeIf { it.draftFor(workspace) === resumed }?.let(workspace::clearReturn)
                 controller.navigator.push(Screen.Files(item.guest))
             }
         })

@@ -34,18 +34,32 @@ import kotlinx.coroutines.withContext
 @Composable
 private fun PackageWindow(title: String, dismiss: () -> Unit, body: LazyListScope.() -> Unit) {
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.imePadding().padding(12.dp).widthIn(max = 640.dp).fillMaxWidth(),
-            shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer) {
-            LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                item {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-                        IconButton(dismiss) { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close_label)) }
-                    }
+        PackageWindowContent(title, dismiss, body = body)
+    }
+}
+
+@Composable
+internal fun PackageWindowContent(
+    title: String, dismiss: () -> Unit, running: Boolean = false, body: LazyListScope.() -> Unit,
+) {
+    Surface(Modifier.imePadding().padding(12.dp).widthIn(max = 640.dp).fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column {
+            // Close stays reachable even when reviewing several screens of output.
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(R.drawable.ic_package_cube), null, Modifier.size(22.dp),
+                    tint = MaterialTheme.colorScheme.primary)
+                Text(title, Modifier.weight(1f).padding(horizontal = 10.dp).semantics { heading() },
+                    style = MaterialTheme.typography.titleMedium)
+                IconButton(dismiss) {
+                    Icon(painterResource(R.drawable.ic_close), stringResource(
+                        if (running) R.string.pkg_panel_close_running else R.string.close_label))
                 }
-                body()
             }
+            LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth(),
+                contentPadding = PaddingValues(start = 16.dp, top = 6.dp, end = 16.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp), content = body)
         }
     }
 }
@@ -70,7 +84,7 @@ internal fun PackageNamesDialog(
     val title = stringResource(if (profile) R.string.pkg_profile else R.string.import_package_names)
     PackageWindow(title, dismiss) {
         item {
-            Text(guest.name, style = MaterialTheme.typography.titleMedium)
+            Text(bookGuestLabel(guest, listOf(guest)), style = MaterialTheme.typography.titleMedium)
             SettingsHint(stringResource(if (profile) R.string.pkg_profile_help else R.string.pkg_import_hint))
         }
         item {
@@ -180,7 +194,8 @@ internal fun PackageBasket(
         grouped.forEach { (id, names) ->
             item {
                 HorizontalDivider()
-                Text(guests[id]?.name ?: stringResource(R.string.package_target_unavailable),
+                Text(guests[id]?.let { bookGuestLabel(it, guests.values.toList()) }
+                    ?: (stringResource(R.string.package_target_unavailable) + " " + ltr(id)),
                     Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium)
                 val count = owners[id]
                 if (count != null) {
@@ -218,66 +233,36 @@ internal fun PackageReviewDialog(
     manager: EnvironmentManager, plan: PackagePlan, guests: Map<String, LinuxEnvironment>,
     occupied: Set<String>, busy: Boolean, dismiss: () -> Unit, apply: () -> Boolean,
 ) {
-    val outcomes by manager.packageBatchOutcomes.collectAsStateWithLifecycle()
-    val reviews by manager.packageReview.collectAsStateWithLifecycle()
-    val running by manager.packageBatchRunning.collectAsStateWithLifecycle()
-    val progress by manager.progress.collectAsStateWithLifecycle()
-    val output by manager.packageOutput.collectAsStateWithLifecycle()
     var applying by remember(plan) { mutableStateOf(false) }
     var invalid by remember(plan) { mutableStateOf(false) }
     val available = plan.available(guests, occupied, busy = false)
     if (!available) SideEffect { invalid = true }
-    val canApply = !invalid && plan.canApply(guests, occupied, busy || running, reviews, outcomes)
-    val previewTitle = when (plan.intent) {
-        PackageIntent.Install -> R.string.pkg_install_preview
-        PackageIntent.Remove -> R.string.pkg_removal_preview
-        else -> R.string.pkg_update_preview
-    }
-    PackageWindow(stringResource(if (applying) R.string.pkg_results else previewTitle), dismiss) {
-        if (!applying) item {
-            SettingsHint(stringResource(R.string.package_operation_warning))
-            if (plan.omitted != 0) Text(stringResource(R.string.pkg_omitted, plan.omitted),
-                style = MaterialTheme.typography.bodyMedium)
-        }
-        if (running) item {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-            SettingsHint(stringResource(R.string.pkg_working))
-            val active = progress.keys.firstOrNull { it in plan.groups }
-            if (active != null) TextButton({ manager.cancel(active) }) {
-                Text(stringResource(if (applying) R.string.pkg_stop_batch else R.string.pkg_stop_preview))
+    val peers by manager.environments.collectAsStateWithLifecycle()
+    Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        // After admission start at the top with the new batch, not the preview’s
+        // scroll offset, completion statuses or package output.
+        key(plan, applying) {
+            val outcomes by manager.packageBatchOutcomes.collectAsStateWithLifecycle()
+            val reviews by manager.packageReview.collectAsStateWithLifecycle()
+            val running by manager.packageBatchRunning.collectAsStateWithLifecycle()
+            val progress by manager.progress.collectAsStateWithLifecycle()
+            val output by manager.packageOutput.collectAsStateWithLifecycle()
+            val results by manager.packageResults.collectAsStateWithLifecycle()
+            val canApply = !invalid && plan.canApply(guests, occupied, busy || running, reviews, outcomes)
+            val active = progress.keys.firstOrNull { running && it in plan.groups }
+            val targets = plan.groups.keys.map { id ->
+                val stage = progress[id].takeIf { id == active }
+                val outcome = outcomes[id]
+                // A queued guest or a rejected admission can still have old output.
+                val showOutput = stage != null ||
+                    (outcome != null && outcome != "Pending" && results[id] == outcome)
+                PackageReviewTarget(id, guests[id], outcome, output[id].takeIf { showOutput },
+                    occupied = id in occupied, stage = stage)
             }
-        }
-        plan.groups.forEach { (id, names) ->
-            item {
-                Text(guests[id]?.name ?: stringResource(R.string.package_target_unavailable),
-                    Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-                if (names.isEmpty()) Text(stringResource(R.string.pkg_update_scope))
-                else Text(names.joinToString(" "), style = MaterialTheme.typography.bodyMedium.copy(
-                    fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr))
-                val outcome = progress[id] ?: outcomes[id]
-                if (outcome != null) Text(operationLabel(outcome), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    style = MaterialTheme.typography.labelLarge, color = if (id !in progress && outcome !in listOf("Complete", "Pending"))
-                        MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-            }
-            // Pending guests may still have a previous operation's output.
-            if (outcomes[id] != "Pending" || id in progress) {
-                output[id]?.takeIf { it.isNotBlank() }?.let { text -> item { PackageOutput(text) } }
-            }
-        }
-        item {
-            if (!applying && !running) {
-                if (!canApply) Text(stringResource(R.string.pkg_need_review), color = MaterialTheme.colorScheme.error)
-                val label = when (plan.intent) {
-                    PackageIntent.Install -> R.string.package_apply_install
-                    PackageIntent.Remove -> R.string.package_apply_remove
-                    else -> R.string.package_apply_updates
-                }
-                Button({ if (!applying && apply()) applying = true }, Modifier.fillMaxWidth(), enabled = canApply,
-                    colors = if (plan.intent == PackageIntent.Remove) ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)
-                    else ButtonDefaults.buttonColors()) { Text(stringResource(label)) }
-            }
-            TextButton(dismiss, Modifier.fillMaxWidth()) { Text(stringResource(R.string.close_label)) }
+            PackageReviewPanel(plan, targets, applying, running, canApply, dismiss,
+                apply = { if (!applying && apply()) applying = true },
+                stop = active?.let { id -> { manager.cancel(id) } },
+                peers = peers, busy = busy)
         }
     }
 }

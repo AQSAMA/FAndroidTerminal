@@ -185,17 +185,18 @@ fun TerminalApp(service: TerminalService?, workspace: WorkspaceState, preference
                             workspace.returnPoint?.let { target ->
                                 val guest = environments.firstOrNull { it.id == target.id }
                                 if (guest == null && service.environments.isLoaded) {
-                                    LaunchedEffect(target) { workspace.returnPoint = null }
+                                    LaunchedEffect(target) { workspace.clearReturn(target) }
                                 } else if (guest != null) {
                                     val progress by service.environments.progress.collectAsStateWithLifecycle()
                                     val batch by service.environments.packageBatchRunning.collectAsStateWithLifecycle()
                                     ToolReturnBanner(guest.name, target,
                                         blockers = sessions.count { it.environmentId == target.id },
-                                        operation = batch || target.id in progress || "workspace-backup" in progress,
+                                        operation = batch || target.id in progress || "workspace-backup" in progress ||
+                                            (target.draftFor(workspace) != null && progress.isNotEmpty()),
                                         open = {
-                                            workspace.returnPoint = null
+                                            workspace.clearReturn(target)
                                             navigator.push(target.screen)
-                                        }, dismiss = { workspace.returnPoint = null }, workspace = workspace)
+                                        }, dismiss = { workspace.clearReturn(target) }, workspace = workspace)
                                 }
                             }
                         }

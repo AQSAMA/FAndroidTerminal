@@ -11,7 +11,8 @@ class RunbookStateTest {
             assertTrue(command.startsWith("git --no-pager "))
             if (command != STATUS_CELL) {
                 assertTrue(command.contains(" --no-ext-diff "))
-                assertTrue(command.endsWith(" --no-textconv --"))
+                assertTrue(command.endsWith(" --no-textconv -- ."))
+                assertTrue(command.contains(" --relative "))
             }
         }
         // Saved or user-entered commands must not be rewritten as a built-in.

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pkg_panel_install">Package installation</string>
+    <string name="pkg_panel_remove">Package removal</string>
+    <string name="pkg_panel_update">Package updates</string>
+    <string name="pkg_panel_preview">Simulation only · No changes applied</string>
+    <string name="pkg_panel_running">Applying changes…</string>
+    <string name="pkg_panel_completed">Linux environments completed: %1$d of %2$d</string>
+    <string name="pkg_panel_all">All updates · Linux environments: %1$d</string>
+    <string name="pkg_panel_count">Packages requested: %1$d · Linux environments: %2$d</string>
+    <string name="pkg_panel_close_running">Close and keep running</string>
+    <string name="pkg_panel_remove_warning">Other packages may also be removed. Check the simulation for dependencies before confirming.</string>
+    <string name="pkg_panel_partial">Stopping or failing does not undo earlier changes. Check each environment before retrying. Use Repair if an operation was interrupted.</string>
+    <string name="pkg_panel_queued">Queued</string>
+    <string name="pkg_panel_simulating">Simulating changes…</string>
+    <string name="pkg_panel_simulated">Simulation complete</string>
+    <string name="pkg_panel_applied">Operation complete</string>
+    <string name="pkg_panel_occupied">This Linux environment is in use. Close the preview, save your work and close all its sessions, including archived and exited ones. Read the local list and review again.</string>
+    <string name="pkg_panel_simulation">Simulation output</string>
+    <string name="pkg_panel_no_output">No package output available.</string>
+</resources>

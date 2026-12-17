@@ -26,8 +26,13 @@ For a Linux project on ARM64:
    **Review line changes** shows a patch in the task console; no command is
    built from filenames that appeared in prior output. When that complete,
    successful patch is the only owner of this guest and memory has room, use
-   **Keep patch and open Files…** to review closing that finished console while
+   **Find file · line** (or **Keep patch and open Files…** if the location is
+   ambiguous) to review closing that finished console while
    keeping its text preview. No file is written and no running process is stopped.
+   In Files, tap the suggested location to open the verified row. The shortcut
+   only matches a regular direct child with a simple name, from the displayed
+   folder. It rechecks the line against the actual file and will not open changed
+   content at that location. This is a hint, never an executable shell action.
    This summary covers tracked files, not staged or untracked content. Tap
    **Open project files** to inspect a file. A command requiring input can be
    continued in **Task console**. **New shell here** opens a separate ordinary
@@ -116,6 +121,9 @@ A change of active session cannot silently retarget a command you’re reviewing
    Saving to the guest itself requires closing its sessions before leaving the app. If another process changed the file, compare the original,
    your draft and the latest version. Keep both at separate paths or review
    reload before discarding edits. A fresh check guards against a second change.
+   **Review later** pins that exact unsaved editor inside the app. Runbook
+   shows your pinned drafts. The terminal offers a shortcut if it is free; opening the pin still requires
+   you to check and save the draft. No notification is sent outside the app.
    No writes are queued for later. **New shell here**
    opens an ordinary PRoot shell at the selected folder. **Edit in terminal**
    checks for installed guest editors, shows the file and program for confirmation
