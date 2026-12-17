@@ -89,17 +89,18 @@ class TerminalSession internal constructor(
         }
         state.value = SessionStatus.Running
         worker { keyboard.drain(opened::write) }
-        val reader = worker { readOutput(opened) }
+        val drained = AtomicBoolean(false)
+        val reader = worker { readOutput(opened, drained) }
         val code = opened.awaitExit()
         stopInput()
         // A detached child may retain the slave. Preserve final output but never
         // let a late read append bytes after the exit marker or a tab close.
-        withTimeoutOrNull(1_000) { reader.join() }
+        val joined = withTimeoutOrNull(1_000) { reader.join(); true } == true
         reader.cancel()
         synchronized(terminalLock) {
             outputFinished = true
             if (!closed.get() && state.value !is SessionStatus.Failed) {
-                notes?.finish()
+                notes?.finish(complete = joined && drained.get())
                 emulator.writeInput("\r\n[Session finished: $code]\r\n".toByteArray())
                 state.value = SessionStatus.Exited(code)
             }
@@ -116,11 +117,11 @@ class TerminalSession internal constructor(
         }
     }
 
-    private suspend fun readOutput(opened: SessionTransport) {
+    private suspend fun readOutput(opened: SessionTransport, drained: AtomicBoolean) {
         val buffer = ByteArray(16 * 1024)
         while (!closed.get()) {
             val count = opened.read(buffer)
-            if (count < 0) return
+            if (count < 0) { drained.set(true); return }
             if (count == 0) { yield(); continue }
             synchronized(terminalLock) {
                 if (closed.get() || outputFinished) return
@@ -140,7 +141,7 @@ class TerminalSession internal constructor(
         if (closed.get() || state.value is SessionStatus.Failed) return
         stopInput()
         process.stop()
-        notes?.finish()
+        notes?.finish(complete = false)
         state.value = SessionStatus.Failed(error.message ?: error.javaClass.simpleName)
         scope.cancel()
     }

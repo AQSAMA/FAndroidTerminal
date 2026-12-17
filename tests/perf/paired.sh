@@ -82,7 +82,18 @@ for trial in 1-base 2-head 3-head 4-base; do
   grep -Eq 'OK \(1 test\)' "$temp/instrument.log" || die "Not measured: failed benchmark in $trial."
   device exec-out run-as "$app" cat files/paired-terminal.json > "$out/$trial.json"
   python3 tests/perf/compare.py trial "$out/$trial.json"
+  # Do not disturb the interaction phase or share these observations with it.
+  # This package was absent on entry and just installed on the disposable AVD.
+  for attempt in 1 2 3; do
+    if ! observation=$(timeout 25 adb -s "$serial" shell am start -W -S \
+        -a android.intent.action.MAIN -c android.intent.category.LAUNCHER \
+        -n "$app/io.github.aqsama.fandroidterminal.MainActivity" 2>/dev/null); then
+      observation=''
+    fi
+    printf '%s\n' "$observation" | python3 tests/perf/launch_report.py >> "$out/$trial.launch"
+  done
   uninstall
   owned=false
 done
 python3 tests/perf/compare.py summary "$out" "$base" "$head"
+python3 tests/perf/launch_report.py "$out"

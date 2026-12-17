@@ -103,7 +103,7 @@ private fun VersionCard(
                         if (part != base) {
                             val start = part.commonPrefixWith(base.orEmpty()).length
                             val end = part.length - part.drop(start).commonSuffixWith(base.orEmpty().drop(start)).length
-                            if (end > start) addStyle(SpanStyle(background = accent), start, end)
+                            if (end > start) addStyle(SpanStyle(background = accent, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline), start, end)
                         }
                     }
                     Text(marked, style = MaterialTheme.typography.bodyMedium.copy(

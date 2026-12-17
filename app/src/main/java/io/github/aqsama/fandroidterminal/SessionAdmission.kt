@@ -75,7 +75,8 @@ internal class SessionAdmission(
                     require(request.directory == null)
                     withContext(Dispatchers.IO) { cell.android(context.filesDir, context.cacheDir) }
                 } else owner.environments.launcherSpecification(cell.linux(id, request.directory))
-                fun(): TerminalSession = owner.sessions.create(id, "Runbook", spec, mode, notebook = true)
+                val token = withContext(Dispatchers.Default) { cell.taskToken(id, request.directory) }
+                fun(): TerminalSession = owner.sessions.create(id, "Runbook", spec, mode, taskToken = token)
             }
             request.launcher != null -> {
                 val launcher = request.launcher

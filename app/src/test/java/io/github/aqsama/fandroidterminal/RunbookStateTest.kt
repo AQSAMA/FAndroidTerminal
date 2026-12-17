@@ -6,6 +6,28 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RunbookStateTest {
+    @Test fun rejectedEditsBlockSubmissionUntilEachFieldIsCorrected() {
+        val cell = BookCell("Count", COUNT_CELL, "original", showsArgument = true)
+        val over = "x".repeat(4097)
+        val invalid = cell.commandEdit(over).argumentEdit(over)
+        assertTrue(invalid.rejected)
+        assertEquals(cell.command, invalid.command)
+        assertEquals(cell.argument, invalid.argument)
+        assertTrue(invalid.argumentEdit("edited").rejected)
+        assertTrue(invalid.commandEdit("new").rejected)
+        assertFalse(invalid.commandEdit("new").argumentEdit("edited").rejected)
+    }
+
+    @Test fun sameTaskTokensAreTransientAndBoundToEveryInput() {
+        fun tag(command: String, argument: String, guest: String = "a", folder: String? = null) =
+            NotebookCellCommand(command, argument).taskToken(guest, folder)
+        val original = tag("a", "bc")
+        assertArrayEquals(original, tag("a", "bc", folder = "/root"))
+        assertFalse(original.contentEquals(tag("ab", "c")))
+        assertFalse(original.contentEquals(tag("a", "bc", "b")))
+        assertFalse(original.contentEquals(tag("a", "bc", folder = "/tmp")))
+    }
+
     @Test fun editingInputDoesNotRewriteTheExecutedSnapshot() {
         val model = RunbookState()
         val value = BookCell("Count", COUNT_CELL, "original", showsArgument = true)
@@ -97,5 +119,23 @@ class RunbookStateTest {
         val prompt = BookPrompt.Review(cell, "secret-target", 1L)
         val chain = BookPrompt.Chain("secret-output")
         for (entry in listOf(cell, result, page, prompt, chain)) assertFalse(entry.toString().contains("secret-"))
+    }
+
+    @Test fun releasePolicyIsAnExplicitSingleSessionChoiceOnlyForKnownLinuxChecks() {
+        val model = RunbookState()
+        val item = BookCell("Status", STATUS_CELL, guest = "work")
+        model.record("full", item)
+        assertFalse(model.requestedReceipt("full", item))
+        model.record("text", item, textOnly = true)
+        assertTrue(model.requestedReceipt("text", item))
+        assertFalse(model.requestedReceipt("text", item.copy(guest = "other")))
+        model.keepConsole("text")
+        assertFalse(model.requestedReceipt("text", item))
+        for (custom in listOf(item.copy(command = "git status; pwd"), item.copy(guest = null), item.copy(argument = "x"))) {
+            model.record("custom", custom, textOnly = true)
+            assertFalse(model.requestedReceipt("custom", custom))
+        }
+        assertTrue(item.sameCommand(item.copy(title = "Alias", directory = "/root")))
+        assertFalse(item.sameCommand(item.copy(directory = "/root/app")))
     }
 }

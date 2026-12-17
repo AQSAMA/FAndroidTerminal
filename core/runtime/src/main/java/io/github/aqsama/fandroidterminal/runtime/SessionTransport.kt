@@ -19,23 +19,64 @@ interface SessionTransport : AutoCloseable {
     override fun close()
 }
 
-/** Explicit argv (including argv[0]) and a replacement environment, never a shell command string. */
-data class ShellSpec(
+/**
+ * Snapshot process inputs before validating them. A reviewed job may leave the main
+ * thread for file preparation and return later; callers never retain a mutable
+ * handle to this vector. argv[0] may be an alias, and empty positional arguments
+ * are valid. Do not print argument or environment values in diagnostics.
+ */
+class ShellSpec(
     val executable: String,
-    val arguments: List<String>,
+    arguments: List<String>,
     val cwd: String,
-    val environment: Map<String, String>,
+    environment: Map<String, String>,
     val cleanupOnHangup: Boolean = false,
 ) {
+    val arguments: List<String> = java.util.Collections.unmodifiableList(ArrayList(arguments))
+    val environment: Map<String, String> = java.util.Collections.unmodifiableMap(LinkedHashMap(environment))
+
     init {
-        require(executable.isNotEmpty() && '\u0000' !in executable) { "Invalid executable" }
-        require(cwd.isNotEmpty() && '\u0000' !in cwd) { "Invalid working directory" }
-        require(arguments.isNotEmpty() && arguments.none { '\u0000' in it }) { "Invalid argument vector" }
-        require(environment.all { (name, value) ->
-            name.isNotEmpty() && '=' !in name && '\u0000' !in name && '\u0000' !in value
-        }) { "Invalid process environment" }
+        validatePath(executable, "executable")
+        validatePath(cwd, "working directory")
+        require(this.arguments.isNotEmpty() && this.arguments.all { it.verbatim() }) { "Invalid argument vector" }
+        for ((name, value) in this.environment) {
+            require(name.isNotEmpty() && '=' !in name && name.verbatim() && value.verbatim()) {
+                "Invalid process environment"
+            }
+        }
     }
 
-    internal fun environmentVector(): Array<String> =
-        environment.map { (name, value) -> "$name=$value" }.toTypedArray()
+    private fun validatePath(path: String, kind: String) {
+        require(path.isNotEmpty() && path.verbatim()) { "Invalid $kind" }
+    }
+
+    // Embedded NUL terminates a native element. Reject malformed UTF-16 instead
+    // of letting an encoding replacement silently change a reviewed argument.
+    private fun String.verbatim(): Boolean {
+        var i = 0
+        while (i < length) {
+            val c = this[i++]
+            if (c == '\u0000' || c.isLowSurrogate()) return false
+            if (c.isHighSurrogate() && (i >= length || !this[i++].isLowSurrogate())) return false
+        }
+        return true
+    }
+
+    internal fun environmentVector(): Array<String> {
+        val rows = environment.entries.iterator()
+        return Array(environment.size) { rows.next().let { it.key + "=" + it.value } }
+    }
+
+    fun copy(
+        executable: String = this.executable, arguments: List<String> = this.arguments,
+        cwd: String = this.cwd, environment: Map<String, String> = this.environment,
+        cleanupOnHangup: Boolean = this.cleanupOnHangup,
+    ) = ShellSpec(executable, arguments, cwd, environment, cleanupOnHangup)
+
+    override fun equals(other: Any?): Boolean = other is ShellSpec &&
+        executable == other.executable && arguments == other.arguments && cwd == other.cwd &&
+        environment == other.environment && cleanupOnHangup == other.cleanupOnHangup
+
+    override fun hashCode() = java.util.Objects.hash(executable, arguments, cwd, environment, cleanupOnHangup)
+    override fun toString() = "ShellSpec(redacted)"
 }

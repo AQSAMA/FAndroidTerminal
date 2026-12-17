@@ -4,29 +4,34 @@ package io.github.aqsama.fandroidterminal.terminal
 import android.content.Context
 import android.content.res.Resources
 import android.graphics.Typeface
-import java.util.concurrent.ConcurrentHashMap
 
-/** Persist stable IDs, never generated resource numbers. Bundled fonts are OFL licensed. */
+/** Preferences store an id, not an APK resource number. A null resource means platform mono. */
 data class TerminalFont(val id: String, val name: String, val resource: Int?)
 
 object TerminalFonts {
-    val default = TerminalFont("JetBrainsMono", "JetBrains Mono", R.font.jetbrains_mono)
-    val all = listOf(
-        default,
-        TerminalFont("FiraCode", "Fira Code", R.font.fira_code),
-        TerminalFont("IBMPlexMono", "IBM Plex Mono", R.font.ibm_plex_mono),
-        TerminalFont("System", "System mono", null),
+    // Keep OFL-licensed bundled faces in picker order, independent of the fallback choice.
+    private val faces = TerminalChoices(
+        defaultId = "JetBrainsMono",
+        choices = listOf(
+            TerminalFont("JetBrainsMono", "JetBrains Mono", R.font.jetbrains_mono),
+            TerminalFont("FiraCode", "Fira Code", R.font.fira_code),
+            TerminalFont("IBMPlexMono", "IBM Plex Mono", R.font.ibm_plex_mono),
+            TerminalFont("System", "System mono", null),
+        ),
+        id = TerminalFont::id,
     )
-    private val catalog = all.associateBy(TerminalFont::id)
-    private val loaded = ConcurrentHashMap<Int, Typeface>()
 
-    fun get(id: String?): TerminalFont = catalog[id] ?: default
+    val all get() = faces.all
+    val default get() = faces.default
+    fun get(id: String?): TerminalFont = faces.resolve(id)
 
     fun typeface(context: Context, id: String?): Typeface {
-        val resource = get(id).resource ?: return Typeface.MONOSPACE
-        // Never cache a fallback as the real font, nor retain an Activity in the cache.
+        // The surface remembers its active face. Android caches bundled fonts by asset;
+        // a second process-wide cache keyed by resource number can cross resource contexts.
+        val face = get(id)
+        val font = face.resource ?: return Typeface.MONOSPACE
         return try {
-            loaded.computeIfAbsent(resource) { context.resources.getFont(it) }
+            context.resources.getFont(font)
         } catch (_: Resources.NotFoundException) {
             Typeface.MONOSPACE
         }

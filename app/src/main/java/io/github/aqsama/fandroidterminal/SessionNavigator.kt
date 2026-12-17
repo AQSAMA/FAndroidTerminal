@@ -3,7 +3,7 @@ package io.github.aqsama.fandroidterminal
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.*
-import androidx.compose.foundation.background
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -31,6 +31,17 @@ import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 
+/** Direction-normalized distances. A rejected start stays rejected even on reversal. */
+internal enum class PanelIntent { Wait, Claim, Reject }
+
+internal fun panelIntent(open: Boolean, dx: Float, dy: Float, slop: Float): PanelIntent = when {
+    abs(dy) > slop -> PanelIntent.Reject
+    abs(dx) <= slop -> PanelIntent.Wait
+    abs(dx) <= abs(dy) * 2f || (dx > 0f) == open -> PanelIntent.Reject
+    else -> PanelIntent.Claim
+}
+
+@Stable
 internal class SessionNavigatorState {
     var openingBounds by mutableStateOf<Rect?>(null)
     var target by mutableFloatStateOf(0f)
@@ -87,12 +98,18 @@ internal fun SessionNavigator(
         val width = minOf(344.dp, maxWidth * .86f)
         val widthPx = with(LocalDensity.current) { width.toPx().coerceAtLeast(1f) }
         val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
-        val animated by animateFloatAsState(state.target,
+        val animated = animateFloatAsState(state.target,
             if (state.dragging) snap() else spring(dampingRatio = .92f, stiffness = 480f),
             label = "Session navigator")
-        val progress = (if (state.dragging) state.target else animated).coerceIn(0f, 1f)
-        val fraction by rememberUpdatedState(progress)
-        val visible = state.dragging || progress > .001f || state.target > 0f
+        // Expose edge transitions to composition, not every display frame.
+        // Motion is read directly by draw/layer callbacks so the borrowed PTY
+        // and potentially large sidebar do not recompose for spring samples.
+        val motion = remember(state, animated) {
+            derivedStateOf { (if (state.dragging) state.target else animated.value).coerceIn(0f, 1f) }
+        }
+        val visible by remember(state, motion) {
+            derivedStateOf { state.dragging || motion.value > .001f || state.target > 0f }
+        }
         // Opening is tentative until release. Never tear down the terminal IME during a pinch.
         val blocked = visible && (state.inputBlocked || (!state.dragging && state.target == 1f))
         SideEffect { state.visible = visible; state.inputBlocked = blocked }
@@ -116,7 +133,7 @@ internal fun SessionNavigator(
                 val slop = viewConfiguration.touchSlop
                 var claimed = false
                 var released = false
-                var initial = fraction
+                var initial = motion.value
                 try {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -126,14 +143,13 @@ internal fun SessionNavigator(
                         val distance = change.position - down.position
                         val dx = distance.x * direction
                         if (!claimed) {
-                            if ((state.target == 1f) != open || abs(distance.y) > slop) break
-                            if (abs(dx) <= slop) {
-                                if (!change.pressed) break
-                                continue
+                            if ((state.target == 1f) != open) break
+                            when (panelIntent(open, dx, distance.y, slop)) {
+                                PanelIntent.Reject -> break
+                                PanelIntent.Wait -> if (!change.pressed) break else continue
+                                PanelIntent.Claim -> Unit
                             }
-                            // Reject a wrong-way or diagonal start permanently, even if it later reverses.
-                            if (abs(dx) <= abs(distance.y) * 2f || (dx > 0f) == open) break
-                            initial = fraction
+                            initial = motion.value
                             state.beginDrag(open)
                             claimed = true
                         } else if (!state.dragging) break
@@ -150,25 +166,28 @@ internal fun SessionNavigator(
             }
         }
         Box(Modifier.fillMaxSize().then(gesture)) {
+            val panelShape = remember { RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp) }
+            val scrim = MaterialTheme.colorScheme.scrim
             if (visible) Box(Modifier.width(width).fillMaxHeight()
                 .semantics {
                     paneTitle = pane
                     dismiss { state.settle(false); true }
                 }
                 .graphicsLayer {
-                    translationX = direction * (progress - 1f) * widthPx
-                    shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp)
+                    translationX = direction * (motion.value - 1f) * widthPx
+                    shape = panelShape
                     clip = true
                 }) { sidebar() }
             // Native glyph scale and viewport dimensions stay constant throughout the animation.
             Box(Modifier.fillMaxSize().graphicsLayer {
+                val progress = motion.value
                 translationX = direction * widthPx * progress
                 shape = RoundedCornerShape((20f * progress).dp)
                 clip = progress > 0f
             }) {
                 Box(if (visible) Modifier.clearAndSetSemantics {}.onPreviewKeyEvent { true } else Modifier) { content() }
                 if (visible) Box(Modifier.fillMaxSize()
-                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = .3f * progress))
+                    .drawBehind { drawRect(scrim, alpha = .3f * motion.value) }
                     .clickable(onClickLabel = dismissLabel, role = Role.Button) { state.settle(false) })
             }
         }

@@ -114,6 +114,28 @@ unclassified frames. No listener reports were lost. These are app-window
 deadline misses, not compositor drop counts. Both builds missed most deadlines
 on this emulator; these results do not establish smoothness on a phone.
 
+## Runbook checkpoint on the same Android test design
+
+[CI 86](https://github.com/AQSAMA/FAndroidTerminal/actions/runs/49942374669/job/153933664737)
+paired the pinned base with `4160afe` on its own fresh AVD. Compare the two
+columns within this run only. The four trial arms finished. The later functional
+suite failed the CI-only screen capture pipe and a Back check. The workload
+starts inside the full terminal, not at Runbook launch. It does not measure
+time to first task, nor can it establish that one design is better.
+
+| Response, including PixelCopy | Per side | Main median / p95 ms | Runbook checkpoint median / p95 ms |
+| --- | ---: | ---: | ---: |
+| New shell → synthetic output | 20 | 645.7 / 847.0 | 642.5 / 978.3 |
+| Hardware key echo | 20 | 92.6 / 102.9 | 60.9 / 96.1 |
+| InputConnection commit echo | 20 | 87.3 / 95.3 | 52.2 / 62.0 |
+| Readback component in echo tests | 40 | 54.3 / 63.4 | 26.6 / 52.4 |
+| Ctrl+Tab with IME | 20 | 107.4 / 118.6 | 116.6 / 165.4 |
+
+New-shell p95 and Ctrl+Tab regressed. Readback cost differed substantially.
+Unprobed burst-typing windows missed 259/264 vs 232/250 deadlines; IME
+windows missed 164/168 vs 172/179. This is poor frame pacing on both Debug
+builds, not proof of phone responsiveness or a whole-app multiple.
+
 ### Android acceptance still required
 
 Use [the phone checklist](phone-acceptance.md). Compare the same build type, device,

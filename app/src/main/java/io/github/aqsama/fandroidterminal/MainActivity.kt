@@ -61,6 +61,28 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // A hardware Back delivered to a terminal's native input connection must
+    // use the same route stack as a system gesture. Let an open IME, modal
+    // window or the system at the root handle its own Back instead.
+    private var backDown: Int? = null
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.keyCode != android.view.KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            val ime = androidx.core.view.ViewCompat.getRootWindowInsets(window.decorView)
+                ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())
+            backDown = if (ime == false && hasWindowFocus() && onBackPressedDispatcher.hasEnabledCallbacks())
+                event.deviceId else null
+        }
+        if (event.deviceId != backDown) return super.dispatchKeyEvent(event)
+        if (event.action == android.view.KeyEvent.ACTION_UP) {
+            backDown = null
+            if (!event.isCanceled && hasWindowFocus() && onBackPressedDispatcher.hasEnabledCallbacks()) {
+                onBackPressedDispatcher.onBackPressed()
+            }
+        }
+        return true
+    }
+
     private fun register(ticket: WorkspaceLink.Ticket<TerminalService>): WorkspaceLink.Registration<ServiceConnection> {
         val callback = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName, binder: IBinder) {

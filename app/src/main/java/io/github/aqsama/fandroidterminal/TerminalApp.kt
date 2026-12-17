@@ -87,6 +87,7 @@ fun TerminalApp(service: TerminalService?, workspace: WorkspaceState, preference
         onPauseOrDispose { view.keepScreenOn = false }
     }
     StartupEffect(service, controller, workspace)
+    ReceiptEffect(workspace.runbook, service, controller, sessions)
 
     // Back: overlay → drawer → text selection → previous screen → system Back at Runbook.
     val clearingSelection = screen == Screen.Terminal && selection?.isSelectionActive == true

@@ -42,6 +42,25 @@ internal class NotebookCellCommand(private val command: String, private val argu
         require(validCell(command) && validCellArgument(argument)) { "Invalid runbook input" }
     }
 
+    private companion object {
+        val secret by lazy {
+            javax.crypto.spec.SecretKeySpec(ByteArray(32).also(java.security.SecureRandom()::nextBytes), "HmacSHA256")
+        }
+    }
+
+    /** Repeated submissions match even after the Activity is removed and recreated.
+     * No command, input or deterministic digest needs to outlive the service. */
+    fun taskToken(guest: String?, folder: String?): ByteArray {
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        mac.init(secret)
+        for (part in listOf(guest.orEmpty(), folder ?: if (guest == null) "" else "/root", command, argument)) {
+            val encoded = part.toByteArray()
+            mac.update(java.nio.ByteBuffer.allocate(4).putInt(encoded.size).array())
+            mac.update(encoded)
+        }
+        return mac.doFinal()
+    }
+
     private fun argv(shell: String) = listOf(shell, "-c", command, "runbook", argument)
 
     fun android(home: File, cache: File): ShellSpec {

@@ -34,7 +34,7 @@ internal class ResultShelf {
     }
 }
 
-/** No title matching, no shell output parsing and no auto-close on status changes. */
+/** A matching, unarchived, exited session with a final preview is necessary, never consent on its own. */
 internal fun terminalReceipt(owner: TerminalSession, item: BookCell): HeldResult? {
     if (owner.environmentId != item.guest || owner.mode.needsProvider || owner.archived) return null
     val exit = owner.status.value as? SessionStatus.Exited ?: return null
@@ -42,4 +42,6 @@ internal fun terminalReceipt(owner: TerminalSession, item: BookCell): HeldResult
     return HeldResult(owner.id, item, exit.code, preview.text.trimEnd('\r', '\n'), preview.truncated)
 }
 
-internal data class BookDraft(val guest: String, val workspace: String, val recovery: Boolean)
+internal data class BookDraft(
+    val guest: String, val workspace: String, val recovery: Boolean, val filename: String? = null,
+)

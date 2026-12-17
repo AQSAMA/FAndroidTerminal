@@ -34,10 +34,11 @@ internal class NoteOutput(private val scope: CoroutineScope) : AutoCloseable {
     }
 
     /** Publish even a short command's last fragment before the exit status becomes visible. */
-    @Synchronized fun finish() {
+    @Synchronized fun finish(complete: Boolean = true) {
         val target = tail ?: return
         release()
-        latest.value = target.snapshot(end = true)
+        val final = target.snapshot(end = true)
+        latest.value = if (complete) final else final.copy(truncated = true)
     }
 
     @Synchronized override fun close() {

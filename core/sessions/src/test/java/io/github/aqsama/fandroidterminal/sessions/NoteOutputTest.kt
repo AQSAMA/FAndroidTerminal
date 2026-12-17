@@ -8,6 +8,15 @@ import org.junit.Test
 class NoteOutputTest {
     private fun NoteOutput.feed(value: String) = value.toByteArray().let { append(it, it.size) }
 
+    @Test fun aPartialReadIsNotACompleteResultEvenIfItFitsTheBuffer() = runTest {
+        val note = NoteOutput(this)
+        note.feed("prefix")
+        note.finish(complete = false)
+        note.feed("untrusted late append")
+        note.finish()
+        assertEquals(NotePreview("prefix", truncated = true), note.output.value)
+    }
+
     @Test fun decodesSplitCharactersAndControlsWithoutShowingEscapePayloads() = runTest {
         val note = NoteOutput(this)
         val stream = "أ\u001b[1;31mب🐚\u001b[0m\r\n" +

@@ -91,7 +91,7 @@ class WorkspaceController(
     fun identity(session: TerminalSession) = resources.getString(R.string.session_identity, session.title, environmentName(session))
 
     fun select(session: TerminalSession) {
-        service?.sessions?.archive(session.id, false)
+        archive(session, false)
         selectedId = session.id
         overlay = null
         navigator.home()
@@ -110,7 +110,9 @@ class WorkspaceController(
         }
         val index = peers.indexOfFirst { it === source }
         if (index >= 0 && peers.size > 1) {
-            selectedId = peers[Math.floorMod(index + step % peers.size, peers.size)].id
+            val next = peers[Math.floorMod(index + step % peers.size, peers.size)]
+            state.runbook.keepConsole(next.id)
+            selectedId = next.id
         }
     }
 
@@ -197,7 +199,10 @@ class WorkspaceController(
         }
     }
 
-    fun archive(session: TerminalSession, archived: Boolean) { service?.sessions?.archive(session.id, archived) }
+    fun archive(session: TerminalSession, archived: Boolean) {
+        state.runbook.keepConsole(session.id)
+        service?.sessions?.archive(session.id, archived)
+    }
     fun close(session: TerminalSession) { service?.sessions?.remove(session.id) }
 
     /** Read plain text only. Never open a provider URI or turn a copied Intent into shell input. */

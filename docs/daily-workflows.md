@@ -31,7 +31,11 @@ terminal snippets. Loading an eligible snippet makes a new editable copy for
 this workspace; it never sends input to the active interactive shell. CLI launchers
 use a literal argument vector, not a shell script.
 
-Recent runs are temporary. Choose **Keep results and close consoles** to review
+Recent runs are temporary. For built-in Linux checks, the review offers to
+keep the result in memory and release the console only once the process exits.
+Uncheck it to keep the interactive console. Truncated output, active processes,
+a full shelf or manually opening the task console prevents automatic release.
+Custom scripts never opt in automatically. Choose **Keep results and close consoles** to review
 finished tasks in that project. Confirmation discards the selected full consoles
 and retains their bounded previews only in memory. Up to twelve previews can be
 kept. Other sessions, running processes and archived consoles stay open. Exclusive

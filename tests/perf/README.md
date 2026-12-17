@@ -81,3 +81,16 @@ No absent, failed, mixed-refresh or empty series is scored as zero. A failed
 probe or an unsupported renderer means **not measured**, not a performance result.
 Debug builds, shared host load, virtual GPU, readback and small samples limit
 inference. Do not treat these numbers as physical phone or release-build evidence.
+
+## Optional cold-process startup observation
+
+After the interaction samples for each arm, before uninstall, the same opt-in
+AVD starts only the disposable Debug launcher three times. Android's
+[initial display guidance](https://developer.android.com/topic/performance/vitals/launch-time)
+distinguishes a drawn first frame from useful content. Only successful cold
+launches of that exact Activity count. The report includes six observations per
+side or calls the comparison unavailable; it records numeric framework
+`TotalTime` only, not a screen, log or launch intent. It is not a clean-install,
+cold-file-cache, shell-ready, task-ready or physical-device result. The base
+opens a shell while Runbook loads its project surface, so the first frames
+also represent different useful work.

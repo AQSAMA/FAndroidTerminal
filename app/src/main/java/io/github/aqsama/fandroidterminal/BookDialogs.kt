@@ -30,7 +30,7 @@ private fun BookCode(value: String) {
 private fun BookRecipeTarget(guestId: String?, directory: String?, guests: List<LinuxEnvironment>): String {
     if (guestId == null) return stringResource(R.string.book_phone)
     val guest = guests.firstOrNull { it.id == guestId }
-    val label = if (guest != null) bookGuestLabel(guest, guests)
+    val label = if (guest != null) bookGuestLabel(guest, guests, verifyId = false)
         else stringResource(R.string.book_missing) + " · " + ltr(guestId.take(8))
     return label + " · " + ltr(directory ?: "/root")
 }
@@ -39,7 +39,7 @@ private fun BookRecipeTarget(guestId: String?, directory: String?, guests: List<
 internal fun BookPaperDialog(
     modal: BookPrompt, cell: BookCell, guests: List<LinuxEnvironment>, saved: List<Recipe>,
     writing: Boolean, event: (BookEvent) -> Unit, dismiss: () -> Unit, target: (String?, String?) -> Unit,
-    approve: (BookPrompt.Review) -> Unit, pick: (BookCell) -> Unit, accept: (BookPrompt.Replace) -> Unit,
+    approve: (BookPrompt.Review, Boolean) -> Unit, pick: (BookCell) -> Unit, accept: (BookPrompt.Replace) -> Unit,
     save: (String) -> Unit, remove: (Recipe) -> Unit, erase: (Recipe) -> Unit,
     release: (BookPrompt.Release) -> Unit, discard: (BookPrompt.DiscardReceipt) -> Unit,
     snippets: List<String>, receipts: List<BookResult>, revisit: (BookResult) -> Unit,
@@ -51,7 +51,10 @@ internal fun BookPaperDialog(
         }, confirmButton = { TextButton(dismiss) { Text(stringResource(R.string.cancel_label)) } })
         return
     }
+    var keepOnlyText by remember(modal) { mutableStateOf(modal is BookPrompt.Review && modal.canRetain) }
     var name by remember(modal) { mutableStateOf(cell.title) }
+    var pathRejected by remember(modal) { mutableStateOf(false) }
+    var nameRejected by remember(modal) { mutableStateOf(false) }
     var id by remember(modal) { mutableStateOf(cell.guest) }
     var path by remember(modal) { mutableStateOf(cell.directory ?: "/root") }
     val heading = when (modal) {
@@ -82,11 +85,12 @@ internal fun BookPaperDialog(
                                 TextButton({ revisit(receipt) }, Modifier.weight(1f)) {
                                     Column(Modifier.fillMaxWidth()) {
                                         Text(item.title)
-                                        Text(listOfNotNull(receipt.time, receipt.state, ltr("#" + receipt.session.take(8)))
+                                        Text(listOfNotNull(receipt.time, receipt.state,
+                                            stringResource(if (receipt.released) R.string.book_kept else R.string.book_live_console))
                                             .joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                                     }
                                 }
-                                IconButton({ removeHeld(receipt.session) }) {
+                                if (receipt.released) IconButton({ removeHeld(receipt.session) }) {
                                     Icon(painterResource(R.drawable.ic_delete), stringResource(R.string.delete_label))
                                 }
                             }
@@ -124,6 +128,13 @@ internal fun BookPaperDialog(
                         }
                         Text(stringResource(R.string.book_command), style = MaterialTheme.typography.labelLarge)
                         BookCode(modal.value.command)
+                        if (modal.canRetain) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Checkbox(keepOnlyText, { keepOnlyText = it })
+                                Text(stringResource(R.string.book_auto), Modifier.weight(1f),
+                                    style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
                         Text(stringResource(R.string.book_privacy), style = MaterialTheme.typography.bodySmall)
                     }
                     is BookPrompt.Replace -> Text(stringResource(R.string.book_discard_hint))
@@ -133,9 +144,12 @@ internal fun BookPaperDialog(
                         BookCode(modal.item.command)
                     }
                     BookPrompt.Save -> {
-                        OutlinedTextField(name, { if (it.length <= 60) name = it },
+                        OutlinedTextField(name, { nameRejected = it.length > 60; if (!nameRejected) name = it },
                             Modifier.fillMaxWidth().testTag("book-name"), singleLine = true, enabled = enabled,
+                            isError = nameRejected || name.length > 60,
                             label = { Text(stringResource(R.string.book_title)) })
+                        if (nameRejected || name.length > 60) Text(stringResource(R.string.book_long_name),
+                            color = MaterialTheme.colorScheme.error)
                         Text(BookRecipeTarget(cell.guest, cell.directory, guests))
                         BookCode(cell.command)
                         Text(stringResource(R.string.book_save_hint))
@@ -151,7 +165,7 @@ internal fun BookPaperDialog(
                     BookPrompt.Target -> {
                         @Composable fun choice(key: String?, label: String) {
                             val select: () -> Unit = {
-                                if (key != id) { id = key; path = "/root" }
+                                if (key != id) { id = key; path = "/root"; pathRejected = false }
                             }
                             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                 RadioButton(id == key, select)
@@ -160,11 +174,11 @@ internal fun BookPaperDialog(
                         }
                         choice(null, stringResource(R.string.book_phone))
                         guests.filter { it.ready }.forEach { choice(it.id, bookGuestLabel(it, guests)) }
-                        if (id != null) OutlinedTextField(path, { if (it.length <= 4096) path = it },
+                        if (id != null) OutlinedTextField(path, { pathRejected = it.length > 4096; if (!pathRejected) path = it },
                             Modifier.fillMaxWidth(), singleLine = true,
                             textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
                             label = { Text(stringResource(R.string.book_arg_path)) },
-                            supportingText = { Text(stringResource(R.string.book_folder_hint)) })
+                            isError = pathRejected, supportingText = { Text(stringResource(if (pathRejected) R.string.book_long_path else R.string.book_folder_hint)) })
                         HorizontalDivider()
                         TextButton({ event(BookEvent.Linux) }) { Text(stringResource(R.string.book_workspace)) }
                         TextButton({ event(BookEvent.Vm) }) { Text(stringResource(R.string.book_vm)) }
@@ -180,18 +194,18 @@ internal fun BookPaperDialog(
                 is BookPrompt.DiscardReceipt -> TextButton({ discard(modal) }, enabled = enabled) {
                     Text(stringResource(R.string.delete_label), color = MaterialTheme.colorScheme.error)
                 }
-                is BookPrompt.Review -> Button({ approve(modal) }, Modifier.testTag("runbook-confirm")) {
+                is BookPrompt.Review -> Button({ approve(modal, keepOnlyText) }, Modifier.testTag("runbook-confirm")) {
                     Text(stringResource(R.string.book_confirm_run))
                 }
                 is BookPrompt.Remove -> TextButton({ erase(modal.item) }, enabled = enabled) {
                     Text(stringResource(R.string.delete_label), color = MaterialTheme.colorScheme.error)
                 }
                 is BookPrompt.Replace -> TextButton({ accept(modal) }) { Text(stringResource(R.string.book_replace)) }
-                BookPrompt.Save -> Button({ save(name.trim()) }, enabled = enabled && name.isNotBlank() && validCellArgument(name)) {
+                BookPrompt.Save -> Button({ save(name.trim()) }, enabled = enabled && !nameRejected && name.length <= 60 && name.isNotBlank() && validCellArgument(name)) {
                     Text(stringResource(R.string.save_label))
                 }
                 BookPrompt.Target -> Button({ target(id, if (id == null) null else path) },
-                    enabled = id == null || guests.any { it.id == id && it.ready } && path.startsWith('/') &&
+                    enabled = id == null || !pathRejected && guests.any { it.id == id && it.ready } && path.startsWith('/') &&
                         validCellArgument(path) && path.split('/').none { it == "." || it == ".." }) {
                     Text(stringResource(R.string.book_choose))
                 }
@@ -239,16 +253,28 @@ internal fun BookLibrary(
         }
         items(recipes, key = { it.id }) { recipe ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                TextButton({ pick(recipe.asCell()) }, Modifier.weight(1f)) {
-                    Column(Modifier.fillMaxWidth()) {
-                        Text(recipe.title, style = MaterialTheme.typography.titleSmall)
-                        Text(BookRecipeTarget(recipe.guest, recipe.directory, guests),
-                            style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(recipe.command, style = style, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Box {
+                    var options by remember(recipe.id) { mutableStateOf(false) }
+                    IconButton({ options = true }) {
+                        Icon(painterResource(R.drawable.ic_more), stringResource(R.string.book_options),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                    }
+                    DropdownMenu(expanded = options, onDismissRequest = { options = false }) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.delete_label)) },
+                            onClick = { options = false; remove(recipe) })
                     }
                 }
-                IconButton({ remove(recipe) }) {
-                    Icon(painterResource(R.drawable.ic_delete), stringResource(R.string.delete_label))
+                TextButton({ pick(recipe.asCell()) }, Modifier.weight(1f)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(recipe.title, style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface)
+                        Text(BookRecipeTarget(recipe.guest, recipe.directory, guests),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(recipe.command, style = style, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurface)
+                    }
+                    Text(stringResource(R.string.book_load_short), style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
@@ -260,7 +286,9 @@ internal fun BookLibrary(
         }
         items(filtered) { item ->
             TextButton({ pick(item) }, Modifier.fillMaxWidth()) {
-                Text(item.command, Modifier.fillMaxWidth(), style = style, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(item.command, Modifier.weight(1f), style = style, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurface)
+                Text(stringResource(R.string.book_load_short), style = MaterialTheme.typography.labelMedium)
             }
         }
         if (snippets.size != reusable.size) item {

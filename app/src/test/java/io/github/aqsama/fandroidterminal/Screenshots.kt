@@ -437,7 +437,7 @@ class Screenshots {
             baseline = "fun main() = println(\"Hello\")"
             text = "fun main() = println(\"Folio\")"
             files.conflict = true
-        } }, problem = "File changed outside the editor", reload = {})
+        } }, problem = "File changed outside the editor", compare = {}, reload = {})
     }
     @Test fun bookStart() = shot("60-runbook-start", dark = false) {
         RunbookPage(BookPage(BookCell("Scratchpad"), "Android shell", canRun = false))
@@ -449,15 +449,15 @@ class Screenshots {
         RunbookPage(BookPage(cell, "Android shell", result,
             projects = listOf(BookCell("Debian Work", guest = "d1", directory = "/root/app"))))
     }
-    private fun projectCell() = BookCell("Repository status", "git status --short --branch", guest = "d1", directory = "/root/app")
+    private fun projectCell() = BookCell("Repository status", STATUS_CELL, guest = "d1", directory = "/root/app")
     @Test fun bookChain() = shot("62-runbook-project") {
         val cell = projectCell()
         RunbookPage(BookPage(cell, "Debian Work", saved = listOf(cell)))
     }
     @Test fun bookLinux() = shot("63-runbook-linux") {
         val cell = projectCell()
-        val result = BookResult("example", cell, stringResource(R.string.book_success), "## main\n M main.kt\n?? src/notes.txt", false, true, false)
-        RunbookPage(BookPage(cell, "Debian Work", result, saved = listOf(cell), occupied = true, heldCount = 1))
+        val result = BookResult("example", cell, stringResource(R.string.book_success), "## main\n M main.kt\n?? src/notes.txt", false, true, false, released = true)
+        RunbookPage(BookPage(cell, "Debian Work", result, saved = listOf(cell), keptCount = 1))
     }
     @Config(qualifiers = "ar-w320dp-h640dp-xhdpi")
     @Test fun bookArabic() = shot("64-runbook-arabic", rtl = true) {
@@ -465,9 +465,9 @@ class Screenshots {
     }
     @Test fun bookDiff() = shot("65-runbook-diff") {
         val previous = BookResult("git", projectCell(), stringResource(R.string.book_success), "## main", false, true, false)
-        val cell = projectCell().copy(title = "Summarize changes", command = "git diff --stat")
-        val result = BookResult("diff", cell, stringResource(R.string.book_success), " main.kt | 4 ++--\n 1 file changed, 2 insertions(+), 2 deletions(-)", false, true, false)
-        RunbookPage(BookPage(cell, "Debian Work", result, saved = listOf(projectCell()), previous = listOf(previous), occupied = true, heldCount = 2))
+        val cell = projectCell().copy(title = "Unstaged changes", command = CHANGES_CELL)
+        val result = BookResult("diff", cell, stringResource(R.string.book_success), " main.kt | 4 ++--\n 1 file changed, 2 insertions(+), 2 deletions(-)", false, true, false, released = true)
+        RunbookPage(BookPage(cell, "Debian Work", result, saved = listOf(projectCell()), previous = listOf(previous), keptCount = 2))
     }
 
     @Test fun bookPrevious() = shot("66-runbook-edits", dark = false) {
@@ -502,7 +502,7 @@ class Screenshots {
         val result = BookResult("example", cell, stringResource(R.string.book_success),
             "## main\n M main.kt\n?? src/notes.txt", false, true, false, exitCode = 0, time = "10:09", released = true)
         RunbookPage(BookPage(cell, "Debian Work", result, saved = listOf(cell),
-            keptCount = 1, drafts = listOf(BookDraft("d1", "Debian Work", false))))
+            keptCount = 1, drafts = listOf(BookDraft("d1", "Debian Work", false, "config.ini"))))
     }
     @Test fun activeRun() = shot("72-active-run", dark = false) {
         val cell = projectCell().copy(title = "Run tests", command = "python3 -m unittest")
