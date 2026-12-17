@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pkg_shelf_hint">You can return to these checks after using the terminal. They stay in memory for this view until the workspace or terminal service restarts. Nothing runs automatically.</string>
+    <string name="pkg_shelf_switch">Switch to the selection in %1$s (%2$d)</string>
+    <string name="pkg_shelf_read">Packages may have changed. Read the local list again before reviewing changes.</string>
+    <string name="pkg_shelf_changed">The list changed. Deselect the affected packages and choose them again.</string>
+    <string name="pkg_shelf_reselect">Status changed · select again</string>
+</resources>

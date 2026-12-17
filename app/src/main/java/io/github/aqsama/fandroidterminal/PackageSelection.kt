@@ -10,6 +10,7 @@ import io.github.aqsama.fandroidterminal.runtime.linux.GuestPackage
  */
 internal fun selectedRows(
     keys: Collection<String>,
+    checks: Map<String, PackageCheck> = emptyMap(),
     catalog: (String) -> List<GuestPackage>,
 ): Map<String, GuestPackage> {
     if (keys.isEmpty()) return emptyMap()
@@ -19,7 +20,10 @@ internal fun selectedRows(
         for (row in catalog(id)) {
             val matches = wanted[row.name] ?: continue
             for (key in matches) {
-                if (':' !in key || key.substringAfter(':') == row.architecture) result.putIfAbsent(key, row)
+                // apk and apt's "all" have unqualified action names, but checks still
+                // belong to the architecture the user actually saw.
+                val arch = checks[key]?.architecture ?: key.substringAfter(':', "")
+                if (arch.isEmpty() || arch == row.architecture) result.putIfAbsent(key, row)
             }
             if (matches.all { it in result }) wanted.remove(row.name)
             if (wanted.isEmpty()) break

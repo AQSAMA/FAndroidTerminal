@@ -22,6 +22,12 @@ enum class AppTheme { System, Light, Dark }
 enum class BellMode { Off, Vibrate, Flash }
 enum class AccentSource { Terminal, Custom, Wallpaper }
 
+internal const val DEFAULT_STARTUP = "Runbook"
+internal val startupTargets = setOf(DEFAULT_STARTUP, "Android", "Sessions", "Environments")
+
+internal fun validStartup(value: String) =
+    value in startupTargets || runCatching { UUID.fromString(value).toString() == value }.getOrDefault(false)
+
 /** Live workspace settings. Initial load and portable restore share one typed, non-destructive decoder. */
 class Preferences(context: Context) {
     private val store = context.getSharedPreferences("workspace", Context.MODE_PRIVATE)
@@ -41,7 +47,7 @@ class Preferences(context: Context) {
     var hapticKeys by mutableStateOf(true); private set
     var confirmMultilinePaste by mutableStateOf(true); private set
     var bell by mutableStateOf(BellMode.Vibrate); private set
-    var startup by mutableStateOf("Android"); private set
+    var startup by mutableStateOf(DEFAULT_STARTUP); private set
     var keys by mutableStateOf(QuickKeyLayout.DEFAULT); private set
     var snippets by mutableStateOf(""); private set
     var launchers by mutableStateOf(emptyList<CliLauncher>()); private set
@@ -76,7 +82,8 @@ class Preferences(context: Context) {
         hapticKeys = flag("hapticKeys", true)
         confirmMultilinePaste = flag("confirmPaste", true)
         bell = enumOr(text("bell"), BellMode.Vibrate)
-        startup = text("startup")?.takeIf(::validStartup) ?: "Android"
+        // Older releases only wrote this key on explicit selection or backup restore.
+        startup = text("startup")?.takeIf(::validStartup) ?: DEFAULT_STARTUP
         keys = runCatching { QuickKeyLayout.parse(text("keys") ?: QuickKeyLayout.DEFAULT).encode() }
             .getOrDefault(QuickKeyLayout.DEFAULT)
         snippets = text("snippets").orEmpty()
@@ -239,10 +246,6 @@ class Preferences(context: Context) {
 
     private fun validDirectory(path: String) =
         path.startsWith('/') && path.length <= 4096 && path.none(Char::isISOControl)
-
-    private fun validStartup(value: String) =
-        value in listOf("Android", "Environments", "Sessions") ||
-            runCatching { UUID.fromString(value).toString() == value }.getOrDefault(false)
 }
 
 private inline fun <reified T : Enum<T>> enumOr(value: String?, fallback: T): T =

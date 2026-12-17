@@ -75,6 +75,17 @@ class PairedTerminalPerformanceTest {
             check(app.bindService(Intent(app, TerminalService::class.java), connection, Context.BIND_AUTO_CREATE))
             worker.start()
             try {
+                // Both revisions use the real launcher. Newer builds require the visible
+                // Runbook action; the baseline opens its first shell without a tap.
+                await("focused launch surface") {
+                    ::owner.isInitialized && decor.hasWindowFocus() &&
+                        (find("runbook-terminal") != null || find("terminal-viewport") != null)
+                }
+                main { find("runbook-terminal") }?.let { entry ->
+                    check(owner.sessions.sessions.value.isEmpty()) { "Unexpected automatic session on Runbook" }
+                    tap(entry)
+                    await("leaving Runbook") { find("runbook-terminal") == null }
+                }
                 await("focused Android shell") {
                     ::owner.isInitialized && decor.hasWindowFocus() &&
                         owner.sessions.sessions.value.singleOrNull()?.status?.value == SessionStatus.Running &&

@@ -90,7 +90,7 @@ class TerminalResizeUiTest {
             assertEquals(0, preferences.accentHue)
             assertEquals(90, preferences.accentChroma)
             assertEquals("TonalSpot", preferences.paletteStyle)
-            assertEquals("Android", preferences.startup)
+            assertEquals("Runbook", preferences.startup)
             assertTrue(preferences.hapticKeys)
             assertTrue(preferences.confirmMultilinePaste)
             assertEquals(io.github.aqsama.fandroidterminal.runtime.QuickKeyLayout.DEFAULT, preferences.keys)

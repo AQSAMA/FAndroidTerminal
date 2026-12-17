@@ -73,7 +73,7 @@ internal fun PackageSearchBar(
 @Composable
 internal fun PackageCatalogHeader(
     guest: LinuxEnvironment, owners: Int, archived: Int, readAt: Long?, refreshedAt: Long?,
-    matches: Int?, busy: Boolean, showUpdates: Boolean, onAction: (PackageCatalogAction) -> Unit,
+    matches: Int?, busy: Boolean, showUpdates: Boolean, needsRead: Boolean = false, onAction: (PackageCatalogAction) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val image = LinuxImages.get(guest.distribution)
@@ -124,6 +124,7 @@ internal fun PackageCatalogHeader(
                 }
             } else {
                 if (readAt == null) SettingsHint(stringResource(R.string.pkg_local_help))
+                else if (needsRead) SettingsHint(stringResource(R.string.pkg_shelf_read))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton({ onAction(PackageCatalogAction.Read) }, enabled = !busy) {
                         Text(stringResource(R.string.pkg_local))

@@ -1,7 +1,13 @@
 # FAndroidTerminal
 
-A native Android terminal with persistent Linux workspaces and a separate Linux VM.
-Start in a real Android shell. Tap the terminal or the keyboard button for full-height input;
+Run a one-off Android check, repeat a project command, or drop into a full
+terminal. **Runbook** opens by default without launching a process. Choose a
+workspace and folder, load a command, then review its target and input before
+you run it. Results stay beside the command; return to a previous run, copy
+a text preview or open its actual console. Save a task explicitly to reuse
+it across launches. Saved startup preferences still apply.
+
+**Terminal** opens the ordinary shell directly. Tap it or the keyboard button for full-height input;
 choose **Focus mode** from session actions to keep that layout when the keyboard closes. Tap the session
 name to open the searchable **Sessions** list. **+** opens another ordinary shell in the same
 environment. Hold it, or use **New** in **Sessions**,

@@ -41,6 +41,7 @@ internal fun WorkspaceSidebar(
     launchers: List<CliLauncher> = emptyList(), launchTool: (CliLauncher) -> Unit = {}, commands: () -> Unit,
     recent: List<String> = emptyList(), chooseEnvironment: (() -> Unit)? = null,
     compact: Boolean = false, canOpen: Boolean = true, close: (() -> Unit)? = null, toolsInitiallyOpen: Boolean = false,
+    toolsScope: BookScope? = null,
 ) {
     val entries = sessions.map { session -> key(session.id) { session.listEntry() } }
     WorkspaceSidebarContent(
@@ -49,6 +50,7 @@ internal fun WorkspaceSidebar(
         action = { id, command -> sessions.firstOrNull { it.id == id }?.let { action(it, command) } },
         newSession = newSession, launchers = launchers, launchTool = launchTool, commands = commands,
         recent = recent, chooseEnvironment = chooseEnvironment, compact = compact, canOpen = canOpen, close = close, toolsInitiallyOpen = toolsInitiallyOpen,
+        toolsScope = toolsScope,
     )
 }
 
@@ -61,6 +63,7 @@ internal fun WorkspaceSidebarContent(
     archivedInitiallyExpanded: Boolean = false, commands: () -> Unit = {}, toolsInitiallyOpen: Boolean = false,
     recent: List<String> = emptyList(), chooseEnvironment: (() -> Unit)? = null,
     compact: Boolean = false, canOpen: Boolean = true, close: (() -> Unit)? = null,
+    toolsScope: BookScope? = null,
 ) {
     var tools by rememberSaveable(toolsInitiallyOpen) { mutableStateOf(toolsInitiallyOpen) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -92,7 +95,7 @@ internal fun WorkspaceSidebarContent(
             }
         }
         if (tools) {
-            val target = sessions.firstOrNull { it.id == selectedId }?.environmentId
+            val target = if (toolsScope == null) sessions.firstOrNull { it.id == selectedId }?.environmentId else toolsScope.guest
             Column(Modifier.weight(1f).padding(horizontal = side, vertical = 5.dp)) {
                 Switchboard(sessions, target, ::route, { focus.clearFocus(); commands() },
                     environments, toolsPage = screen, launchers = launchers,

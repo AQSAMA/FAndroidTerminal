@@ -7,6 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import io.github.aqsama.fandroidterminal.runtime.ExecutionMode
 import io.github.aqsama.fandroidterminal.sessions.TerminalService
 import io.github.aqsama.fandroidterminal.sessions.SessionManager
 import io.github.aqsama.fandroidterminal.sessions.SessionStatus
@@ -29,6 +30,14 @@ class SessionUiTest {
     @Before fun waitForFocusedRunningTerminal() {
         previousHardwareIme = shellSetting("settings get secure show_ime_with_hard_keyboard")
         shellSetting("settings put secure show_ime_with_hard_keyboard 1")
+        val entry = hasTestTag("runbook-terminal")
+        rule.waitUntil(10_000) {
+            rule.activity.window.decorView.hasWindowFocus() &&
+                rule.onAllNodes((entry and isEnabled()) or hasTestTag("terminal-viewport")).fetchSemanticsNodes().isNotEmpty()
+        }
+        if (rule.onAllNodes(entry).fetchSemanticsNodes().isNotEmpty()) {
+            rule.onNode(entry).assertIsDisplayed().performClick()
+        }
         rule.waitUntil(10000) {
             rule.activity.window.decorView.hasWindowFocus() && rule.onAllNodes(hasTestTag("terminal-viewport")).fetchSemanticsNodes().isNotEmpty()
         }
@@ -253,6 +262,25 @@ class SessionUiTest {
         } finally {
             scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
             io.github.aqsama.fandroidterminal.runtime.linux.EnvironmentFiles.deleteTree(root.toFile())
+        }
+    }
+
+    @Test fun backReturnsToRunbookWithoutClosingTheAndroidShell() {
+        withRunningSession { service, first ->
+            assertEquals(ExecutionMode.Android, first.mode)
+            org.junit.Assert.assertNull(first.environmentId)
+            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            rule.onNodeWithTag("runbook-terminal").assertIsDisplayed()
+            rule.onNodeWithTag("terminal-viewport").assertDoesNotExist()
+            rule.onNodeWithContentDescription(rule.activity.getString(R.string.tools_label)).performClick()
+            rule.onNodeWithContentDescription(rule.activity.getString(R.string.find_tools_only)).assertIsDisplayed()
+            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            rule.onNodeWithTag("runbook-terminal").assertIsDisplayed().performClick()
+            rule.onNodeWithTag("terminal-viewport").assertIsDisplayed()
+            rule.runOnIdle {
+                org.junit.Assert.assertSame(first, service.sessions.sessions.value.single())
+                assertEquals(SessionStatus.Running, first.status.value)
+            }
         }
     }
 

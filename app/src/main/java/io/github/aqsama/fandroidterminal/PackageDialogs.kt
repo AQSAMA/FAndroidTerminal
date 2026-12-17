@@ -103,21 +103,26 @@ internal fun PackageNamesDialog(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PackageBasket(
-    selection: List<String>, guests: Map<String, LinuxEnvironment>, snapshots: Map<String, EnvironmentManager.PackageSnapshot>,
-    owners: Map<String, Int>, busy: Boolean, dismiss: () -> Unit, remove: (String) -> Unit,
-    manageSessions: (String) -> Unit, review: (PackagePlan) -> Unit, failure: (String) -> Unit,
+    checks: Map<String, PackageCheck>, guests: Map<String, LinuxEnvironment>, snapshots: Map<String, EnvironmentManager.PackageSnapshot>,
+    owners: Map<String, Int>, busy: Boolean, needsRead: Set<String>, dismiss: () -> Unit, remove: (String) -> Unit,
+    manageSessions: (String) -> Unit, read: (String) -> Unit, review: (PackagePlan) -> Unit, failure: (String) -> Unit,
 ) {
     // Only resolve rows while inspecting the selection. Do not let a previous lookup
     // enable an action while the next snapshot or selection is still being checked.
-    val lookup = remember(selection, snapshots) { mutableStateOf<Map<String, GuestPackage>?>(null) }
+    val selection = checks.keys.toList()
+    val lookup = remember(checks, snapshots) { mutableStateOf<Map<String, GuestPackage>?>(null) }
     LaunchedEffect(lookup) {
         lookup.value = withContext(Dispatchers.Default) {
-            selectedRows(selection) { snapshots[it]?.packages.orEmpty() }
+            selectedRows(selection, checks) { snapshots[it]?.packages.orEmpty() }
         }
     }
     val rows = lookup.value
     val grouped = selection.groupBy { it.substringBefore('|') }
-    val options = rows?.let { PackagePlan.options(selection, it, guests) }.orEmpty()
+    val changed = rows.orEmpty().filter { (key, row) ->
+        val guest = guests[key.substringBefore('|')]
+        guest != null && !checks.getValue(key).matches(guest, row)
+    }.keys
+    val options = rows?.takeIf { changed.isEmpty() }?.let { PackagePlan.options(selection, it, guests) }.orEmpty()
     val context = LocalContext.current
     val copyLabel = stringResource(R.string.packages_title)
     val failed = stringResource(R.string.boundary_failed)
@@ -140,8 +145,10 @@ internal fun PackageBasket(
     }
     PackageWindow(stringResource(R.string.package_selected_count, selection.size), dismiss) {
         item {
+            SettingsHint(stringResource(R.string.pkg_shelf_hint))
             when {
                 rows == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                changed.isNotEmpty() -> Text(stringResource(R.string.pkg_shelf_changed), color = MaterialTheme.colorScheme.error)
                 options.isEmpty() -> Text(stringResource(R.string.pkg_missing), color = MaterialTheme.colorScheme.error)
                 else -> {
                     if (selection.any { key ->
@@ -155,7 +162,8 @@ internal fun PackageBasket(
                                 PackageIntent.Install -> R.string.package_review_install
                                 else -> R.string.pkg_update_count
                             }
-                            OutlinedButton({ review(plan) }, enabled = plan.available(guests, owners.keys, busy),
+                            OutlinedButton({ review(plan) }, enabled = plan.groups.keys.none { it in needsRead } &&
+                                plan.available(guests, owners.keys, busy),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = if (removePackages)
                                     MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)) {
                                 Text(stringResource(label, plan.count))
@@ -174,9 +182,13 @@ internal fun PackageBasket(
                 HorizontalDivider()
                 Text(guests[id]?.name ?: stringResource(R.string.package_target_unavailable),
                     Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium)
-                owners[id]?.let { count ->
+                val count = owners[id]
+                if (count != null) {
                     SettingsHint(stringResource(R.string.package_close_sessions))
                     TextButton({ manageSessions(id) }) { Text(reviewSessionLabel(count)) }
+                } else if (id in needsRead && id in guests) {
+                    SettingsHint(stringResource(R.string.pkg_shelf_read))
+                    FilledTonalButton({ read(id) }, enabled = !busy) { Text(stringResource(R.string.pkg_local)) }
                 }
             }
             items(names, key = { it }) { key ->
@@ -189,6 +201,8 @@ internal fun PackageBasket(
                         if (row != null) SettingsHint(stringResource(R.string.package_versions,
                             ltr(row.installed ?: "—"), ltr(row.candidate ?: "—")))
                         else if (rows != null) SettingsHint(stringResource(R.string.lab_unavailable))
+                        if (key in changed) Text(stringResource(R.string.pkg_shelf_reselect),
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
                     }
                     IconButton({ remove(key) }) {
                         Icon(painterResource(R.drawable.ic_close), stringResource(R.string.pkg_remove_item, ltr(name)))

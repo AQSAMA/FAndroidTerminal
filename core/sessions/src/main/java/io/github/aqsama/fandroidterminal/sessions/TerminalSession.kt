@@ -31,6 +31,7 @@ class TerminalSession internal constructor(
     title: String,
     val environmentId: String? = null,
     val mode: ExecutionMode = if (environmentId == null) ExecutionMode.Android else ExecutionMode.PRoot,
+    notebook: Boolean = false,
 ) : AutoCloseable {
     val id = UUID.randomUUID().toString()
     var executionIdentity by mutableStateOf(mode.identity)
@@ -40,6 +41,12 @@ class TerminalSession internal constructor(
 
     private val closed = AtomicBoolean()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val notes = if (notebook) NoteOutput(scope + Dispatchers.Default) else null
+    /** A recent plain-text excerpt only for explicitly reviewed task sessions. */
+    val noteOutput: StateFlow<NotePreview>? get() = notes?.output
+
+    /** Called after observing terminal completion; avoid a stale lifecycle collector tick. */
+    fun finalNotePreview(): NotePreview? = notes?.output?.value
     // Reaping must not be cancelled with the terminal's data workers.
     private val process = SessionProcess(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
     private val keyboard = TerminalInput()
@@ -92,6 +99,7 @@ class TerminalSession internal constructor(
         synchronized(terminalLock) {
             outputFinished = true
             if (!closed.get() && state.value !is SessionStatus.Failed) {
+                notes?.finish()
                 emulator.writeInput("\r\n[Session finished: $code]\r\n".toByteArray())
                 state.value = SessionStatus.Exited(code)
             }
@@ -117,6 +125,7 @@ class TerminalSession internal constructor(
             synchronized(terminalLock) {
                 if (closed.get() || outputFinished) return
                 emulator.writeInput(buffer, 0, count)
+                notes?.append(buffer, count)
             }
         }
     }
@@ -131,12 +140,14 @@ class TerminalSession internal constructor(
         if (closed.get() || state.value is SessionStatus.Failed) return
         stopInput()
         process.stop()
+        notes?.finish()
         state.value = SessionStatus.Failed(error.message ?: error.javaClass.simpleName)
         scope.cancel()
     }
 
     internal fun closeWhenReaped(release: () -> Unit) {
         if (closed.compareAndSet(false, true)) {
+            notes?.close()
             state.value = SessionStatus.Closing
             stopInput()
             scope.cancel()

@@ -7,6 +7,12 @@ The ordinary instrumentation runner excludes only that dedicated class using
 `notClass`: the paired job runs it directly with a required argument on both builds.
 Android's test report can otherwise count an unmet JUnit assumption as a failure.
 
+The raw-terminal workload starts only after Terminal opens. The candidate
+enters it from Runbook; the baseline opens an ordinary shell by default.
+Neither the Runbook launch nor time to first useful result is measured here.
+A separate functional CI test captures the app-only Runbook UI on that
+disposable emulator with a fixed text example and a checked SHA-256 answer.
+
 ## Trial design
 
 One disposable API 35 x86_64 Pixel 6 AVD runs **base, head, head, base** in order.

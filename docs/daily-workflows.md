@@ -1,8 +1,39 @@
 # Everyday terminal and Linux workflows
 
+## Make a repeatable project check
+
+On an unconfigured install, Runbook starts without a shell. Choose **Check storage**,
+then tap Play to inspect the exact command and target. Cancel does nothing.
+Confirm to run under the app UID. A result is tied to that particular run;
+editing the composer does not update an old result.
+
+For a Linux project on ARM64:
+
+1. Open **Linux workspace** to set up a native environment. Install Git using
+   **Packages** if necessary. Open or create a repository in that guest.
+2. On Runbook tap the workspace name, choose that guest and enter the absolute
+   project folder, for example `/root/app`. Select **Repository status**, check
+   the command, save it with a recognizable name, then review and run.
+3. Read the exit status and text preview. Load **Summarize changes** to check
+   the diff, revisit the earlier run, or use **Files** to inspect a changed
+   file. A command that needs input can be continued in **Open terminal**.
+   The header **Terminal** opens an ordinary shell instead. For Linux this
+   starts one at the selected folder, not an unrelated tab's current directory.
+
+Runbook uses a fresh shell for each job; it does not inherit your interactive
+shell's current directory or variables. The optional text value is one positional
+argument. In a custom command reference it as `"$1"`. Shell code can still read
+and modify files with the app's permissions. Never enter secrets in this UI.
+Only explicitly saved task names, commands, workspace IDs and folders go into
+the local, unencrypted task library. Inputs and outputs are not saved there.
+Recent runs are temporary. Close runs to discard their consoles and release
+session slots. A text preview is not a transcript: terminal formatting and
+trailing newlines are removed and only a bounded tail is shown. Truncated output
+cannot be chained. Reusing eligible text as input does not execute it.
+
 ## Start and switch a session
 
-The workbench opens in a running shell. For a notification shortcut back to
+Choose **Terminal** on Runbook. For a notification shortcut back to
 it, choose **Device → Session notifications**. Tap its name or press Ctrl+Shift+K
 for **Sessions**, a searchable list ordered by recency. A wide screen can keep that
 index beside the terminal. The return-arrow shortcut switches directly to the
@@ -45,8 +76,11 @@ A change of active session cannot silently retarget a command you’re reviewing
    next to it on a wide screen. Expand to use the full browser. Its path is the
    last folder browsed, not a path parsed from shell output. Live sessions allow
    read-only directory and small text previews when safe. From a text preview
-   you can edit a private draft before stopping any jobs. This draft lives only
-   in memory. Use **Save Android copy** to keep the edited text in a document
+   you can edit a private draft before stopping any jobs. This draft stays in memory by default. Opt into encrypted local recovery
+   for that edit to keep the last completed write in app-private storage.
+   A rapid process kill can still lose recent keystrokes. Reopen **Files** to resume
+   or delete the local copy. Recovery does not write to the guest or sync between devices.
+   Use **Save Android copy** to keep the edited text in a document
    you choose without interrupting any job. This does not change the guest file.
    Saving to the guest itself requires closing its sessions before leaving the app. If another process changed the file, save a copy or explicitly
    reload the disk version; no edits are queued for later. **New shell here**
@@ -67,7 +101,9 @@ A change of active session cannot silently retarget a command you’re reviewing
    **Read local list** uses the environment’s own metadata. **Download indexes**
    refreshes it from its repositories. Neither installs packages. Select
    packages and review the proposed installation, update or removal before
-   applying it. A preview is advisory; the repository can change. Bulk selections
+   applying it. Switching scopes retains in-memory selections, not consent to install.
+   Changing the catalog or releasing a lock can require another review.
+   A preview is advisory; the repository can change. Bulk selections
    for several environments execute separately, not as one transaction. If a
    cancel or failure leaves partial package changes, use the scoped repair action;
    the app does not delete package-manager locks.

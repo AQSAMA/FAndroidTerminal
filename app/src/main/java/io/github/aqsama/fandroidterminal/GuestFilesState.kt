@@ -204,6 +204,7 @@ internal class GuestFileWork(
 
     fun closeEditor() {
         if (state.running != null || state.androidCopy != null) return
+        draft.recovery?.forget()
         draft.path = null
         draft.baseline = ""
         draft.text = ""
@@ -224,6 +225,7 @@ internal class GuestFileWork(
         var contents = ""
         submit(R.string.ff_opening, completed = {
             if (draft.path == path && state.canonical == expected && draft.text == edits) {
+                draft.recovery?.forget()
                 draft.startEditor(path, expected, contents)
             }
         }, originalDraft = true) { guest -> contents = guest.readDraft(path, expected) }
@@ -238,7 +240,10 @@ internal class GuestFileWork(
         submit(R.string.ff_saving, reload = true, success = if (copy == null) R.string.ff_saved else R.string.ff_copied,
             completed = {
                 if (copy != null) state.form = null
-                else if (draft.path == path && draft.baseline == baseline) draft.baseline = text
+                else if (draft.path == path && draft.baseline == baseline && draft.text == text) {
+                    draft.baseline = text
+                    draft.recovery?.forget()
+                }
             }, originalDraft = copy == null) { guest ->
             if (copy == null) guest.saveDraft(path, expected, baseline, text)
             else guest.putFile(copy, text.byteInputStream())

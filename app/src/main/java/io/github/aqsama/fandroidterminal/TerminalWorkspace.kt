@@ -150,7 +150,7 @@ internal fun TerminalWorkspace(
                 manageSessions = { controller.overlay = Overlay.Owners(guest, fromFiles = true) },
                 returnToTerminal = close, editorLaunchPending = pending,
                 liveActive = controller.navigator.current == Screen.Terminal,
-                sendPath = if (selected.status.value == SessionStatus.Running && selected.mode == ExecutionMode.PRoot)
+                sendPath = if (current.entry.status == SessionStatus.Running && selected.mode == ExecutionMode.PRoot)
                     ({ path -> controller.offerPath(selected, guest, path) }) else null,
                 launchEditor = { launcher ->
                     if (controller.navigator.current == Screen.Terminal && controller.selectedId == selected.id) {

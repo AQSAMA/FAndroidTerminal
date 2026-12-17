@@ -438,4 +438,52 @@ class Screenshots {
             files.conflict = true
         } }, problem = "File changed outside the editor", reload = {})
     }
+    @Test fun bookStart() = shot("60-runbook-start", dark = false) {
+        RunbookPage(BookPage(BookCell("Scratchpad"), "Android shell", canRun = false))
+    }
+    @Test fun bookOutput() = shot("61-runbook-output", dark = false) {
+        val cell = BookCell("Check storage", "df -h .")
+        val result = BookResult("example", cell, stringResource(R.string.book_success),
+            "Filesystem   Size  Used  Free\n/data         28G    9G   19G", false, true, false)
+        RunbookPage(BookPage(cell, "Android shell", result,
+            projects = listOf(BookCell("Debian Work", guest = "d1", directory = "/root/app"))))
+    }
+    private fun projectCell() = BookCell("Repository status", "git status --short --branch", guest = "d1", directory = "/root/app")
+    @Test fun bookChain() = shot("62-runbook-project") {
+        val cell = projectCell()
+        RunbookPage(BookPage(cell, "Debian Work", saved = listOf(cell)))
+    }
+    @Test fun bookLinux() = shot("63-runbook-linux") {
+        val cell = projectCell()
+        val result = BookResult("example", cell, stringResource(R.string.book_success), "## main\n M main.kt\n?? src/notes.txt", false, true, false)
+        RunbookPage(BookPage(cell, "Debian Work", result, saved = listOf(cell)))
+    }
+    @Config(qualifiers = "ar-w320dp-h640dp-xhdpi")
+    @Test fun bookArabic() = shot("64-runbook-arabic", rtl = true) {
+        RunbookPage(BookPage(BookCell(stringResource(R.string.book_new_title)), stringResource(R.string.android_shell), canRun = false))
+    }
+    @Test fun bookDiff() = shot("65-runbook-diff") {
+        val previous = BookResult("git", projectCell(), stringResource(R.string.book_success), "## main", false, true, false)
+        val cell = projectCell().copy(title = "Summarize changes", command = "git diff --stat")
+        val result = BookResult("diff", cell, stringResource(R.string.book_success), " main.kt | 4 ++--\n 1 file changed, 2 insertions(+), 2 deletions(-)", false, true, false)
+        RunbookPage(BookPage(cell, "Debian Work", result, saved = listOf(projectCell()), previous = listOf(previous)))
+    }
+
+    @Test fun bookPrevious() = shot("66-runbook-edits", dark = false) {
+        val original = BookCell("Count words", COUNT_CELL, "Hello from Android", showsArgument = true)
+        val result = BookResult("c", original, stringResource(R.string.book_success), "3", false, true, true)
+        RunbookPage(BookPage(original.copy(argument = "Try again"), "Android shell", result))
+    }
+    @Test fun bookFailure() = shot("67-runbook-repair") {
+        val cell = projectCell()
+        val result = BookResult("task", cell, stringResource(R.string.book_failed, 127),
+            "sh: 1: git: not found", false, false, false)
+        RunbookPage(BookPage(cell, "Debian Work", result))
+    }
+    @Test fun recoveredFile() = shot("68-recovery") {
+        RecoveryGateContent("Debian Work", "/root/app/main.kt", true, R.string.recovery_unreadable, {}, {}, {})
+    }
+    @Test fun recoveredFileUnavailable() = shot("69-recovery-unreadable", dark = false) {
+        RecoveryGateContent("Debian Work", null, true, R.string.recovery_unreadable, {}, {}, {})
+    }
 }

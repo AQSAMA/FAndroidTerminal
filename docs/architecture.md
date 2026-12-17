@@ -12,8 +12,23 @@
 The app's Compose shell owns the typed back stack, destination state and confirmation
 surfaces. `core:designsystem` provides small Material 3 Expressive components.
 `Navigation` and `WorkspaceController` separate navigation and process-changing
-actions; the terminal stays the root destination. The VM owns its exit/sync flow and
+actions. Runbook owns the root; Terminal is an explicit destination. The VM owns its exit/sync flow and
 does not expose a permanent navigation rail that could bypass it.
+
+## Runbook and recovery
+
+A reviewed job opens a new ordinary PTY through the same admission check as
+a shell. One argument vector holds the reviewed script and a separate input;
+the working directory is never interpolated. There is no path to a privileged
+provider or VM through this flow. The session reader publishes coalesced,
+sanitized text snapshots (a 12,288 UTF-16 unit tail, not a second reader).
+A completed job publishes its final preview before its exit status. The owner
+and exact request, not a foreground tab or parsed prompt, identify a run.
+
+Explicit saves use a bounded private task library outside Android backup.
+Recent runs and unsaved input belong to the workspace ViewModel. Editor recovery
+is separately opt-in: a per-guest encrypted file, authenticated with a key held
+by Android Keystore. Never infer permission to write to the guest from recovery.
 
 ## Native terminal and environment data
 

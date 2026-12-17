@@ -25,7 +25,6 @@ internal class PortableSettings(private val context: Context) {
         private val keys = groups.values.flatten().toSet()
         private val flags = setOf("keepAwake", "trueBlack", "dynamicColors", "hapticKeys", "confirmPaste")
         private val ranges = mapOf("font" to 8..28, "accentHue" to 0..359, "accentChroma" to 20..90)
-        private val startupTargets = setOf("Android", "Sessions", "Environments")
         private val launcherFields = setOf("id", "name", "environmentId", "directory", "arguments")
         private const val MAX_PORTABLE_BYTES = 1024 * 1024
         private const val MAX_SNIPPET_CHARS = 16384
@@ -104,7 +103,7 @@ internal class PortableSettings(private val context: Context) {
             "appTheme" -> require(AppTheme.entries.any { it.name == value })
             "keys" -> QuickKeyLayout.parse(value)
             "snippets" -> require(value.length <= MAX_SNIPPET_CHARS)
-            "startup" -> require(value in startupTargets || runCatching { UUID.fromString(value).toString() == value }.getOrDefault(false))
+            "startup" -> require(validStartup(value))
             "launchers" -> {
                 val rows = parseLaunchers(value)
                 require(rows.length() <= MAX_LAUNCHERS)

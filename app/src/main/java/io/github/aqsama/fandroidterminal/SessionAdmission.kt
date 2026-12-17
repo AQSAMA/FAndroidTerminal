@@ -12,8 +12,10 @@ import io.github.aqsama.fandroidterminal.sessions.ExecutionAccess
 import io.github.aqsama.fandroidterminal.sessions.TerminalService
 import io.github.aqsama.fandroidterminal.sessions.TerminalSession
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 /** A regular + never silently reuses an earlier elevated authorization. A provider must
  * be explicitly chosen for each elevated session, even if the active tab uses it. */
@@ -61,11 +63,20 @@ internal class SessionAdmission(
         }
     }
 
-    suspend fun create(request: SessionLaunch): TerminalSession {
+    suspend fun create(request: SessionLaunch, cell: NotebookCellCommand? = null): TerminalSession {
+        currentCoroutineContext().ensureActive()
         validate(request)
         val id = request.environmentId
         val mode = request.mode
         val prepared: () -> TerminalSession = when {
+            cell != null -> {
+                require(request.launcher == null && !mode.needsProvider)
+                val spec = if (id == null) {
+                    require(request.directory == null)
+                    withContext(Dispatchers.IO) { cell.android(context.filesDir, context.cacheDir) }
+                } else owner.environments.launcherSpecification(cell.linux(id, request.directory))
+                fun(): TerminalSession = owner.sessions.create(id, "Runbook", spec, mode, notebook = true)
+            }
             request.launcher != null -> {
                 val launcher = request.launcher
                 val spec = owner.environments.launcherSpecification(launcher)

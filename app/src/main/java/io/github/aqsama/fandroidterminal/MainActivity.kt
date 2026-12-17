@@ -87,6 +87,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        workspace.flushDraftRecovery()
         // A document picker can stop but not destroy us. Keep the binding so its
         // result is delivered to the original operation rather than a replacement.
         link.background()

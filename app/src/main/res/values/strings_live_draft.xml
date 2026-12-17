@@ -15,7 +15,7 @@
     <string name="live_draft_memory_only">In memory only</string>
     <string name="live_draft_conflict_label">Original changed</string>
     <string name="live_draft_android_copy">Save Android copy</string>
-    <string name="live_draft_android_policy">The Android copy leaves the guest file unchanged. Save to the guest after its sessions close. Unsaved edits are lost if Android stops this app.</string>
+    <string name="live_draft_android_policy">The Android copy leaves Linux unchanged. Save to Linux once sessions close.</string>
     <string name="live_draft_android_copying">Copying to Android…</string>
     <string name="live_draft_android_saved">Copy saved to Android. This did not save changes to the guest file.</string>
     <string name="live_draft_android_failed">Could not finish saving the Android copy. Try a new name in Downloads. Your draft is still here.</string>

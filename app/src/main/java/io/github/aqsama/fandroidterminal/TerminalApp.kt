@@ -60,6 +60,9 @@ fun TerminalApp(service: TerminalService?, workspace: WorkspaceState, preference
 
     val sessions = service?.sessions?.sessions?.collectAsStateWithLifecycle()?.value.orEmpty()
     val environments = service?.environments?.environments?.collectAsStateWithLifecycle()?.value.orEmpty()
+    LaunchedEffect(workspace, environments) {
+        environments.forEach { workspace.draft(it.id).recovery?.inspect() }
+    }
     val operationError = service?.environments?.error?.collectAsStateWithLifecycle()?.value
     val selected = controller.selected(sessions)
     var selection by remember { mutableStateOf<org.connectbot.terminal.SelectionController?>(null) }
@@ -85,7 +88,7 @@ fun TerminalApp(service: TerminalService?, workspace: WorkspaceState, preference
     }
     StartupEffect(service, controller, workspace)
 
-    // Back: overlay → drawer → text selection → previous screen → system Back at terminal root.
+    // Back: overlay → drawer → text selection → previous screen → system Back at Runbook.
     val clearingSelection = screen == Screen.Terminal && selection?.isSelectionActive == true
     BackHandler(screen != Screen.Unkernel && controller.overlay == null && (clearingSelection || navigator.canGoBack)) {
         if (clearingSelection) selection?.clearSelection() else navigator.pop()
@@ -95,19 +98,80 @@ fun TerminalApp(service: TerminalService?, workspace: WorkspaceState, preference
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             // The VM owns Back while its disk is mounted. A persistent rail must not bypass
             // its confirmation and sync path, even when a foldable changes width.
-            val wide = service != null && maxWidth >= 1080.dp && screen != Screen.Unkernel && screen != Screen.Terminal
+            val wide = service != null && maxWidth >= 1080.dp &&
+                screen != Screen.Runbook && screen != Screen.Unkernel && screen != Screen.Terminal
             val drawer = remember { SessionNavigatorState() }
+            var toolsRequested by remember { mutableStateOf(false) }
+            fun openDrawer(tools: Boolean = false) {
+                toolsRequested = tools
+                scope.launch { drawer.open() }
+            }
             fun closeDrawer() { scope.launch { drawer.close() } }
-            LaunchedEffect(controller.drawerRequests) { if (controller.drawerRequests > 0 && !wide) drawer.open() }
+            val toolsScope = if (screen == Screen.Runbook) BookScope(workspace.runbook.cell?.guest, workspace.runbook.cell?.directory) else null
+            fun currentScope(): BookScope? = if (navigator.current == Screen.Runbook) {
+                BookScope(workspace.runbook.cell?.guest, workspace.runbook.cell?.directory)
+            } else null
+            fun scopeReady(owner: TerminalService, id: String?): Boolean {
+                if (id == null || owner.environments.environments.value.any { it.id == id && it.ready }) return true
+                controller.error = owner.getString(R.string.book_missing)
+                return false
+            }
+            fun openTerminal() {
+                // The Tools shortcut is not permission to resume a provider, a reviewed
+                // command, or another guest. The Sessions tab can explicitly select those.
+                if (navigator.current != screen || controller.service !== service) return
+                val owner = service ?: return
+                val book = currentScope()
+                if (book != null) {
+                    if (scopeReady(owner, book.guest)) openBookShell(controller, book.guest, book.directory)
+                    return
+                }
+                val roster = owner.sessions.sessions.value
+                val current = controller.selected(roster)
+                val guest = current?.environmentId
+                val terminal = bookShellSession(roster, guest, current)
+                if (terminal == null) {
+                    if (scopeReady(owner, guest)) controller.open(guest)
+                } else controller.select(terminal)
+            }
+            LaunchedEffect(controller.drawerRequests) { if (controller.drawerRequests > 0 && !wide) openDrawer() }
             val sidebar: @Composable () -> Unit = {
                 WorkspaceSidebar(
                     screen, service?.environments?.progress?.collectAsStateWithLifecycle()?.value?.keys.orEmpty(), sessions, environments, selected?.id,
-                    navigate = { navigator.push(it); keyboard?.hide(); closeDrawer() },
+                    toolsInitiallyOpen = !wide && toolsRequested,
+                    toolsScope = toolsScope,
+                    navigate = { target ->
+                        keyboard?.hide()
+                        closeDrawer()
+                        if (navigator.current == screen && controller.service === service) {
+                            val book = currentScope()
+                            when {
+                                target == Screen.Terminal -> openTerminal()
+                                book == null -> navigator.push(target)
+                                target is Screen.Files -> if (service != null && target.id == book.guest && scopeReady(service, target.id)) {
+                                    openBookFiles(controller, workspace, service, target.id, book.directory)
+                                }
+                                target is Screen.Packages -> if (service != null && target.environmentId == book.guest &&
+                                    scopeReady(service, book.guest)) navigator.push(target)
+                                else -> navigator.push(target)
+                            }
+                        }
+                    },
                     select = { controller.select(it); closeDrawer() },
                     action = { session, command -> sessionCommand(controller, session, command) },
                     newSession = { id -> controller.open(id); closeDrawer() },
                     launchers = preferences.launchers, launchTool = { controller.launch(it); closeDrawer() },
-                    commands = { closeDrawer(); controller.overlay = Overlay.Commands(selected?.id) },
+                    commands = {
+                        closeDrawer()
+                        if (navigator.current == screen && controller.service === service) {
+                            val book = currentScope()
+                            val current = service?.sessions?.sessions?.value?.let(controller::selected)
+                            // An existing ordinary session must already be selected; opening
+                            // Commands never activates another shell, a provider or a task PTY.
+                            val recipient = if (book == null) current else current?.takeIf { it.isBookShell(book.guest) }
+                            controller.overlay = Overlay.Commands(recipient?.id)
+                        }
+                    },
                     recent = workspace.recentSessionIds, canOpen = !slot.busy && slot.result == null,
                 )
             }
@@ -144,10 +208,12 @@ fun TerminalApp(service: TerminalService?, workspace: WorkspaceState, preference
                         }
                         else if (service == null) ConnectionPane(retryLink)
                         else if (destination == Screen.Terminal) TerminalWorkspace(controller, service, workspace, selected, sessions, environments,
-                            openDrawer = { scope.launch { drawer.open() } }, drawerBlocksInput = screen != Screen.Terminal || (!wide && drawer.inputBlocked),
+                            openDrawer = { openDrawer() }, drawerBlocksInput = screen != Screen.Terminal || (!wide && drawer.inputBlocked),
                             terminalBounds = { drawer.openingBounds = it }, onSelection = { selection = it })
                         else pageState.SaveableStateProvider(destination.encode()) {
-                            Destination(destination, controller, service, workspace, preferences, display)
+                            if (destination == Screen.Runbook) {
+                                Runbook(service, workspace, controller, preferences, openTools = { openDrawer(tools = true) })
+                            } else Destination(destination, controller, service, workspace, preferences, display)
                         }
                     }
                 }
@@ -183,16 +249,26 @@ private fun StartupEffect(service: TerminalService?, controller: WorkspaceContro
     LaunchedEffect(service, loaded, environments) {
         if (service == null || !loaded || workspace.startupHandled == service.sessions.generation) return@LaunchedEffect
         workspace.startupHandled = service.sessions.generation
-        if (controller.navigator.current != Screen.Terminal) return@LaunchedEffect
+        // A saved Terminal route can outlive its service. It is not itself permission to
+        // start a shell. Honor an explicit shell preference without hijacking a tool page.
+        val navigator = controller.navigator
         val startup = controller.preferences.startup
+        val restoreShell = navigator.current == Screen.Terminal && (startup == "Android" || startup !in startupTargets)
+        if ((navigator.current != Screen.Runbook && !restoreShell) || controller.overlay != null ||
+            workspace.launchSlot.busy || workspace.launchSlot.result != null) return@LaunchedEffect
         val empty = service.sessions.sessions.value.isEmpty()
-        when (startup) {
-            "Environments" -> controller.navigator.push(Screen.Environments)
-            "Sessions" -> controller.drawerRequests++
-            "Android" -> if (empty) service.initializeSession(null)
-            else -> if (empty) {
-                if (environments.any { it.id == startup && it.ready }) service.initializeSession(startup)
-                else { controller.navigator.push(Screen.Environments); controller.error = resources.getString(R.string.startup_unavailable) }
+        when {
+            startup == DEFAULT_STARTUP -> Unit
+            startup == "Environments" -> navigator.push(Screen.Environments)
+            startup == "Sessions" -> controller.drawerRequests++
+            !empty -> navigator.home()
+            startup == "Android" || environments.any { it.id == startup && it.ready } -> {
+                navigator.home()
+                service.initializeSession(startup.takeUnless { it == "Android" })
+            }
+            else -> {
+                navigator.replace(Screen.Environments)
+                controller.error = resources.getString(R.string.startup_unavailable)
             }
         }
     }

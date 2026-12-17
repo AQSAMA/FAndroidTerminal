@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.aqsama.fandroidterminal.sessions.TerminalService
 
-/** Non-terminal destinations share one top bar, so Back and titles behave the same everywhere. */
+/** Tool destinations share one top bar, so Back and titles behave the same everywhere. */
 @Composable
 internal fun Destination(screen: Screen, controller: WorkspaceController, service: TerminalService, workspace: WorkspaceState, preferences: Preferences, display: DeviceWindowControls) {
     val navigator = controller.navigator
@@ -78,6 +78,9 @@ internal fun Destination(screen: Screen, controller: WorkspaceController, servic
                     }) { id, dir -> controller.open(id, dir) }
                 is Screen.Packages -> PackageScreen(service, screen.environmentId, screen.query, environmentsPage = { navigator.push(Screen.Environments) },
                     manageSessions = { controller.overlay = Overlay.Owners(it) }, vm = { navigator.push(Screen.Unkernel) },
+                    shelf = workspace.packageShelf,
+                    current = { navigator.current == screen && controller.service === service &&
+                        workspace.ownsGeneration(service.sessions.generation) },
                     changeScope = { id, query ->
                         if (navigator.current == screen) navigator.replace(Screen.Packages(id, query))
                     },
@@ -103,7 +106,7 @@ internal fun Destination(screen: Screen, controller: WorkspaceController, servic
                     SettingsColumn { WorkingModeSettings(environments, occupied) }
                 }
                 Screen.About -> AboutSettings { controller.overlay = Overlay.Licenses }
-                Screen.Unkernel, Screen.Terminal -> Unit
+                Screen.Unkernel, Screen.Runbook, Screen.Terminal -> Unit
             }
         }
     }
@@ -161,6 +164,7 @@ internal fun ScreenBar(
 }
 
 internal val Screen.titleRes: Int get() = when (this) {
+    Screen.Runbook -> R.string.runbook_title
     Screen.Unkernel -> R.string.unkernel_title
     Screen.Device -> R.string.device_tools_title
     Screen.Terminal -> R.string.terminal_label
@@ -179,6 +183,7 @@ internal val Screen.titleRes: Int get() = when (this) {
 }
 
 internal val Screen.iconRes: Int get() = when (this) {
+    Screen.Runbook -> R.drawable.ic_commands
     Screen.Unkernel -> R.drawable.ic_guest_vm
     Screen.Device -> R.drawable.ic_phone_control
     Screen.Terminal -> R.drawable.ic_shell

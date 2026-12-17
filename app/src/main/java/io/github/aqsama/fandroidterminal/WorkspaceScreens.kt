@@ -65,6 +65,10 @@ internal fun FilesPage(
     val state = draft.files
     val pickers = guestPickers(files, active = liveActive)
     val editing = draft.path != null
+    if (!editing && draft.recovery != null && draft.recovery?.phase != RecoveryPhase.Absent) {
+        RecoveryGate(draft, environmentName, liveActive, returnToTerminal)
+        return
+    }
     LaunchedEffect(live, editing, liveActive) {
         if (liveActive && (!live || !editing)) state.browsingLiveWithDraft = false
     }

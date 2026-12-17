@@ -25,6 +25,8 @@ internal fun matchesTool(query: String, label: String): Boolean =
     query.trim().split(' ').all { label.contains(it, ignoreCase = true) }
 
 internal fun studioTools(environmentId: String?): List<Screen> = buildList {
+    add(Screen.Runbook)
+    add(Screen.Terminal)
     if (environmentId != null) add(Screen.Files(environmentId))
     add(Screen.Environments)
     add(Screen.Unkernel)
@@ -87,7 +89,8 @@ internal fun Switchboard(
         // Settings remains one destination for everyday use. Its subpages are
         // still searchable by name without duplicating the entire Settings list.
         val destinations = tools.filterNot { (page, _) ->
-            page == Screen.Launchers || (query.isBlank() && page.isSettings && page != Screen.Settings)
+            page == Screen.Launchers || (query.isBlank() && page.isSettings && page != Screen.Settings) ||
+                (query.isBlank() && page == toolsPage && (page == Screen.Runbook || page == Screen.Terminal))
         }
         if (destinations.isNotEmpty()) item { StudioHeading(stringResource(R.string.tools_label)) }
         items(destinations, key = { it.first.encode() }) { (screen, label) ->

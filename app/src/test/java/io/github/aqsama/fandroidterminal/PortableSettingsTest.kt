@@ -277,6 +277,24 @@ class PortableSettingsTest {
         assertEquals(commands, store.getString("snippets", null))
     }
 
+    @Test fun upgradesWithoutAStoredTargetUseRunbookAndExplicitChoicesSurviveReloadAndBackup() {
+        assertEquals("Runbook", live.startup)
+        check(store.edit().putInt("font", 17).putString("startup", "obsolete").commit())
+        live.reload()
+        assertEquals("Runbook", live.startup)
+        assertEquals("obsolete", store.getString("startup", null))
+        for (target in listOf("Android", "Sessions", "Environments", "Runbook")) {
+            live.setStartup(target)
+            assertEquals(target, Preferences(context).startup)
+            val bytes = backup.export(startup)
+            assertEquals(target, backup.validate(bytes).getString("startup"))
+            live.setStartup(if (target == "Android") "Runbook" else "Android")
+            restore(bytes, startup)
+            assertEquals(target, live.startup)
+            assertEquals(17, live.font)
+        }
+    }
+
     @Test fun restoreRefreshesShortcutIdsAndBindsStartupToTheRightGuest() = runBlocking {
         val copy = UUID(1, 2).toString()
         val unaffected = tool.copy(id = UUID(2, 2).toString(), environmentId = UUID(1, 3).toString())

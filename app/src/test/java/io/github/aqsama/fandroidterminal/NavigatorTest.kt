@@ -9,21 +9,21 @@ import org.junit.Test
 
 class NavigatorTest {
     private fun Navigator.expect(details: List<Screen> = emptyList()) {
-        assertEquals(listOf(Screen.Terminal) + details, stack)
-        assertEquals(details.lastOrNull() ?: Screen.Terminal, current)
+        assertEquals(listOf(Screen.Runbook) + details, stack)
+        assertEquals(details.lastOrNull() ?: Screen.Runbook, current)
         assertEquals(details.isNotEmpty(), canGoBack)
     }
 
     private fun Navigator.recreate() = Navigator.restoreRoutes(savedRoutes())
 
-    @Test fun backAfterRecreationRetracesEachJourneyAndStopsAtTheTerminal() {
+    @Test fun backAfterRecreationRetracesEachJourneyAndStopsAtRunbook() {
         val journeys = listOf(
-            listOf(Screen.Settings, Screen.Appearance, Screen.Packages("d1", "fish shell")),
+            listOf(Screen.Terminal, Screen.Settings, Screen.Appearance, Screen.Packages("d1", "fish shell")),
             listOf(Screen.Device, Screen.Environments, Screen.Unkernel),
             listOf(Screen.Files("work"), Screen.Files("home"), Screen.Packages(null, "محرر نصوص")),
         )
         for (journey in journeys) {
-            val original = Navigator(listOf(Screen.Terminal))
+            val original = Navigator(emptyList())
             journey.forEach(original::push)
             val resumed = original.recreate()
             for (depth in journey.size downTo 0) {
@@ -33,6 +33,18 @@ class NavigatorTest {
             resumed.expect()
             original.expect(journey)
         }
+    }
+
+    @Test fun upgradesReplaceOnlyTheOldImplicitRootAndNewSavesPreserveAChosenTerminal() {
+        Navigator.restoreRoutes(listOf("Terminal")).expect()
+        Navigator.restoreRoutes(listOf("Terminal", "Settings", "Appearance"))
+            .expect(listOf(Screen.Settings, Screen.Appearance))
+        val nav = Navigator(listOf(Screen.Runbook, Screen.Environments, Screen.Terminal))
+        assertEquals(listOf("Runbook", "Terminal"), nav.savedRoutes())
+        val restored = nav.recreate()
+        restored.expect(listOf(Screen.Terminal))
+        assertTrue(restored.pop())
+        restored.expect()
     }
 
     @Test fun reopeningOrReplacingWithAnAncestorUnwindsInsteadOfDuplicatingIt() {
@@ -49,6 +61,8 @@ class NavigatorTest {
             nav.expect(listOf(Screen.Settings))
             repeat(2) {
                 go(Screen.Terminal)
+                nav.expect(listOf(Screen.Terminal))
+                go(Screen.Runbook)
                 nav.expect()
                 assertFalse(nav.pop())
             }
@@ -67,6 +81,9 @@ class NavigatorTest {
         assertTrue(nav.pop())
         nav.expect(listOf(Screen.Device))
         nav.home()
+        nav.expect(listOf(Screen.Terminal))
+        nav.recreate().expect(listOf(Screen.Terminal))
+        assertTrue(nav.pop())
         nav.expect()
         nav.recreate().expect()
     }
@@ -87,6 +104,7 @@ class NavigatorTest {
     @Test fun routeNamesAndSeparatorsRemainCompatibleWithSavedState() {
         // Do not derive expected wire names from the Kotlin classes: release builds can rename them.
         val records = mapOf(
+            "Runbook" to Screen.Runbook,
             "Terminal" to Screen.Terminal,
             "Device" to Screen.Device,
             "Unkernel" to Screen.Unkernel,
@@ -114,11 +132,11 @@ class NavigatorTest {
     @Test fun invalidRecordsAreNotHomeActionsAndLegacyPackagesKeepTheirGuest() {
         val damaged = listOf(
             "Environment", "Files\u0000", "FutureScreen", "Environment\u0000id\u0000garbage",
-            "Terminal\u0000", "Packages", "Device\u0000ignored", "Files\u0000bad\nid",
+            "Terminal\u0000", "Runbook\u0000", "Packages", "Device\u0000ignored", "Files\u0000bad\nid",
         )
         for (record in damaged) {
             assertNull(record, Screen.decodeOrNull(record))
-            assertEquals(record, Screen.Terminal, Screen.decode(record))
+            assertEquals(record, Screen.Runbook, Screen.decode(record))
         }
         val nav = Navigator.restoreRoutes(listOf("Settings") + damaged + listOf("Packages\u0000e1", "About"))
         nav.expect(listOf(Screen.Settings, Screen.Packages("e1"), Screen.About))
@@ -137,7 +155,7 @@ class NavigatorTest {
             Screen.Packages("guest", "has\u0000separator"), Screen.Packages("guest", "line\nbreak"),
         )
         val nav = Navigator(valid + invalid + Screen.Files("valid"))
-        assertEquals(listOf("Terminal") + valid.map { it.encode() } + "Files\u0000valid", nav.savedRoutes())
+        assertEquals(listOf("Runbook") + valid.map { it.encode() } + "Files\u0000valid", nav.savedRoutes())
         nav.recreate().expect(valid + Screen.Files("valid"))
         nav.expect(valid + invalid + Screen.Files("valid"))
     }
@@ -145,6 +163,8 @@ class NavigatorTest {
     @Test fun toolsBindOnlyToTheSelectedGuestAndSearchRequiresEveryWord() {
         for (guest in listOf("work", null, "home")) {
             val tools = studioTools(guest)
+            assertTrue(Screen.Runbook in tools)
+            assertTrue(Screen.Terminal in tools)
             assertEquals(listOfNotNull(guest?.let { Screen.Files(it) }), tools.filterIsInstance<Screen.Files>())
             assertEquals(listOf(Screen.Packages(guest)), tools.filterIsInstance<Screen.Packages>())
         }

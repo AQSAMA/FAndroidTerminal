@@ -109,6 +109,7 @@ internal fun GuestFilesEditor(
             if (validation != null) return
             if (draft.text != updated) state.androidCopyFeedback = null
             draft.text = updated
+            draft.recovery?.changed(draft)
             state.notice = null
             val position = page.start + next.selection.end
             val changed = draftPages(updated)
@@ -132,7 +133,7 @@ internal fun GuestFilesEditor(
                 Text(path.substringAfterLast('/'), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleSmall.copy(textDirection = TextDirection.Ltr), fontFamily = FontFamily.Monospace)
                 Text(stringResource(when {
-                    owners > 0 -> R.string.live_draft_memory_only
+                    owners > 0 -> R.string.recovery_live
                     state.conflict -> R.string.live_draft_conflict_label
                     draft.dirty -> R.string.ff_dirty
                     else -> R.string.ff_clean
@@ -201,6 +202,7 @@ internal fun GuestFilesEditor(
                             }
                         }
                     }
+                    if (!copyingToAndroid && busy == null) RecoveryControls(draft, active && state.running == null)
                     if (!copyingToAndroid) state.androidCopyFeedback?.let {
                         FileFeedback(stringResource(it), error = it != R.string.live_draft_android_saved,
                             action = { state.androidCopyFeedback = null })

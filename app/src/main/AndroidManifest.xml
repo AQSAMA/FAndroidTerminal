@@ -33,9 +33,11 @@
         android:theme="@style/Theme.FAndroidTerminal"
         android:usesCleartextTraffic="false">
 
+        <!-- Keep one workspace owner for the per-guest editor and recovery vault. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -90,7 +90,7 @@ internal fun SettingsHome(preferences: Preferences, environmentCount: Int, open:
                 R.string.hardware_shortcuts, R.string.haptic_keys, R.string.keys_termux_preset, R.string.keys_expanded),
             link(Screen.TerminalBehavior, stringResource(R.string.terminal_tools_summary),
                 R.string.settings_saved_commands, R.string.bell_title, R.string.confirm_multiline_paste,
-                R.string.keep_screen_awake_short, R.string.startup_open, R.string.home_directories),
+                R.string.keep_screen_awake_short, R.string.startup_open, R.string.runbook_title, R.string.home_directories),
         ),
         R.string.studio_system to listOfNotNull(
             link(Screen.Device, stringResource(R.string.device_tools_summary),
@@ -397,7 +397,8 @@ internal fun TerminalBehaviorSettings(
     preferences: Preferences, environments: List<LinuxEnvironment>,
     androidHome: String = LocalContext.current.filesDir.absolutePath,
 ) {
-    val choices = listOf("Android" to stringResource(R.string.android_shell),
+    val choices = listOf(DEFAULT_STARTUP to stringResource(R.string.runbook_title),
+        "Android" to stringResource(R.string.android_shell),
         "Sessions" to stringResource(R.string.sessions_label),
         "Environments" to stringResource(R.string.environments_label)) + environments.filter { it.ready }.map { it.id to it.name }
     val bells = listOf(BellMode.Off to stringResource(R.string.bell_off),

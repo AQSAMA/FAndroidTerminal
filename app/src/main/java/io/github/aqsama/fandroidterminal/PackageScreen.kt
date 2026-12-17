@@ -35,8 +35,11 @@ internal fun PackageScreen(
     supported: Boolean = service.environments.supported,
     manageSessionsWithQuery: ((String, String) -> Unit)? = null,
     changeScope: ((String?, String) -> Unit)? = null,
+    shelf: PackageShelf = remember(service) { PackageShelf(service.sessions.generation) },
+    current: () -> Boolean = { true },
 ) {
     val manager = service.environments
+    val generation = service.sessions.generation
     val environments by manager.environments.collectAsStateWithLifecycle()
     val sessions by service.sessions.sessions.collectAsStateWithLifecycle()
     val snapshots by manager.packages.collectAsStateWithLifecycle()
@@ -46,38 +49,47 @@ internal fun PackageScreen(
     val ready = environments.filter { it.ready }
     val owners = sessions.mapNotNull { it.environmentId }.groupingBy { it }.eachCount()
 
-    var target by rememberSaveable { mutableStateOf(initialTarget) }
+    var localTarget by remember(initialTarget) { mutableStateOf(initialTarget) }
+    val target = localTarget
     var query by rememberSaveable { mutableStateOf(initialQuery.packageQuery()) }
     var filter by rememberSaveable { mutableStateOf("All") }
     var sort by rememberSaveable { mutableStateOf("Relevance") }
     var compact by rememberSaveable { mutableStateOf(false) }
-    var detail by rememberSaveable { mutableStateOf<String?>(null) }
-    var selection by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    var basket by rememberSaveable { mutableStateOf(false) }
+    // Neither package keys nor permission to run a command belong in Android saved state.
+    var detail by remember(generation, target) { mutableStateOf<String?>(null) }
+    val selection = shelf.selection(generation, target)
+    var basket by remember(generation, target) { mutableStateOf(false) }
     var installing by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var profile by rememberSaveable { mutableStateOf(false) }
-    var repair by remember { mutableStateOf<LinuxEnvironment?>(null) }
-    var preview by remember { mutableStateOf<PackagePlan?>(null) }
+    var repair by remember(generation, target) { mutableStateOf<LinuxEnvironment?>(null) }
+    var preview by remember(generation, target) { mutableStateOf<PackagePlan?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
     val guests = ready.filter { target == null || it.id == target }.associateBy { it.id }
     val failed = stringResource(R.string.boundary_failed)
     val stale = stringResource(R.string.pkg_need_review)
+    val changed = stringResource(R.string.pkg_shelf_changed)
     val limitMessage = stringResource(R.string.pkg_limit)
     val list = rememberLazyListState()
+    if (manager.isLoaded) SideEffect {
+        shelf.observe(generation, ready.mapTo(hashSetOf()) { it.id }, owners.keys, snapshots)
+    }
     fun choose(id: String?) {
-        if (id == target) return
+        if (id == target || !current()) return
         // The route owns the scope. An old rail destination must not restore
         // another guest's selection after returning from a different screen.
         if (changeScope != null) {
             changeScope(id, query)
             return
         }
-        target = id
-        selection = emptyList()
-        detail = null
+        localTarget = id
         list.requestScrollToItem(0)
+    }
+    fun deselect(key: String) {
+        if (!current()) return
+        shelf.remove(generation, target, key)
+        if (shelf.selection(generation, target).isEmpty()) basket = false
     }
     fun ownersFor(id: String) {
         basket = false
@@ -94,13 +106,14 @@ internal fun PackageScreen(
     // Recheck the live service at the click boundary as well as deriving button states.
     // The service independently validates admission, operation identity and each guest.
     fun submit(plan: PackagePlan, apply: Boolean = false): Boolean = attempt {
-        val current = manager.environments.value.filter { it.id in guests }.associateBy { it.id }
+        check(current()) { stale }
+        val live = manager.environments.value.filter { it.id in guests }.associateBy { it.id }
         val occupied = service.sessions.sessions.value.mapNotNull { it.environmentId }.toSet()
         val working = manager.packageBatchRunning.value || manager.progress.value.isNotEmpty()
         if (apply) {
-            check(preview === plan && plan.canApply(current, occupied, working,
+            check(preview === plan && plan.canApply(live, occupied, working,
                 manager.packageReview.value, manager.packageBatchOutcomes.value)) { stale }
-        } else check(plan.available(current, occupied, working)) { stale }
+        } else check(plan.available(live, occupied, working)) { stale }
         manager.batchPackages(plan.groups, service.sessions, if (apply) plan.intent.apply else plan.intent.preview)
         if (!apply) {
             editing = null
@@ -109,6 +122,7 @@ internal fun PackageScreen(
         }
     }
     fun action(guest: LinuxEnvironment, command: PackageCatalogAction) {
+        if (!current()) return
         val id = guest.id
         when (command) {
             PackageCatalogAction.Read -> attempt { manager.packageAction(id, service.sessions, "Read") }
@@ -188,12 +202,22 @@ internal fun PackageScreen(
                         val matching = catalogs.value?.get(id)
                         val count = owners[id] ?: 0
                         val canManage = count == 0 && !busy
+                        val needsRead = snapshot != null && shelf.needsRead(generation, id, snapshot)
                         item(key = "guest|$id") {
                             PackageCatalogHeader(guest, count, sessions.count { it.environmentId == id && it.archived },
-                                snapshot?.readAt, snapshot?.refreshedAt, matching?.size, busy, filter == "Updates") {
+                                snapshot?.readAt, snapshot?.refreshedAt, matching?.size, busy, filter == "Updates", needsRead) {
                                 action(guest, it)
                             }
                             PackageActivity(manager, id, id in progress)
+                            // The session return banner deliberately opens just its guest.
+                            // Offer the other scope explicitly, without copying its checks.
+                            val other = shelf.selection(generation, if (target == null) id else null)
+                            if (other.keys.any { it.substringBefore('|') == id }) {
+                                val label = if (target == null) guest.name else stringResource(R.string.routes_all_integrated)
+                                TextButton({ choose(if (target == null) id else null) }) {
+                                    Text(stringResource(R.string.pkg_shelf_switch, label, other.size))
+                                }
+                            }
                         }
                         when {
                             snapshot == null -> continue
@@ -216,14 +240,16 @@ internal fun PackageScreen(
                                     val key = guest.packageKey(row)
                                     val apt = guest.distribution != "alpine"
                                     val getDetails = count == 0 && apt && row.candidateInstalledBytes == null
-                                    val direct = count == 0 && (row.installed == null || apt && row.updateAvailable)
+                                    val direct = count == 0 && !needsRead && (row.installed == null || apt && row.updateAvailable)
                                     Box(Modifier.animateItem()) {
                                         PackageCard(row, key in selection, compact, detail == key, canManage,
                                             select = { checked ->
                                                 when {
-                                                    !checked -> selection = selection - key
+                                                    !current() -> Unit
+                                                    !checked -> deselect(key)
+                                                    manager.packages.value[id] !== snapshot -> error = changed
                                                     selection.size >= MAX_PACKAGE_SELECTION -> error = limitMessage
-                                                    key !in selection -> selection = selection + key
+                                                    !shelf.add(generation, target, guest, row) -> error = changed
                                                 }
                                             },
                                             expand = { detail = if (detail == key) null else key },
@@ -256,7 +282,7 @@ internal fun PackageScreen(
                     }
                 } else if (selection.isNotEmpty()) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
-                        IconButton({ selection = emptyList() }) {
+                        IconButton({ if (current()) shelf.clear(generation, target) }) {
                             Icon(painterResource(R.drawable.ic_close), stringResource(R.string.clear_selection))
                         }
                         FilledTonalButton({ basket = true }, Modifier.weight(1f)) {
@@ -271,9 +297,17 @@ internal fun PackageScreen(
         manager.create(name, distribution)
     }
     if (basket && selection.isNotEmpty()) {
-        PackageBasket(selection, guests, snapshots, owners, busy, dismiss = { basket = false },
-            remove = { selection = selection - it; if (selection.isEmpty()) basket = false },
-            manageSessions = ::ownersFor, review = { submit(it) }, failure = { error = it })
+        val needsRead = guests.keys.filterTo(mutableSetOf()) { shelf.needsRead(generation, it, snapshots[it]) }
+        PackageBasket(selection, guests, snapshots, owners, busy, needsRead, dismiss = { basket = false },
+            remove = ::deselect, manageSessions = ::ownersFor,
+            read = { id ->
+                basket = false
+                guests[id]?.let { action(it, PackageCatalogAction.Read) }
+            },
+            review = { plan ->
+                if (shelf.canReview(generation, target, selection, plan, snapshots, manager.packages.value)) submit(plan)
+                else error = changed
+            }, failure = { error = it })
     }
     editing?.let { id ->
         val guest = guests[id]

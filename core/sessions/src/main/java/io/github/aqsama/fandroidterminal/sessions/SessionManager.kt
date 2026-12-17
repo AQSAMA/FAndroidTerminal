@@ -25,11 +25,13 @@ class SessionManager(private val context: Context) : AutoCloseable {
         title: String = "Shell",
         spec: ShellSpec = AndroidShell.specification(context.filesDir, context.cacheDir),
         mode: ExecutionMode = if (environmentId == null) ExecutionMode.Android else ExecutionMode.PRoot,
+        notebook: Boolean = false,
         transport: (suspend () -> SessionTransport)? = null,
     ): TerminalSession {
+        if (notebook) require(transport == null && !mode.needsProvider && mode.linux == (environmentId != null))
         check(registry.value.size < LIMIT) { "Close a session before opening another (limit: $LIMIT)" }
         val number = (sequence[environmentId] ?: 0) + 1
-        val session = TerminalSession("$title $number", environmentId, mode)
+        val session = TerminalSession("$title $number", environmentId, mode, notebook)
         sequence[environmentId] = number
         registry.value += session
         session.start(transport ?: { PtyTransport.open(spec) })

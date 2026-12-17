@@ -15,7 +15,7 @@
     <string name="live_draft_memory_only">في الذاكرة فقط</string>
     <string name="live_draft_conflict_label">تغيّر الملف الأصلي</string>
     <string name="live_draft_android_copy">حفظ نسخة في أندرويد</string>
-    <string name="live_draft_android_policy">نسخة أندرويد لا تغيّر ملف البيئة. يمكنك الحفظ في البيئة بعد إغلاق جلساتها. إذا أوقف أندرويد التطبيق فستفقد تعديلاتك غير المحفوظة.</string>
+    <string name="live_draft_android_policy">النسخة في أندرويد لا تغير الملف الأصلي. احفظ في لينكس بعد إغلاق الجلسات.</string>
     <string name="live_draft_android_copying">جارٍ النسخ إلى أندرويد…</string>
     <string name="live_draft_android_saved">حُفظت نسخة في أندرويد. لم تُحفظ التغييرات في ملف البيئة.</string>
     <string name="live_draft_android_failed">تعذّر إكمال حفظ نسخة أندرويد. جرّب اسمًا جديدًا في «التنزيلات». مسودتك ما زالت هنا.</string>

@@ -434,15 +434,15 @@ private fun LivePreviewActions(reason: Int, editDraft: (() -> Unit)?, editTermin
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (editDraft != null) FilledTonalButton(onClick = editDraft, contentPadding = PaddingValues(horizontal = 12.dp)) {
-            Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.live_draft_edit))
-        }
-        if (editTerminal != null) TextButton(onClick = editTerminal) {
+        if (editTerminal != null) FilledTonalButton(onClick = editTerminal, contentPadding = PaddingValues(horizontal = 12.dp)) {
             Icon(painterResource(R.drawable.ic_terminal), null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text(stringResource(R.string.live_context_edit_terminal))
+        }
+        if (editDraft != null) TextButton(onClick = editDraft) {
+            Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(R.string.live_draft_edit))
         }
     }
 }

@@ -10,6 +10,20 @@ workspace just to test a recovery path.
 Host checks, Compose captures, and Chromium guest tests are useful but do not
 verify this APK on the phone. This is a checklist, not a record of completed tests.
 
+## Runbook, real tasks and recovery
+
+- On a fresh install verify no automatic PTY. Inspect and cancel a text task;
+  run it, compare its result against a known answer, edit the input, rotate and
+  check that the original result never passes as the edited result.
+- Open an installed Linux project, run Git status, save the command, review
+  changes and open Files. Switch to another guest with the same name. Verify
+  target, directory, Tools scope and deletion confirmation all distinguish them.
+  Try a missing program, a moved folder, a full session list and an interrupted job.
+- Stop during an edit with recovery off, then with recovery enabled for a
+  disposable file. Resume only the last completed write. Check revocation and
+  encrypted-copy failure paths without writing the guest file. Verify package
+  selections survive scope changes but never skip a fresh review.
+
 ## 1. Terminal, navigation and accessibility
 
 - Start a normal Android shell. Check `id` and the displayed execution context.
