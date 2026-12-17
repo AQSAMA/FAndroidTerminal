@@ -212,7 +212,7 @@ if (!mirror) {
   for (const id of ['add', 'index-actions', 'maintenance']) byId(id).hidden = true;
   const review = byId('review-downloads');
   review.hidden = false;
-  review.textContent = t('Review package downloads', 'مراجعة تنزيل الحزم');
+  review.textContent = t('Review restart for packages', 'مراجعة إعادة التشغيل لتنزيل الحزم');
   // Only the Android dialog can authorize a new boot. This origin remains offline.
   review.onclick = event => {
     if (event.isTrusted && manager.open && active && !stopping && !busy && saveWarning.hidden)

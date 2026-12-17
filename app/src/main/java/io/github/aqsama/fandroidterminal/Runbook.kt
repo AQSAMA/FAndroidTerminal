@@ -109,7 +109,7 @@ internal class RunbookState {
 }
 
 internal sealed interface BookPrompt {
-    class Release(val tasks: List<HeldResult>, val target: String) : BookPrompt
+    class Release(val tasks: List<HeldResult>, val target: String, val openFiles: Boolean = false) : BookPrompt
     data class DiscardReceipt(val task: HeldResult) : BookPrompt
     class Review(
         val value: BookCell, val target: String, val epoch: Long,
@@ -232,6 +232,7 @@ internal fun Runbook(
         (value.directory ?: "/root") == (cell.directory ?: "/root")
     val candidates = liveRuns.filter { it.exitCode != null && sameProject(it.cell) &&
         sessions.any { owner -> owner.id == it.session && !owner.archived } }.take(state.shelf.available)
+    val progress by service.environments.progress.collectAsStateWithLifecycle()
     val drafts = guests.filter { it.ready }.mapNotNull { env ->
         val draft = workspace.draft(env.id)
         val needsAttention = when (draft.recovery?.phase) {
@@ -240,7 +241,10 @@ internal fun Runbook(
             else -> false
         }
         if (needsAttention || draft.dirty) BookDraft(env.id, bookGuestLabel(env, guests, false), needsAttention,
-            draft.path?.substringAfterLast('/')?.takeIf(::validCellArgument))
+            draft.path?.substringAfterLast('/')?.takeIf(::validCellArgument),
+            ready = !needsAttention && progress.isEmpty() && sessions.none { it.environmentId == env.id } &&
+                draft.dirty && !draft.files.conflict && draft.files.review == null &&
+                draft.files.running == null && draft.files.androidCopy == null, identity = draft.files.editorIdentity)
         else null
     }
     val draftScopes = state.drafts
@@ -258,7 +262,11 @@ internal fun Runbook(
     val correct = cell.guest == null || guest != null
     val valid = !cell.rejected && validCell(cell.command) && validCellArgument(cell.argument)
     val duplicate = liveRuns.firstOrNull { it.working && it.cell.sameCommand(cell) }
-    val page = BookPage(cell, target, result,
+    val soleOwner = guest?.let { env -> sessions.singleOrNull { it.environmentId == env.id }?.id }
+    val offerFiles = result != null && result.canHandOffToFiles(soleOwner, state.shelf.available > 0) &&
+        !state.changed && result.cell == cell && result in candidates && guest != null &&
+        workspace.draft(guest.id).canAcceptBookFolder(cell.directory, progress.isNotEmpty())
+    val page = BookPage(cell, target, if (offerFiles) result.copy(fileHandoff = true) else result,
         edits = state.changed, focusCommand = writeRequest, canRun = active && valid && correct, busy = launching, loaded = loaded != false, saved = saved.map { it.asCell() }.filter(::sameProject),
         previous = runs.filter { it.session != result?.session }, validGuest = correct,
         workspace = workspaceName, projects = recentProjects, paused = draftScopes, hasSaved = saved.isNotEmpty() || snippets.isNotEmpty(),
@@ -366,8 +374,22 @@ internal fun Runbook(
                 fresh.truncated != task.truncated) { problem(R.string.book_closed); return }
             owner
         }
+        if (dialog.openFiles) {
+            val original = owners.singleOrNull()
+            val only = service.sessions.sessions.value.singleOrNull { it.environmentId == guest?.id }
+            if (!offerFiles || original == null || original !== only ||
+                original.id != state.current || dialog.tasks.single().truncated ||
+                state.changed || state.cell != dialog.tasks.single().cell ||
+                !workspace.draft(guest.id).canAcceptBookFolder(cell.directory, service.environments.progress.value.isNotEmpty())) {
+                problem(R.string.book_closed)
+                return
+            }
+        }
         if (!state.shelf.place(dialog.tasks)) { problem(); return }
         owners.forEach(controller::close)
+        // Files independently enforces its lease. An arriving shell or active
+        // operation can still make it read-only; this shortcut never writes.
+        if (dialog.openFiles && guest != null) openBookFiles(controller, workspace, service, guest.id, cell.directory)
     }
     fun event(action: BookEvent) {
         if (!visible() || launching || writing) return
@@ -417,6 +439,12 @@ internal fun Runbook(
                 } catch (_: Exception) { problem(R.string.book_copy_error) }
             }
             BookEvent.PasteResult -> if (result?.canReuse == true) prompt = BookPrompt.Chain(result.output)
+            BookEvent.ReviewFiles -> {
+                val receipt = if (offerFiles && owner != null) terminalReceipt(owner, result.cell) else null
+                if (receipt != null && !receipt.truncated && receipt.exit == 0)
+                    prompt = BookPrompt.Release(listOf(receipt), target, openFiles = true)
+                else problem(R.string.book_closed)
+            }
             BookEvent.Files -> if (guest != null) {
                 openBookFiles(controller, workspace, service, guest.id, cell.directory)
             }
@@ -435,7 +463,9 @@ internal fun Runbook(
     }, event = ::event,
         pick = { change(it) }, inspect = ::inspectCheck, project = { switch(it.guest, it.directory) },
         resume = { item ->
-            if (visible() && !launching && !writing && item in drafts) {
+            if (visible() && !launching && !writing && item in drafts &&
+                service.environments.environments.value.any { it.ready && it.id == item.guest } &&
+                item.prepare(workspace.draft(item.guest))) {
                 keyboard?.hide()
                 controller.navigator.push(Screen.Files(item.guest))
             }

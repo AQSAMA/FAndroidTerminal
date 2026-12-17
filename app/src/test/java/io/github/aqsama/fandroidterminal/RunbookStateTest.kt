@@ -6,6 +6,66 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RunbookStateTest {
+    @Test fun builtInGitChecksDoNotOpenAPagerOrExternalDiffHelper() {
+        for (command in listOf(STATUS_CELL, CHANGES_CELL, PATCH_CELL)) {
+            assertTrue(command.startsWith("git --no-pager "))
+            if (command != STATUS_CELL) {
+                assertTrue(command.contains(" --no-ext-diff "))
+                assertTrue(command.endsWith(" --no-textconv --"))
+            }
+        }
+        // Saved or user-entered commands must not be rewritten as a built-in.
+        assertFalse(BookCell("Status", "git status --short --branch", guest = "d1").directCheck())
+    }
+
+    @Test fun pendingEditorOrWorkspaceOperationMustKeepPatchConsole() {
+        val draft = EditorDraft()
+        assertTrue(draft.canAcceptBookFolder("/root/project", false))
+        assertFalse(draft.canAcceptBookFolder("/root/project", true))
+        assertFalse(draft.canAcceptBookFolder("/shared", false))
+        draft.files.running = "saving"
+        assertFalse(draft.canAcceptBookFolder("/root/project", false))
+        draft.files.running = null
+        draft.startEditor("/root/other/filename", "/root/other/filename", "text")
+        assertFalse(draft.canAcceptBookFolder("/root/project", false))
+        assertEquals("/root/other/filename", draft.path)
+    }
+
+    @Test fun patchToFilesOfferRequiresOneCompleteAndOwnedFinishedPatch() {
+        val cell = BookCell("Patch", PATCH_CELL, guest = "d1", directory = "/root/app")
+        val result = BookResult("s1", cell, "Done", "unknown filename", false, true, false, exitCode = 0)
+        assertTrue(result.canHandOffToFiles("s1", true))
+        assertFalse(result.canHandOffToFiles("s2", true))
+        assertFalse(result.canHandOffToFiles(null, true))
+        assertFalse(result.canHandOffToFiles("s1", false))
+        for (bad in listOf(result.copy(working = true), result.copy(truncated = true),
+            result.copy(exitCode = 1), result.copy(released = true), result.copy(cell = cell.copy(argument = "s")),
+            result.copy(cell = cell.copy(command = STATUS_CELL)), result.copy(cell = cell.copy(directory = "/proc")))) {
+            assertFalse(bad.canHandOffToFiles("s1", true))
+        }
+    }
+
+    @Test fun resumeDraftCanOnlyRevealTheEditorThatSuppliedTheShortcut() {
+        val draft = EditorDraft().apply {
+            path = "/root/project/token"
+            text = "pending"
+            files.browsingLiveWithDraft = true
+        }
+        val card = BookDraft("d1", "Guest", false, "token", identity = draft.files.editorIdentity)
+        assertTrue(card.prepare(draft))
+        assertFalse(draft.files.browsingLiveWithDraft)
+        assertTrue(draft.dirty)
+        assertFalse(card.toString().contains("token"))
+        draft.files.browsingLiveWithDraft = true
+        draft.files.running = "active"
+        assertFalse(card.prepare(draft))
+        draft.files.running = null
+        draft.files.editorIdentity = Any()
+        assertFalse(card.prepare(draft))
+        assertTrue(draft.files.browsingLiveWithDraft)
+        assertEquals("pending", draft.text)
+    }
+
     @Test fun anOldEditorCannotChangeTheRestoredDraftAndSameFrameChangesCompose() {
         val state = RunbookState()
         val a = BookCell("Scratch", guest = "a", directory = "/root")

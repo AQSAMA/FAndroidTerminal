@@ -201,7 +201,7 @@ docs/ux-review.md	119d935fd388533f2ead57a795be5fdebb0c8900	historical	docs/ux-re
 gradle.properties	c9494c123e19dd97846e8a0405b17422f5e55627	integrated	gradle.properties	Build or repository contract updated in place; preserve module identity and existing consumer compatibility.	-
 gradle/libs.versions.toml	203e182a38d7b538b1b9d94c6c0f6b2edbed0098	integrated	gradle/libs.versions.toml	Build or repository contract updated in place; preserve module identity and existing consumer compatibility.	-
 gradle/wrapper/gradle-wrapper.jar	9fa7f288283f81eec4952784c271abd7e0938dee	generated	gradle/wrapper/gradle-wrapper.jar	Retain the upstream Gradle launcher and distribution pin.	-
-gradle/wrapper/gradle-wrapper.properties	60086c53da17f96c98a27dc561cbbc58531ce14b	generated	gradle/wrapper/gradle-wrapper.properties	Retain the upstream Gradle launcher and distribution pin.	-
+gradle/wrapper/gradle-wrapper.properties	60086c53da17f96c98a27dc561cbbc58531ce14b	integrated	gradle/wrapper/gradle-wrapper.properties	Regenerated Gradle 9.8.1 wrapper properties with two bounded network retries and exponential backoff. Preserve URL verification and SHA-256 pin.	-
 gradlew	249efbb032ce46a80c687c0723eb172e85f6a136	generated	gradlew	Retain the upstream Gradle launcher and distribution pin.	-
 gradlew.bat	3185a43f78fabec15ca99b0ca6bf1e666218d5ca	generated	gradlew.bat	Retain the upstream Gradle launcher and distribution pin.	-
 licenses/Apache-2.0.txt	d645695673349e3947e8e5ae42332d0ac3164cd7	license	licenses/Apache-2.0.txt	Preserve original license terms verbatim.	-

@@ -13,7 +13,7 @@ Switching projects keeps each unfinished command and input separate in memory.
 A reviewed Git status check can lead to **Unstaged changes**, then back to
 the project files, without keeping completed task consoles open.
 
-**Terminal** opens the ordinary shell directly. Tap it or the keyboard button for full-height input;
+**Open Android shell** starts an ordinary shell with app permissions and no download. Tap it or the keyboard button for full-height input;
 choose **Focus mode** from session actions to keep that layout when the keyboard closes. Tap the session
 name to open the searchable **Sessions** list. **+** opens another ordinary shell in the same
 environment. Hold it, or use **New** in **Sessions**,

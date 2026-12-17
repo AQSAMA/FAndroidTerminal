@@ -46,7 +46,7 @@
     <string name="backup_open_input_failed">Could not open the backup file.</string>
     <string name="files_paused">File access paused</string>
     <string name="file_parent_folder">Parent folder</string>
-    <string name="file_terminal_short">Terminal here</string>
+    <string name="file_terminal_short">New shell here</string>
     <string name="files_working">Working on this folder…</string>
     <string name="files_workspace_busy">Waiting for the current workspace operation…</string>
     <string name="files_hidden_on">Showing hidden files</string>

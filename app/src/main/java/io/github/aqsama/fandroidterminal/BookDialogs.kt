@@ -58,7 +58,7 @@ internal fun BookPaperDialog(
     var id by remember(modal) { mutableStateOf(cell.guest) }
     var path by remember(modal) { mutableStateOf(cell.directory ?: "/root") }
     val heading = when (modal) {
-        is BookPrompt.Release -> R.string.book_release_title
+        is BookPrompt.Release -> if (modal.openFiles) R.string.book_files_title else R.string.book_release_title
         is BookPrompt.DiscardReceipt -> R.string.book_discard_held
         BookPrompt.Held -> R.string.book_held_all
         BookPrompt.Library -> R.string.book_mine
@@ -100,7 +100,7 @@ internal fun BookPaperDialog(
                     }
                     is BookPrompt.Release -> {
                         Text(modal.target, style = MaterialTheme.typography.titleMedium)
-                        Text(stringResource(R.string.book_release_info))
+                        Text(stringResource(if (modal.openFiles) R.string.book_files_detail else R.string.book_release_info))
                         for (task in modal.tasks) {
                             HorizontalDivider()
                             Text(task.cell.title + " · " + ltr("#" + task.session.take(8)),
@@ -205,7 +205,7 @@ internal fun BookPaperDialog(
         confirmButton = {
             when (modal) {
                 is BookPrompt.Release -> Button({ release(modal) }, enabled = enabled) {
-                    Text(stringResource(R.string.book_release_action))
+                    Text(stringResource(if (modal.openFiles) R.string.book_files_action else R.string.book_release_action))
                 }
                 is BookPrompt.DiscardReceipt -> TextButton({ discard(modal) }, enabled = enabled) {
                     Text(stringResource(R.string.delete_label), color = MaterialTheme.colorScheme.error)

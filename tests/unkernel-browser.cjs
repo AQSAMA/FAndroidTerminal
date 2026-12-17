@@ -386,7 +386,7 @@ async function main() {
     assert.ok(await page.locator('#add').isHidden());
     assert.ok(await page.locator('#maintenance').isHidden());
     const requested = network;
-    const reviewDownloads = page.getByRole('button', {name: 'Review package downloads', exact: true});
+    const reviewDownloads = page.getByRole('button', {name: 'Review restart for packages', exact: true});
     await page.screenshot({path: path.join(stage, 'unkernel-offline.png')});
     await reviewDownloads.evaluate(el => el.click());
     assert.equal(await page.title(), 'active', 'scripts cannot approve or initiate a review');

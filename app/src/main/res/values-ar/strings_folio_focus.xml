@@ -11,7 +11,7 @@
     <string name="folio_more_terminal">توسيع مساحة الطرفية</string>
     <string name="folio_pkgs">الحزم</string>
     <string name="folio_saved">المحفوظة</string>
-    <string name="folio_write">أمر جديد</string>
+    <string name="folio_write">مسودة</string>
     <string name="folio_start_vm">فتح ألباين الافتراضي</string>
     <string name="folio_setup_linux">إعداد لينكس</string>
 </resources>

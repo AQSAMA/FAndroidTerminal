@@ -189,7 +189,7 @@ internal fun FolioWorkspace(
                 }
                 if (!tray) seam()
                 // Keep this one call site even across compact/expanded width and IME changes.
-                Box(Modifier.weight(1f).fillMaxWidth().background(model.canvas)) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
                     // Ownership is synchronous with composition; no stale focus latch on Back.
                     val browserOwnsInput = (pane || side) && browserFocus
                     terminal(focus, browserOwnsInput)

@@ -56,13 +56,22 @@ internal fun openBookShell(controller: WorkspaceController, guest: String?, dire
     else controller.open(guest, if (guest == null) null else directory ?: "/root", project = guest != null)
 }
 
+/** Never trade a finished console for an unrelated existing editor,
+ * recovery prompt or operation. Opening the Files destination normally
+ * remains possible but must preserve all of those pre-existing states. */
+internal fun EditorDraft.canAcceptBookFolder(directory: String?, busy: Boolean): Boolean =
+    !busy && canStartLiveDraft && recovery?.protectsGuest != true &&
+        files.details == null && files.usage == null && files.androidCopy == null && files.review == null &&
+        files.liveEditorRequest == null &&
+        io.github.aqsama.fandroidterminal.runtime.linux.LinuxLaunch.privateFolder(directory ?: "/root")
+
 internal fun openBookFiles(
     controller: WorkspaceController, workspace: WorkspaceState, service: TerminalService,
     guest: String, directory: String?,
 ) {
     val folder = directory ?: "/root"
     val draft = workspace.draft(guest)
-    if (draft.canStartLiveDraft && folder.length < 4096 && folder.startsWith('/')) {
+    if (draft.canAcceptBookFolder(folder, busy = false)) {
         draft.directory = folder
         draft.previewDirectory = folder
         draft.files.openLive(LiveFilesLocation(guest, service.sessions.generation, folder, false))

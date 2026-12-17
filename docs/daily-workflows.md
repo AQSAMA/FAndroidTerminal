@@ -2,10 +2,12 @@
 
 ## Make a repeatable project check
 
-On an unconfigured install, Runbook starts without a shell. Choose **Review** next to **Check storage**
+On an unconfigured install, Runbook starts without a shell. **Open Android shell** is available without a download. To run a task instead, choose **Review** next to **Check storage**
 to inspect the exact command and target. Cancel does nothing.
 Confirm to run under the app UID. A result is tied to that particular run;
-editing the composer does not update an old result.
+the input and command editor fold away. **Edit task** reveals them again.
+**Review again** never repeats a command without your confirmation.
+Editing a task does not update an old result.
 
 For a Linux project on ARM64:
 
@@ -18,9 +20,14 @@ For a Linux project on ARM64:
 3. Choose **Review** next to **Repository status**. Check the guest identity,
    folder and command before **Run once**. **Edit before running** moves the
    command to the composer instead; you can customize and save it there.
-4. From the result, review **Unstaged changes** to inspect `git diff --stat`.
+4. From the result, review **Unstaged changes** to inspect a diff summary.
+   Built-in Git checks disable paging so large results never wait for a hidden
+   keyboard prompt. Diff commands also disable external diff and text conversion.
    **Review line changes** shows a patch in the task console; no command is
-   built from filenames that appeared in prior output.
+   built from filenames that appeared in prior output. When that complete,
+   successful patch is the only owner of this guest and memory has room, use
+   **Keep patch and open Files…** to review closing that finished console while
+   keeping its text preview. No file is written and no running process is stopped.
    This summary covers tracked files, not staged or untracked content. Tap
    **Open project files** to inspect a file. A command requiring input can be
    continued in **Task console**. **New shell here** opens a separate ordinary
@@ -57,7 +64,7 @@ cannot be chained. Reusing eligible text as input does not execute it.
 
 ## Start and switch a session
 
-Choose **Terminal** on Runbook. For a notification shortcut back to
+Choose **Open Android shell** on the welcome page or **Terminal** in the Android workspace. For a notification shortcut back to
 it, choose **Device → Session notifications**. Tap its name or press Ctrl+Shift+K
 for **Sessions**, a searchable list ordered by recency. A wide screen can keep that
 index beside the terminal. The return-arrow shortcut switches directly to the
@@ -152,7 +159,7 @@ An integrity failure rejects the file before activation, leaving the VM disk alo
 For a storage error, check free space and retry. Update Android System WebView if
 the JSPI support check fails. Alpine VM package
 downloads are off by default: enable them for a session only when you need tools.
-If you are already offline, **Packages → Review package downloads** lets you
+If you are already offline, **Packages → Review restart for packages** lets you
 review a one-session restart. Save open files first: the restart ends your Linux
 processes and requires a successful disk save. Cancel to stay offline. A failed
 save or a forced stop does not carry download permission forward.

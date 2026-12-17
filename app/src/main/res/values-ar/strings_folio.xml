@@ -11,7 +11,7 @@
     <string name="folio_full_files">فتح متصفّح الملفات بالكامل</string>
     <string name="folio_draft">صياغة أمر</string>
     <string name="folio_file_draft">غير محفوظ · %1$s</string>
-    <string name="folio_type">كتابة</string>
+    <string name="folio_type">مفاتيح</string>
     <string name="folio_device">الجهاز</string>
     <string name="folio_archived">المؤرشفة · %1$d</string>
     <string name="folio_new_regular">جلسة جديدة بصلاحيات عادية في %1$s</string>

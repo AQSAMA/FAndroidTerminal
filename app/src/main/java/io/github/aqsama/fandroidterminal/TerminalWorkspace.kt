@@ -3,7 +3,6 @@ package io.github.aqsama.fandroidterminal
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.draw.drawBehind
@@ -16,12 +15,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.*
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -71,7 +67,7 @@ private class TerminalKeyboard {
 internal fun TerminalWorkspace(
     controller: WorkspaceController, service: TerminalService, workspace: WorkspaceState,
     selected: TerminalSession?, sessions: List<TerminalSession>, environments: List<LinuxEnvironment>,
-    openDrawer: () -> Unit, drawerBlocksInput: Boolean, terminalBounds: (Rect) -> Unit,
+    openDrawer: () -> Unit, drawerBlocksInput: Boolean,
     onSelection: (org.connectbot.terminal.SelectionController?) -> Unit,
 ) {
     val preferences = controller.preferences
@@ -166,8 +162,8 @@ internal fun TerminalWorkspace(
                 }, terminal = { id, dir -> close(); controller.open(id, dir) })
         }
     }) { showKeys, browserOwnsInput ->
-        SessionBody(selected, controller, workspace, drawerBlocksInput || browserOwnsInput || choose || menu != null || controller.overlay != null,
-            terminalBounds, onSelection, keyboard, showKeys, { directoryRequested = true })
+        SessionBody(selected, current.entry.status, controller, workspace, drawerBlocksInput || browserOwnsInput || choose || menu != null || controller.overlay != null,
+            onSelection, keyboard, showKeys, { directoryRequested = true })
     }
     if (choose) SessionChooser(regular, ready, actions) { choose = false }
     if (menu != null && menu != selected.id) LaunchedEffect(menu, selected.id) { menu = null }
@@ -274,16 +270,19 @@ private fun EmptyWorkspace(hasArchived: Boolean, canOpen: Boolean, actions: Work
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SessionBody(session: TerminalSession, controller: WorkspaceController, workspace: WorkspaceState, drawerBlocksInput: Boolean,
-    terminalBounds: (Rect) -> Unit, onSelection: (org.connectbot.terminal.SelectionController?) -> Unit,
+private fun SessionBody(session: TerminalSession, status: SessionStatus, controller: WorkspaceController, workspace: WorkspaceState, drawerBlocksInput: Boolean,
+    onSelection: (org.connectbot.terminal.SelectionController?) -> Unit,
     keyboard: TerminalKeyboard, showKeys: Boolean, showSessions: () -> Unit) {
     val preferences = controller.preferences
-    val status by key(session.id) { session.status.collectAsStateWithLifecycle() }
     val running = status == SessionStatus.Running
     val inputEnabled = !drawerBlocksInput && (running || status == SessionStatus.Starting)
     val modifiers = remember(session.id) { TerminalModifiers() }
     val focus = remember(session.id) { FocusRequester() }
     var selection by remember(session.id) { mutableStateOf<org.connectbot.terminal.SelectionController?>(null) }
+    val activeSelection by remember(session.id) {
+        derivedStateOf(structuralEqualityPolicy()) { selection?.takeIf { it.isSelectionActive } }
+    }
+    DisposableEffect(session.id) { onDispose { onSelection(null) } }
     // Input intent belongs to the work surface, so switching sessions keeps the IME state.
     var textSize by remember { mutableStateOf(false) }
     val imeVisible = WindowInsets.isImeVisible
@@ -325,8 +324,8 @@ private fun SessionBody(session: TerminalSession, controller: WorkspaceControlle
             return hardware.back(native.action, native.repeatCount, native.deviceId, native.isCanceled,
                 backEligible && dispatcher?.hasEnabledCallbacks() == true) { dispatcher?.onBackPressed() }
         }
-        if (!editorActive || !controller.acceptsInput(session)) return false
         if (event.type != KeyEventType.KeyDown || !event.isCtrlPressed) return false
+        if (!editorActive || !controller.acceptsInput(session)) return false
         if (event.key == Key.Tab) { controller.cycle(session, if (event.isShiftPressed) -1 else 1); return true }
         if (!event.isShiftPressed) return false
         return when (event.key) {
@@ -349,9 +348,9 @@ private fun SessionBody(session: TerminalSession, controller: WorkspaceControlle
                 TextButton(onClick = { controller.open(session.environmentId) }) { Text(stringResource(R.string.open_replacement)) }
             }
         }
-        Box(Modifier.weight(1f).fillMaxWidth().background(Color(scheme.background))) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             key(session.id) {
-                TerminalSurface(session.emulator, modifiers, Modifier.fillMaxSize().testTag("terminal-viewport").onGloballyPositioned { terminalBounds(it.boundsInRoot()) },
+                TerminalSurface(session.emulator, modifiers, Modifier.fillMaxSize().testTag("terminal-viewport"),
                     paints = workspace.paints, onPaste = { pasteHere() }, fontSize = preferences.font, scheme = scheme, fontId = preferences.terminalFont,
                     onInterceptKey = ::intercept, onSelection = { selection = it; onSelection(it) }, focusRequester = focus,
                     showKeyboard = keyboard.requested && inputEnabled, onTap = { if (inputEnabled) keyboard.show() }, onFontSizeChanged = preferences::setTerminalFont,
@@ -361,7 +360,7 @@ private fun SessionBody(session: TerminalSession, controller: WorkspaceControlle
             Box(Modifier.matchParentSize().drawBehind { if (flash.value > 0f) drawRect(Color(scheme.foreground).copy(alpha = flash.value)) })
         }
         val layout = remember(preferences.keys) { QuickKeyLayout.parse(preferences.keys) }
-        val visibleKeys = showKeys || selection?.isSelectionActive == true
+        val visibleKeys = showKeys || activeSelection != null
         // Hardware keys must never inherit a hidden sticky modifier.
         SideEffect { if (!visibleKeys || !inputEnabled) modifiers.disarm() }
         var menuOpen by remember(session.id) { mutableStateOf(false) }
@@ -379,7 +378,7 @@ private fun SessionBody(session: TerminalSession, controller: WorkspaceControlle
             if (inputEnabled) SessionInputSheet(running, selection, dock) { menuOpen = false }
             else LaunchedEffect(session.id) { menuOpen = false }
         }
-        if (visibleKeys) TerminalKeyControls(layout, running && inputEnabled, modifiers, selection, dock, preferences.hapticKeys) { label ->
+        if (visibleKeys) TerminalKeyControls(layout, running && inputEnabled, modifiers, activeSelection, dock, preferences.hapticKeys) { label ->
             if (!editorActive || !controller.acceptsInput(session)) return@TerminalKeyControls
             when (label) {
                 "/", "-", "|", "~" -> label.forEach { session.emulator.dispatchCharacter(modifiers.mask(), it.code) }

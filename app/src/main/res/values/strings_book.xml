@@ -24,7 +24,7 @@
     <string name="book_workspace">Linux workspace</string>
     <string name="book_workspace_info">Git, Python, files and packages</string>
     <string name="book_vm">Isolated Alpine VM</string>
-    <string name="book_vm_info">Separate kernel and disk</string>
+    <string name="book_vm_info">Works offline after the first download</string>
     <string name="book_wait">Waiting for output…</string>
     <string name="book_empty">No text output</string>
     <string name="book_use">Use as input</string>
@@ -85,7 +85,7 @@
     <string name="book_kept">Kept in memory · console closed</string>
     <string name="book_drafts">Continue editing</string>
     <string name="book_recover">Review local recovery copy</string>
-    <string name="book_resume_edit">Unsaved file · open draft</string>
+    <string name="book_resume_edit">Resume file draft</string>
     <string name="book_library">Task library</string>
     <string name="book_reusable">Project tasks restore their saved folder. Terminal snippets load into the selected workspace. Neither runs here.</string>
     <string name="book_search">Find a task or snippet</string>
@@ -122,4 +122,15 @@
     <string name="book_edit_first">Edit before running</string>
     <string name="book_patch">Changed lines</string>
     <string name="book_inspect_patch">Review line changes</string>
+    <string name="book_edit_task">Edit task</string>
+    <string name="book_open_android">Open Android shell</string>
+    <string name="book_no_download">No download · App permissions</string>
+    <string name="book_result_actions">Result actions</string>
+    <string name="book_finish_file">Review and save draft</string>
+    <string name="book_prepare_files">Keep patch and open Files…</string>
+    <string name="book_files_title">Close the finished patch console?</string>
+    <string name="book_files_detail">Keep the patch in memory and open this project in Files. Full terminal history will be lost. This does not change any file or stop a running process.</string>
+    <string name="book_files_action">Close console and open Files</string>
+    <string name="book_status_info">Branch and changed paths</string>
+    <string name="book_stat_info">Line counts for tracked files</string>
 </resources>

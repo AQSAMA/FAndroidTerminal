@@ -43,5 +43,17 @@ internal fun terminalReceipt(owner: TerminalSession, item: BookCell): HeldResult
 }
 
 internal data class BookDraft(
-    val guest: String, val workspace: String, val recovery: Boolean, val filename: String? = null,
-)
+    val guest: String, val workspace: String, val recovery: Boolean, val filename: String? = null, val ready: Boolean = false,
+    private val identity: Any? = null,
+) {
+    /** Follow the editor instance rather than reopening a now unrelated
+     * folder or issuing a deferred save when a session finally closes. */
+    fun prepare(draft: EditorDraft): Boolean {
+        if (identity !== draft.files.editorIdentity) return false
+        if (!recovery && !draft.dirty) return false
+        if (draft.files.running != null || draft.files.androidCopy != null) return false
+        draft.files.browsingLiveWithDraft = false
+        return true
+    }
+    override fun toString() = "BookDraft(redacted)"
+}

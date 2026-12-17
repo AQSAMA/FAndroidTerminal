@@ -11,7 +11,7 @@
     <string name="folio_full_files">Open full file browser</string>
     <string name="folio_draft">Draft command</string>
     <string name="folio_file_draft">Unsaved · %1$s</string>
-    <string name="folio_type">Type</string>
+    <string name="folio_type">Keys</string>
     <string name="folio_device">Device</string>
     <string name="folio_archived">Archived · %1$d</string>
     <string name="folio_new_regular">New standard session in %1$s</string>

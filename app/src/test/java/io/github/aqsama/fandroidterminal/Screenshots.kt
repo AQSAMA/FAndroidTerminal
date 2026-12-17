@@ -195,12 +195,13 @@ class Screenshots {
     @Test fun settingsRtl() = shot("12-settings-rtl", rtl = true) { prefs -> Column { ScreenBar(androidx.compose.ui.res.stringResource(R.string.settings_label), R.drawable.ic_settings, {}, stringResource(R.string.terminal_label)); SettingsHome(prefs, 3) {} } }
 
     private fun destination(name: String, screen: Screen, dark: Boolean = true, rtl: Boolean = false, scale: Float = 1f,
+        parent: Int = R.string.terminal_label,
         content: @Composable (Preferences) -> Unit) = shot(name, dark, rtl) { prefs ->
         val current = LocalDensity.current
         CompositionLocalProvider(LocalDensity provides Density(current.density, scale)) {
             Column(Modifier.fillMaxSize()) {
                 ScreenBar(if (screen is Screen.Files) stringResource(R.string.files_in, debian.name)
-                    else stringResource(screen.titleRes), screen.iconRes, {}, stringResource(R.string.terminal_label))
+                    else stringResource(screen.titleRes), screen.iconRes, {}, stringResource(parent))
                 Box(Modifier.weight(1f)) { content(prefs) }
             }
         }
@@ -313,7 +314,7 @@ class Screenshots {
         }
     }
 
-    @Test fun liveDirectory() = destination("35-live-folders", Screen.Files("d1")) {
+    @Test fun liveDirectory() = destination("35-live-folders", Screen.Files("d1"), parent = R.string.runbook_title) {
         val directory = ReadOnlyGuestFiles.Directory(listOf(
             ReadOnlyGuestFiles.Entry("src", true, 0),
             ReadOnlyGuestFiles.Entry("assets", true, 0),
@@ -383,11 +384,11 @@ class Screenshots {
     @Config(sdk = [35], qualifiers = "ar-ldrtl-w320dp-h640dp-xhdpi")
     @Test fun compactFiles() = shot("48-compact-rtl-files", rtl = true) { Workspace(it, mode = StudioMode.Files) }
 
-    @Test fun closedGuestFiles() = destination("49-closed-files", Screen.Files("d1")) {
+    @Test fun closedGuestFiles() = destination("49-closed-files", Screen.Files("d1"), parent = R.string.runbook_title) {
         GuestFilesBrowser("/root/app", listOf(GuestFiles.Entry("src", true, false, 4096L, 1792281600000L),
             GuestFiles.Entry("README.md", false, false, 374L, 1792281600000L)), openProject = {})
     }
-    @Test fun editClosedGuest() = destination("50-closed-editor", Screen.Files("d1"), dark = false) {
+    @Test fun editClosedGuest() = destination("50-closed-editor", Screen.Files("d1"), dark = false, parent = R.string.runbook_title) {
         GuestFilesEditor(remember { EditorDraft().apply {
             path = "/root/app/main.kt"
             baseline = "fun main() = println(\"Hello\")"
@@ -423,7 +424,7 @@ class Screenshots {
     }
     @Test fun reconnectFailure() = shot("56-reconnect-failure") { ConnectionPane {} }
 
-    @Test fun liveGuestDraft() = destination("57-live-draft", Screen.Files("d1")) {
+    @Test fun liveGuestDraft() = destination("57-live-draft", Screen.Files("d1"), parent = R.string.runbook_title) {
         GuestFilesEditor(remember { EditorDraft().apply {
             path = "/root/app/main.kt"
             baseline = "fun main() = println(\"Hello\")"
@@ -431,7 +432,7 @@ class Screenshots {
         } }, owners = 3, browse = {}, reload = {}, androidCopy = {})
     }
 
-    @Test fun draftConflicts() = destination("58-draft-conflict", Screen.Files("d1"), dark = false) {
+    @Test fun draftConflicts() = destination("58-draft-conflict", Screen.Files("d1"), dark = false, parent = R.string.runbook_title) {
         GuestFilesEditor(remember { EditorDraft().apply {
             path = "/root/app/main.kt"
             baseline = "fun main() = println(\"Hello\")"
@@ -502,7 +503,7 @@ class Screenshots {
         val result = BookResult("example", cell, stringResource(R.string.book_success),
             "## main\n M main.kt\n?? src/notes.txt", false, true, false, exitCode = 0, time = "10:09", released = true)
         RunbookPage(BookPage(cell, "Debian Work", result, saved = listOf(cell),
-            keptCount = 1, drafts = listOf(BookDraft("d1", "Debian Work", false, "config.ini"))))
+            keptCount = 1, drafts = listOf(BookDraft("d1", "Debian Work", false, "config.ini", ready = true))))
     }
     @Test fun activeRun() = shot("72-active-run", dark = false) {
         val cell = projectCell().copy(title = "Run tests", command = "python3 -m unittest")
@@ -560,7 +561,7 @@ class Screenshots {
             paused = setOf(BookScope(null))))
     }
 
-    @Test fun newLinuxProject() = destination("80-debian-installed", Screen.Environments, dark = false) {
+    @Test fun newLinuxProject() = destination("80-debian-installed", Screen.Environments, dark = false, parent = R.string.runbook_title) {
         EnvironmentList(listOf(debian), emptyMap(), 0, emptyMap(), true, dismissError = {}, install = {}, restore = {},
             restoreDetails = {}, open = {}, files = {}, settings = {}, manageSessions = {}, action = { _, _ -> },
             cancel = {}, backups = {}, project = {})
@@ -569,7 +570,7 @@ class Screenshots {
     @Test fun changedLines() = shot("81-project-patch") {
         val cell = projectCell().copy(title = "Changed lines", command = PATCH_CELL)
         val patch = "diff --git a/main.kt b/main.kt\n--- a/main.kt\n+++ b/main.kt\n@@ -3 +3 @@\n-val port = 8080\n+val port = 9090"
-        val result = BookResult("patch", cell, stringResource(R.string.book_success), patch, false, true, false)
+        val result = BookResult("patch", cell, stringResource(R.string.book_success), patch, false, true, false, exitCode = 0, fileHandoff = true)
         RunbookPage(BookPage(cell, "Debian Work", result, saved = listOf(projectCell()), occupied = true,
             heldCount = 1, keptCount = 2))
     }

@@ -32,7 +32,11 @@ class RunbookDeviceTest {
             InstrumentationRegistry.getArguments().getString("runbookCapture") != "disposable-ci") return
         require(step in setOf("home", "review", "output"))
         rule.waitForIdle()
-        val image = rule.onNode(isRoot() and hasAnyDescendant(hasTestTag(tag))).captureToImage().asAndroidBitmap()
+        // The root *above* a dialog has no IsDialog ancestor. Capturing
+        // it reads a rectangle of the Activity underneath. Start at the
+        // dialog node so Compose uses its own Window, never the display.
+        val owner = if (step == "review") isDialog() else isRoot()
+        val image = rule.onNode(owner and hasAnyDescendant(hasTestTag(tag))).captureToImage().asAndroidBitmap()
         val encoded = java.io.ByteArrayOutputStream()
         check(image.compress(Bitmap.CompressFormat.PNG, 100, encoded)) { "Could not encode synthetic UI" }
         // UiAutomation passes arguments directly. Redirection syntax is not a
@@ -81,6 +85,17 @@ class RunbookDeviceTest {
         // No banners or environment-specific text may enter the evidence.
         check(Regex("$digest(?:\\s+(?:-|\\(stdin\\)))?").matches(preview))
         capture("output", "runbook-output")
+        // Reading a completed task is not permission to expose its input
+        // underneath the result or repeat the command in a second console.
+        rule.onNodeWithTag("runbook-input").assertDoesNotExist()
+        rule.onNodeWithTag("runbook-script").assertDoesNotExist()
+        rule.onNodeWithTag("runbook-run").performScrollTo().performClick()
+        ready("runbook-confirm")
+        rule.onNodeWithText(rule.activity.getString(R.string.cancel_label)).performClick()
+        rule.onNodeWithTag("runbook-edit").performScrollTo().performClick()
+        ready("runbook-input")
+        rule.onNodeWithTag("runbook-input").assertTextContains(sample)
+        rule.onNodeWithTag("runbook-output").assertTextContains(digest, substring = true)
         rule.activityRule.scenario.recreate()
         ready("runbook-output")
         rule.onNodeWithTag("runbook-output").assertTextContains(digest, substring = true)

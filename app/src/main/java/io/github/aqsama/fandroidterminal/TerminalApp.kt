@@ -65,7 +65,9 @@ fun TerminalApp(service: TerminalService?, workspace: WorkspaceState, preference
     }
     val operationError = service?.environments?.error?.collectAsStateWithLifecycle()?.value
     val selected = controller.selected(sessions)
-    var selection by remember { mutableStateOf<org.connectbot.terminal.SelectionController?>(null) }
+    // Publishing a fresh, inactive selection controller must not
+    // invalidate the whole shell or retain the old PTY.
+    val selection = remember(selected?.id) { mutableStateOf<org.connectbot.terminal.SelectionController?>(null) }
     val screen = navigator.current
 
     // Keep the remembered selection valid; wait for the service so recreation does not forget it.
@@ -90,10 +92,7 @@ fun TerminalApp(service: TerminalService?, workspace: WorkspaceState, preference
     ReceiptEffect(workspace.runbook, service, controller, sessions)
 
     // Back: overlay → drawer → text selection → previous screen → system Back at Runbook.
-    val clearingSelection = screen == Screen.Terminal && selection?.isSelectionActive == true
-    BackHandler(screen != Screen.Unkernel && controller.overlay == null && (clearingSelection || navigator.canGoBack)) {
-        if (clearingSelection) selection?.clearSelection() else navigator.pop()
-    }
+    WorkspaceBack(screen, controller, selection)
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
@@ -177,46 +176,49 @@ fun TerminalApp(service: TerminalService?, workspace: WorkspaceState, preference
                 )
             }
             val content: @Composable () -> Unit = {
-                Column(Modifier.fillMaxSize()) {
-                    if (slot.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    (controller.error ?: operationError)?.let { message ->
-                        ErrorBanner(operationLabel(message)) { if (controller.error != null) controller.error = null else service?.environments?.dismissError() }
-                    }
-                    if (screen == Screen.Terminal && service != null) {
-                        workspace.returnPoint?.let { target ->
-                            val guest = environments.firstOrNull { it.id == target.id }
-                            if (guest == null && service.environments.isLoaded) {
-                                LaunchedEffect(target) { workspace.returnPoint = null }
-                            } else if (guest != null) {
-                                val progress by service.environments.progress.collectAsStateWithLifecycle()
-                                val batch by service.environments.packageBatchRunning.collectAsStateWithLifecycle()
-                                ToolReturnBanner(guest.name, target,
-                                    blockers = sessions.count { it.environmentId == target.id },
-                                    operation = batch || target.id in progress || "workspace-backup" in progress,
-                                    open = {
-                                        workspace.returnPoint = null
-                                        navigator.push(target.screen)
-                                    }, dismiss = { workspace.returnPoint = null }, workspace = workspace)
+                Box(Modifier.fillMaxSize()) {
+                    Column(Modifier.fillMaxSize()) {
+                        (controller.error ?: operationError)?.let { message ->
+                            ErrorBanner(operationLabel(message)) { if (controller.error != null) controller.error = null else service?.environments?.dismissError() }
+                        }
+                        if (screen == Screen.Terminal && service != null) {
+                            workspace.returnPoint?.let { target ->
+                                val guest = environments.firstOrNull { it.id == target.id }
+                                if (guest == null && service.environments.isLoaded) {
+                                    LaunchedEffect(target) { workspace.returnPoint = null }
+                                } else if (guest != null) {
+                                    val progress by service.environments.progress.collectAsStateWithLifecycle()
+                                    val batch by service.environments.packageBatchRunning.collectAsStateWithLifecycle()
+                                    ToolReturnBanner(guest.name, target,
+                                        blockers = sessions.count { it.environmentId == target.id },
+                                        operation = batch || target.id in progress || "workspace-backup" in progress,
+                                        open = {
+                                            workspace.returnPoint = null
+                                            navigator.push(target.screen)
+                                        }, dismiss = { workspace.returnPoint = null }, workspace = workspace)
+                                }
+                            }
+                        }
+                        AnimatedContent(screen, Modifier.weight(1f), label = "destination", contentKey = { it.encode() },
+                            transitionSpec = {
+                                (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { it / 12 }) togetherWith fadeOut(tween(90))
+                            }) { destination ->
+                            if (destination == Screen.Unkernel) UnkernelScreen {
+                                if (navigator.current == Screen.Unkernel) navigator.pop()
+                            }
+                            else if (service == null) ConnectionPane(retryLink)
+                            else if (destination == Screen.Terminal) TerminalWorkspace(controller, service, workspace, selected, sessions, environments,
+                                openDrawer = { openDrawer() }, drawerBlocksInput = screen != Screen.Terminal || (!wide && drawer.inputBlocked),
+                                onSelection = { selection.value = it })
+                            else pageState.SaveableStateProvider(destination.encode()) {
+                                if (destination == Screen.Runbook) {
+                                    Runbook(service, workspace, controller, preferences, openTools = { openDrawer(tools = true) })
+                                } else Destination(destination, controller, service, workspace, preferences, display)
                             }
                         }
                     }
-                    AnimatedContent(screen, Modifier.weight(1f), label = "destination", contentKey = { it.encode() },
-                        transitionSpec = {
-                            (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { it / 12 }) togetherWith fadeOut(tween(90))
-                        }) { destination ->
-                        if (destination == Screen.Unkernel) UnkernelScreen {
-                            if (navigator.current == Screen.Unkernel) navigator.pop()
-                        }
-                        else if (service == null) ConnectionPane(retryLink)
-                        else if (destination == Screen.Terminal) TerminalWorkspace(controller, service, workspace, selected, sessions, environments,
-                            openDrawer = { openDrawer() }, drawerBlocksInput = screen != Screen.Terminal || (!wide && drawer.inputBlocked),
-                            terminalBounds = { drawer.openingBounds = it }, onSelection = { selection = it })
-                        else pageState.SaveableStateProvider(destination.encode()) {
-                            if (destination == Screen.Runbook) {
-                                Runbook(service, workspace, controller, preferences, openTools = { openDrawer(tools = true) })
-                            } else Destination(destination, controller, service, workspace, preferences, display)
-                        }
-                    }
+                    // Overlay progress without shrinking a live terminal grid.
+                    if (slot.busy) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
                 }
             }
             if (wide) PermanentNavigationDrawer(drawerContent = { PermanentDrawerSheet(Modifier.width(320.dp)) { sidebar() } }, content = content)
@@ -225,6 +227,17 @@ fun TerminalApp(service: TerminalService?, workspace: WorkspaceState, preference
         }
     }
     if (service != null && screen != Screen.Unkernel) Overlays(controller, workspace, sessions, environments, selected)
+}
+
+@Composable
+private fun WorkspaceBack(
+    screen: Screen, controller: WorkspaceController, selection: State<org.connectbot.terminal.SelectionController?>,
+) {
+    val navigator = controller.navigator
+    val clearing = screen == Screen.Terminal && selection.value?.isSelectionActive == true
+    BackHandler(screen != Screen.Unkernel && controller.overlay == null && (clearing || navigator.canGoBack)) {
+        if (clearing) selection.value?.clearSelection() else navigator.pop()
+    }
 }
 
 @Composable

@@ -11,7 +11,7 @@
     <string name="folio_more_terminal">Give the terminal more space</string>
     <string name="folio_pkgs">Pkgs</string>
     <string name="folio_saved">Saved</string>
-    <string name="folio_write">Write</string>
+    <string name="folio_write">Draft</string>
     <string name="folio_start_vm">Open Alpine VM</string>
     <string name="folio_setup_linux">Set up Linux</string>
 </resources>

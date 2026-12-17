@@ -24,7 +24,7 @@
     <string name="book_workspace">مساحة عمل لينكس</string>
     <string name="book_workspace_info">أدوات ⁦Git⁩ ولغة ⁦Python⁩ والملفات والحزم</string>
     <string name="book_vm">آلة ألباين الافتراضية المعزولة</string>
-    <string name="book_vm_info">نواة وقرص منفصلان</string>
+    <string name="book_vm_info">تعمل دون اتصال بعد التنزيل الأول</string>
     <string name="book_wait">بانتظار المخرجات…</string>
     <string name="book_empty">لا توجد مخرجات نصية</string>
     <string name="book_use">استخدام كمدخلات</string>
@@ -70,7 +70,7 @@
     <string name="book_input_note">نص الإدخال · استخدم “$1” في الأمر</string>
     <string name="book_theme">ورق دفتر المهام</string>
     <string name="book_load_short">إدراج</string>
-    <string name="book_shell_here">طرفية هنا</string>
+    <string name="book_shell_here">طرفية جديدة هنا</string>
     <string name="book_load_diff">مراجعة التغييرات غير المضافة</string>
     <string name="book_find_git">البحث عن Git في الحزم</string>
     <string name="book_check_folder">التحقق من مجلد المشروع</string>
@@ -85,7 +85,7 @@
     <string name="book_kept">النتيجة في الذاكرة · أُغلقت الطرفية</string>
     <string name="book_drafts">متابعة التحرير</string>
     <string name="book_recover">مراجعة نسخة الاسترداد المحلية</string>
-    <string name="book_resume_edit">ملف غير محفوظ · فتح المسودة</string>
+    <string name="book_resume_edit">متابعة مسودة الملف</string>
     <string name="book_library">مكتبة المهام</string>
     <string name="book_reusable">تعود مهام المشروع إلى مجلدها المحفوظ. تُحمّل أوامر الطرفية في مساحة العمل المحددة. لا يُشغّل أي أمر هنا.</string>
     <string name="book_search">ابحث عن مهمة أو أمر</string>
@@ -122,4 +122,15 @@
     <string name="book_edit_first">تعديل قبل التشغيل</string>
     <string name="book_patch">الأسطر المعدّلة</string>
     <string name="book_inspect_patch">مراجعة الأسطر المعدّلة</string>
+    <string name="book_edit_task">تعديل المهمة</string>
+    <string name="book_open_android">فتح طرفية أندرويد</string>
+    <string name="book_no_download">دون تنزيل · بأذونات التطبيق</string>
+    <string name="book_result_actions">خيارات النتيجة</string>
+    <string name="book_finish_file">مراجعة المسودة وحفظها</string>
+    <string name="book_prepare_files">الاحتفاظ بالتغييرات وفتح الملفات…</string>
+    <string name="book_files_title">إغلاق طرفية عرض التغييرات المنتهية؟</string>
+    <string name="book_files_detail">تُحفظ معاينة التغييرات في الذاكرة ويُفتح مجلد المشروع. سيُحذف سجل الطرفية الكامل. لن تتغير الملفات ولن تتوقف أي عملية قيد التشغيل.</string>
+    <string name="book_files_action">إغلاق الطرفية وفتح الملفات</string>
+    <string name="book_status_info">الفرع والمسارات المتغيرة</string>
+    <string name="book_stat_info">عدد الأسطر في الملفات المتتبعة</string>
 </resources>

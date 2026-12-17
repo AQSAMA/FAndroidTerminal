@@ -46,7 +46,7 @@
     <string name="backup_open_input_failed">تعذّر فتح ملف النسخة الاحتياطية.</string>
     <string name="files_paused">الوصول إلى الملفات متوقف مؤقتاً</string>
     <string name="file_parent_folder">المجلد الأب</string>
-    <string name="file_terminal_short">الطرفية هنا</string>
+    <string name="file_terminal_short">طرفية جديدة هنا</string>
     <string name="files_working">جارٍ العمل على هذا المجلد…</string>
     <string name="files_workspace_busy">في انتظار اكتمال العملية الحالية…</string>
     <string name="files_hidden_on">الملفات المخفية ظاهرة</string>
