@@ -26,8 +26,16 @@ argument. In a custom command reference it as `"$1"`. Shell code can still read
 and modify files with the app's permissions. Never enter secrets in this UI.
 Only explicitly saved task names, commands, workspace IDs and folders go into
 the local, unencrypted task library. Inputs and outputs are not saved there.
-Recent runs are temporary. Close runs to discard their consoles and release
-session slots. A text preview is not a transcript: terminal formatting and
+**Task library** distinguishes saved tasks with fixed locations from existing
+terminal snippets. Loading an eligible snippet makes a new editable copy for
+this workspace; it never sends input to the active interactive shell. CLI launchers
+use a literal argument vector, not a shell script.
+
+Recent runs are temporary. Choose **Keep results and close consoles** to review
+finished tasks in that project. Confirmation discards the selected full consoles
+and retains their bounded previews only in memory. Up to twelve previews can be
+kept. Other sessions, running processes and archived consoles stay open. Exclusive
+file or package actions still wait for all owners to release the environment. A text preview is not a transcript: terminal formatting and
 trailing newlines are removed and only a bounded tail is shown. Truncated output
 cannot be chained. Reusing eligible text as input does not execute it.
 
@@ -82,8 +90,10 @@ A change of active session cannot silently retarget a command you’re reviewing
    or delete the local copy. Recovery does not write to the guest or sync between devices.
    Use **Save Android copy** to keep the edited text in a document
    you choose without interrupting any job. This does not change the guest file.
-   Saving to the guest itself requires closing its sessions before leaving the app. If another process changed the file, save a copy or explicitly
-   reload the disk version; no edits are queued for later. **New shell here**
+   Saving to the guest itself requires closing its sessions before leaving the app. If another process changed the file, compare the original,
+   your draft and the latest version. Keep both at separate paths or review
+   reload before discarding edits. A fresh check guards against a second change.
+   No writes are queued for later. **New shell here**
    opens an ordinary PRoot shell at the selected folder. **Edit in terminal**
    checks for installed guest editors, shows the file and program for confirmation
    and passes the path as one argument to a fresh PRoot session. It does not

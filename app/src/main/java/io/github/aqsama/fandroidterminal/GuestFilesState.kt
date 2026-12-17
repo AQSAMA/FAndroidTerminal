@@ -50,6 +50,7 @@ internal class GuestFilesState {
     var canonical: String? = null
     var editorIdentity by mutableStateOf(Any())
     var conflict by mutableStateOf(false)
+    var review by mutableStateOf<DraftReview?>(null)
     var androidCopy by mutableStateOf<LiveDraftAndroidCopy?>(null)
     var androidCopyFeedback by mutableStateOf<Int?>(null)
     var page by mutableIntStateOf(0)
@@ -146,6 +147,7 @@ internal class GuestFilesState {
         androidCopy = null
         androidCopyFeedback = null
         conflict = false
+        review = null
     }
 }
 
@@ -184,7 +186,12 @@ internal class GuestFileWork(
                 is CancellationException -> state.problem = app.getString(R.string.operation_cancelled)
                 is GuestFileChanged -> {
                     if (originalDraft && draft.path != null) state.conflict = true
-                    state.problem = app.getString(if (state.conflict) R.string.ff_conflict else R.string.ff_changed)
+                    state.problem = app.getString(when {
+                        state.form?.command == FileCommand.SaveCopy -> R.string.conflict_name_taken
+                        originalDraft && !reload -> R.string.conflict_unavailable
+                        originalDraft -> R.string.conflict_detected
+                        else -> R.string.ff_changed
+                    })
                 }
                 else -> state.problem = failure.message ?: app.getString(R.string.boundary_failed)
             }
@@ -215,38 +222,47 @@ internal class GuestFileWork(
         state.revision++
     }
 
-    /** Only after explicit confirmation. Don't clear a draft until the admitted
-     * read succeeds; a failed or cancelled reload keeps even the cursor intact. */
-    fun reloadDraft() {
-        if (state.androidCopy != null) return
-        val path = draft.path ?: return
-        val expected = state.canonical ?: return
-        val edits = draft.text
-        var contents = ""
+    fun compareDraft() = readVersion(replace = false)
+    fun reloadDraft() = readVersion(replace = true)
+
+    private fun readVersion(replace: Boolean) {
+        if (state.androidCopy != null || state.form != null || draft.path == null) return
+        val source = DraftSnapshot(draft)
+        val shown = state.review
+        lateinit var result: DraftReview
         submit(R.string.ff_opening, completed = {
-            if (draft.path == path && state.canonical == expected && draft.text == edits) {
-                draft.recovery?.forget()
-                draft.startEditor(path, expected, contents)
+            val loaded = source.finishRead(draft, result, replace, shown)
+            if (!loaded && replace && state.review === result && shown != null) {
+                state.problem = app.getString(R.string.conflict_changed_again)
             }
-        }, originalDraft = true) { guest -> contents = guest.readDraft(path, expected) }
+        }, originalDraft = true) { guest ->
+            result = DraftReview(source, guest.readDraft(source.path, source.canonical))
+        }
     }
 
     fun save(copy: String? = null) {
-        if (state.androidCopy != null || copy == null && state.conflict) return
-        val path = draft.path ?: return
-        val expected = state.canonical
-        val baseline = draft.baseline
-        val text = draft.text
-        submit(R.string.ff_saving, reload = true, success = if (copy == null) R.string.ff_saved else R.string.ff_copied,
+        if (state.androidCopy != null || draft.path == null ||
+            copy == null && (state.conflict || state.review != null || state.form != null)) return
+        val source = DraftSnapshot(draft)
+        val keepBoth = copy != null && state.conflict
+        var resolved = ""
+        val message = when {
+            keepBoth -> R.string.conflict_saved_both
+            copy != null -> R.string.ff_copied
+            else -> R.string.ff_saved
+        }
+        submit(R.string.ff_saving, reload = true, success = message,
             completed = {
-                if (copy != null) state.form = null
-                else if (draft.path == path && draft.baseline == baseline && draft.text == text) {
-                    draft.baseline = text
+                if (copy != null) {
+                    state.form = null
+                    if (keepBoth) source.finishKeepBoth(draft, copy, resolved)
+                } else if (source.matches(draft)) {
+                    draft.baseline = source.local
                     draft.recovery?.forget()
                 }
             }, originalDraft = copy == null) { guest ->
-            if (copy == null) guest.saveDraft(path, expected, baseline, text)
-            else guest.putFile(copy, text.byteInputStream())
+            if (copy == null) guest.saveDraft(source.path, source.canonical, source.original, source.local)
+            else resolved = guest.saveDraftCopy(copy, source.path, source.canonical, source.local)
         }
     }
 

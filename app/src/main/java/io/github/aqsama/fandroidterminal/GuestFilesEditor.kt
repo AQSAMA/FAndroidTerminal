@@ -2,6 +2,8 @@
 package io.github.aqsama.fandroidterminal
 
 import android.text.format.Formatter
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -42,6 +44,7 @@ internal fun GuestFilesEditor(
     active: Boolean = true,
     reload: (() -> Unit)? = null,
     androidCopy: ((LiveDraftCopySource) -> Unit)? = null,
+    compare: (() -> Unit)? = null,
 ) {
     val path = draft.path ?: return
     val state = draft.files
@@ -59,24 +62,50 @@ internal fun GuestFilesEditor(
     fun requestAndroidCopy() {
         if (canCopyToAndroid) androidCopy?.invoke(LiveDraftCopySource(identity, path, rendered))
     }
-    var confirmReload by remember(identity, rendered, writable) { mutableStateOf(false) }
-    fun requestReload() {
-        if (!writable || reload == null || !stillShowingDraft()) return
-        if (draft.dirty) confirmReload = true else reload()
+    val review = state.review
+    val reviewing = review != null && owners == 0 && review.source.matches(draft)
+    LaunchedEffect(review, reviewing) {
+        if (!reviewing && state.review === review) state.review = null
     }
-    if (confirmReload && writable && reload != null) {
+    val ready = writable && state.form == null && state.details == null
+    fun stillCurrent() = ready && stillShowingDraft() && state.review === review && state.running == null && state.form == null
+    var confirmReload by remember(identity, rendered, ready, review) { mutableStateOf(false) }
+    fun requestReload() {
+        if (!stillCurrent() || reload == null) return
+        when {
+            reviewing -> confirmReload = true
+            draft.dirty || state.conflict -> compare?.invoke()
+            else -> reload()
+        }
+    }
+    if (confirmReload && reviewing && ready && reload != null) {
         AlertDialog(onDismissRequest = { confirmReload = false },
             title = { Text(stringResource(R.string.live_draft_reload)) },
-            text = { Text(stringResource(R.string.live_draft_reload_warning)) },
+            text = { Text(stringResource(R.string.conflict_confirm_reload), Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmReload = false
-                    if (stillShowingDraft()) reload()
+                    if (stillCurrent()) reload()
                 }) { Text(stringResource(R.string.live_draft_reload)) }
             },
             dismissButton = {
                 TextButton(onClick = { confirmReload = false }) { Text(stringResource(R.string.cancel_label)) }
             })
+    }
+    if (LocalOnBackPressedDispatcherOwner.current != null) {
+        BackHandler(active && reviewing && state.form == null) {
+            if (state.running == null && state.review === review) state.review = null
+        }
+    }
+    if (reviewing && review != null) {
+        key(review) {
+            DraftReviewPanel(review, state.conflict, busy, problem, notice,
+                enabled = ready, canReturn = active && state.running == null,
+                dismiss = { if (state.running == null && state.review === review) state.review = null },
+                refresh = { if (stillCurrent()) compare?.invoke() },
+                saveCopy = { if (stillCurrent()) copy() }, reload = ::requestReload)
+        }
+        return
     }
     val bytes = remember(rendered) { rendered.toByteArray().size }
     // Only in-memory offsets and the activity-owned draft survive recreation. Never put the
@@ -96,7 +125,8 @@ internal fun GuestFilesEditor(
     val input = remember(identity, pageIndex, active) { DraftInput(active) }
     DisposableEffect(input) { onDispose { input.active = false } }
     fun edit(next: TextFieldValue) {
-        if (!input.active || state.editorIdentity !== identity || state.running != null || state.androidCopy != null || draft.path != path) return
+        if (!input.active || state.editorIdentity !== identity || state.running != null || state.androidCopy != null ||
+            state.review != null || state.form != null || draft.path != path) return
         // Two IME edits may land before recomposition. The page offsets belong to the
         // immutable source that the editor displayed, not the preceding callback's draft.
         if (next.text != cursor.text || cursor.text != code) {
@@ -113,7 +143,7 @@ internal fun GuestFilesEditor(
             state.notice = null
             val position = page.start + next.selection.end
             val changed = draftPages(updated)
-            state.page = changed.indexOfFirst { position <= it.end }.coerceAtLeast(0)
+            state.page = caretPage(changed, pageIndex, position)
             state.offset = position - changed[state.page].start
         } else state.offset = next.selection.end
         cursor = next
@@ -145,9 +175,10 @@ internal fun GuestFilesEditor(
                     enabled = canCopyToAndroid, contentPadding = PaddingValues(horizontal = 12.dp)) {
                     Text(stringResource(R.string.live_draft_android_copy))
                 }
-                owners == 0 && state.conflict -> FilledTonalButton(onClick = copy, enabled = writable,
+                owners == 0 && state.conflict && compare != null -> FilledTonalButton(
+                    onClick = { if (stillCurrent()) compare() }, enabled = ready,
                     contentPadding = PaddingValues(horizontal = 12.dp)) {
-                    Text(stringResource(R.string.ff_save_copy))
+                    Text(stringResource(R.string.conflict_compare))
                 }
                 owners == 0 -> Button(onClick = ::saveOriginal, enabled = canSaveOriginal, contentPadding = PaddingValues(horizontal = 14.dp)) {
                     Text(stringResource(R.string.save_label))
@@ -159,10 +190,14 @@ internal fun GuestFilesEditor(
                     Icon(painterResource(R.drawable.ic_more), stringResource(R.string.file_actions_a11y, path.substringAfterLast('/')))
                 }
                 DropdownMenu(menu, { menu = false }) {
-                    if (owners == 0 && !state.conflict) ActionMenuItem(stringResource(R.string.ff_save_copy), R.drawable.ic_copy, writable) {
+                    if (owners == 0) ActionMenuItem(stringResource(R.string.ff_save_copy), R.drawable.ic_copy, ready) {
                         menu = false; copy()
                     }
-                    if (owners == 0 && reload != null) ActionMenuItem(stringResource(R.string.live_draft_reload), R.drawable.ic_refresh, writable) {
+                    if (owners == 0 && compare != null) ActionMenuItem(stringResource(R.string.conflict_compare), R.drawable.ic_file, ready) {
+                        menu = false
+                        if (stillCurrent()) compare()
+                    }
+                    if (owners == 0 && reload != null && !draft.dirty && !state.conflict) ActionMenuItem(stringResource(R.string.live_draft_reload), R.drawable.ic_refresh, ready) {
                         menu = false
                         requestReload()
                     }
@@ -194,11 +229,13 @@ internal fun GuestFilesEditor(
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                         SettingsHint(busy)
                     } else if (problem != null || state.conflict) {
-                        FileFeedback(problem ?: stringResource(R.string.ff_conflict), error = true)
+                        FileFeedback(problem ?: stringResource(R.string.conflict_detected), error = true)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (!state.conflict) FilledTonalButton(onClick = copy, enabled = writable) { Text(stringResource(R.string.ff_save_copy)) }
-                            if (reload != null) TextButton(onClick = ::requestReload, enabled = writable) {
-                                Text(stringResource(R.string.live_draft_reload))
+                            FilledTonalButton(onClick = copy, enabled = ready) {
+                                Text(stringResource(if (state.conflict) R.string.conflict_keep_both else R.string.ff_save_copy))
+                            }
+                            if (!state.conflict && compare != null) TextButton(onClick = { if (stillCurrent()) compare() }, enabled = ready) {
+                                Text(stringResource(R.string.conflict_compare))
                             }
                         }
                     }

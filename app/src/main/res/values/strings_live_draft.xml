@@ -7,7 +7,6 @@
     <string name="live_draft_pending">Read-only preview. Finish the pending file action before starting a draft.</string>
     <string name="live_draft_memory">In memory only. Save after all sessions here close, including archived ones. If Android stops the app, unsaved edits are lost.</string>
     <string name="live_draft_reload">Reload from file</string>
-    <string name="live_draft_reload_warning">Discard your unsaved edits and load the current file from this environment?</string>
     <string name="live_draft_program">Guest editor: %1$s</string>
     <string name="live_draft_terminal_warning">Saving changes the original file. Other sessions can still edit it.</string>
     <string name="live_draft_nano">Save with Ctrl+O, then Enter. Exit with Ctrl+X.</string>

@@ -19,6 +19,11 @@ verify this APK on the phone. This is a checklist, not a record of completed tes
   changes and open Files. Switch to another guest with the same name. Verify
   target, directory, Tools scope and deletion confirmation all distinguish them.
   Try a missing program, a moved folder, a full session list and an interrupted job.
+- On a completed task, review and cancel closing the console. Confirm again,
+  then check that the retained preview survives rotation without a terminal.
+  A running job or archived session must remain open. Reopen a conflicting
+  edit from Runbook, compare all three versions and keep both at distinct paths.
+  Replacing the target between review and reload must invalidate consent.
 - Stop during an edit with recovery off, then with recovery enabled for a
   disposable file. Resume only the last completed write. Check revocation and
   encrypted-copy failure paths without writing the guest file. Verify package

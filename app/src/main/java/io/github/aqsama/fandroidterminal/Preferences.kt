@@ -20,7 +20,7 @@ import org.json.JSONObject
 
 enum class AppTheme { System, Light, Dark }
 enum class BellMode { Off, Vibrate, Flash }
-enum class AccentSource { Terminal, Custom, Wallpaper }
+enum class AccentSource { Paper, Terminal, Custom, Wallpaper }
 
 internal const val DEFAULT_STARTUP = "Runbook"
 internal val startupTargets = setOf(DEFAULT_STARTUP, "Android", "Sessions", "Environments")
@@ -35,7 +35,7 @@ class Preferences(context: Context) {
     private fun edit(block: SharedPreferences.Editor.() -> Unit) = store.edit().apply(block).apply()
 
     var appTheme by mutableStateOf(AppTheme.System); private set
-    var accentSource by mutableStateOf(AccentSource.Terminal); private set
+    var accentSource by mutableStateOf(AccentSource.Paper); private set
     var accentHue by mutableIntStateOf(168); private set
     var accentChroma by mutableIntStateOf(65); private set
     var paletteStyle by mutableStateOf("TonalSpot"); private set
@@ -67,7 +67,7 @@ class Preferences(context: Context) {
         val legacyAccent = when {
             flag("dynamicColors") -> AccentSource.Wallpaper
             values["accentHue"] is Int -> AccentSource.Custom
-            else -> AccentSource.Terminal
+            else -> AccentSource.Paper
         }
         appTheme = enumOr(text("appTheme"), AppTheme.System)
         accentSource = enumOr(text("accentSource"), legacyAccent)

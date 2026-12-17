@@ -4,6 +4,7 @@ package io.github.aqsama.fandroidterminal
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -55,14 +56,14 @@ class Screenshots {
     )
 
     private fun preferences(scheme: String = "Graphite") = Preferences(context).apply {
-        setTerminalScheme(scheme); setTerminalTypeface("JetBrainsMono"); setTerminalFont(14); setAccentSource(AccentSource.Terminal)
+        setTerminalScheme(scheme); setTerminalTypeface("JetBrainsMono"); setTerminalFont(14); setAccentSource(AccentSource.Paper)
     }
 
     private fun shot(name: String, dark: Boolean = true, rtl: Boolean = false, scheme: String = "Graphite", content: @Composable (Preferences) -> Unit) {
         val prefs = preferences(scheme)
         captureRoboImage("${System.getProperty("roborazzi.output.dir") ?: "build/screenshots"}/${name}.png") {
             val seed = Color(TerminalSchemes.get(prefs.palette).ansi[4])
-            TerminalTheme(dark, seed = seed) {
+            TerminalTheme(dark, seed = seed, paper = prefs.accentSource == AccentSource.Paper) {
                 CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { content(prefs) }
                 }
@@ -456,7 +457,7 @@ class Screenshots {
     @Test fun bookLinux() = shot("63-runbook-linux") {
         val cell = projectCell()
         val result = BookResult("example", cell, stringResource(R.string.book_success), "## main\n M main.kt\n?? src/notes.txt", false, true, false)
-        RunbookPage(BookPage(cell, "Debian Work", result, saved = listOf(cell)))
+        RunbookPage(BookPage(cell, "Debian Work", result, saved = listOf(cell), occupied = true, heldCount = 1))
     }
     @Config(qualifiers = "ar-w320dp-h640dp-xhdpi")
     @Test fun bookArabic() = shot("64-runbook-arabic", rtl = true) {
@@ -466,7 +467,7 @@ class Screenshots {
         val previous = BookResult("git", projectCell(), stringResource(R.string.book_success), "## main", false, true, false)
         val cell = projectCell().copy(title = "Summarize changes", command = "git diff --stat")
         val result = BookResult("diff", cell, stringResource(R.string.book_success), " main.kt | 4 ++--\n 1 file changed, 2 insertions(+), 2 deletions(-)", false, true, false)
-        RunbookPage(BookPage(cell, "Debian Work", result, saved = listOf(projectCell()), previous = listOf(previous)))
+        RunbookPage(BookPage(cell, "Debian Work", result, saved = listOf(projectCell()), previous = listOf(previous), occupied = true, heldCount = 2))
     }
 
     @Test fun bookPrevious() = shot("66-runbook-edits", dark = false) {
@@ -477,7 +478,7 @@ class Screenshots {
     @Test fun bookFailure() = shot("67-runbook-repair") {
         val cell = projectCell()
         val result = BookResult("task", cell, stringResource(R.string.book_failed, 127),
-            "sh: 1: git: not found", false, false, false)
+            "sh: 1: git: not found", false, false, false, exitCode = 127)
         RunbookPage(BookPage(cell, "Debian Work", result))
     }
     @Test fun recoveredFile() = shot("68-recovery") {
@@ -485,5 +486,71 @@ class Screenshots {
     }
     @Test fun recoveredFileUnavailable() = shot("69-recovery-unreadable", dark = false) {
         RecoveryGateContent("Debian Work", null, true, R.string.recovery_unreadable, {}, {}, {})
+    }
+
+    @Test fun conflictReview() = shot("70-compare-local") {
+        GuestFilesEditor(remember { EditorDraft().apply {
+            startEditor("/root/app/config.ini", "/root/app/config.ini", "[app]\nport=8080\nlevel=info\n")
+            text = "[app]\nport=8081\nlevel=debug\n"
+            files.conflict = true
+            files.review = DraftReview(this, "[app]\nport=9090\nlevel=info\n")
+        } }, compare = {}, reload = {})
+    }
+
+    @Test fun keptRun() = shot("71-kept-results") {
+        val cell = projectCell()
+        val result = BookResult("example", cell, stringResource(R.string.book_success),
+            "## main\n M main.kt\n?? src/notes.txt", false, true, false, exitCode = 0, time = "10:09", released = true)
+        RunbookPage(BookPage(cell, "Debian Work", result, saved = listOf(cell),
+            keptCount = 1, drafts = listOf(BookDraft("d1", "Debian Work", false))))
+    }
+    @Test fun activeRun() = shot("72-active-run", dark = false) {
+        val cell = projectCell().copy(title = "Run tests", command = "python3 -m unittest")
+        val result = BookResult("build", cell, stringResource(R.string.book_live),
+            "............", true, false, false, time = "10:12")
+        RunbookPage(BookPage(cell, "Debian Work", result, occupied = true))
+    }
+    @Config(qualifiers = "ar-w320dp-h480dp-xhdpi")
+    @Test fun largeArabicProject() = shot("73-arabic-project", dark = false, rtl = true) {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.35f)) {
+            val cell = projectCell().copy(title = stringResource(R.string.book_git))
+            RunbookPage(BookPage(cell, "ورشة التطوير", saved = listOf(cell)))
+        }
+    }
+    @Config(qualifiers = "w820dp-h530dp-xhdpi")
+    @Test fun landscapeProject() = shot("74-wide-project") {
+        val cell = projectCell()
+        val result = BookResult("error", cell, stringResource(R.string.book_failed, 128),
+            "fatal: not a git repository", false, false, false, exitCode = 128)
+        RunbookPage(BookPage(cell, "Debian Work", result, occupied = true))
+    }
+    @Config(qualifiers = "w360dp-h435dp-xhdpi")
+    @Test fun typingRun() = shot("75-small-command", dark = false) {
+        val cell = BookCell("Test report", "python3 -m unittest discover -s tests -p '*.py' -v",
+            guest = "d1", directory = "/root/api")
+        RunbookPage(BookPage(cell, "Debian Work"))
+    }
+    @Test fun resultExcerpt() = shot("76-excerpt", dark = false) {
+        val cell = BookCell("Build report", "make test", guest = "d1", directory = "/root/api")
+        val result = BookResult("report", cell, stringResource(R.string.book_success),
+            "test_cache ... ok\ntest_store ... ok\n\nRan 460 tests in 2.411s\nOK",
+            false, true, false, truncated = true, exitCode = 0, time = "10:12")
+        RunbookPage(BookPage(cell, "Debian Work", result, occupied = true, heldCount = 1))
+    }
+    @Test fun openProjects() = shot("77-continue-project", dark = false) {
+        val pending = listOf(BookDraft("d1", "Debian Work", true))
+        RunbookPage(BookPage(BookCell("Scratchpad"), "Android shell", canRun = false, drafts = pending,
+            projects = listOf(BookCell("Debian Work", guest = "d1", directory = "/root/app"),
+                BookCell("Ubuntu Lab", guest = "g1", directory = "/root/service"))))
+    }
+
+    @Test fun taskLibrary() = shot("78-task-library", dark = false) {
+        Column(Modifier.fillMaxWidth().padding(18.dp)) {
+            Text(stringResource(R.string.book_library), style = MaterialTheme.typography.headlineSmall)
+            BookLibrary(projectCell(), listOf(debian),
+                listOf(Recipe("status", "Repository status", "d1", "/root/app", STATUS_CELL),
+                    Recipe("unit", "Unit tests", "d1", "/root/app", "python3 -m unittest")),
+                listOf("ls -la", "pwd", COUNT_CELL), {}, {})
+        }
     }
 }

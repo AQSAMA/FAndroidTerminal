@@ -3,7 +3,19 @@ package io.github.aqsama.fandroidterminal.runtime.linux
 
 /** Canonical, environment-bound document ancestry shared by SAF queries and grants. */
 data class GuestDocumentId(val environment: String, val path: String) {
-    val id get() = "$environment:$path"
+    init {
+        // The provider also constructs IDs directly while listing. A copy must obey the
+        // same component rules as an ID from the picker before either can confer ancestry.
+        require(environment.length in 1..MAX_ENVIRONMENT && validEnvironment.matches(environment)) {
+            "Invalid document environment"
+        }
+        require(path.length in 1..MAX_PATH && path[0] == '/' && path.none(Char::isISOControl) &&
+            (path == "/" || !path.endsWith('/') && "//" !in path) && !dotSegment.containsMatchIn(path)) {
+            "Invalid guest document path"
+        }
+    }
+
+    val id = "$environment:$path"
 
     fun ancestry(parent: GuestDocumentId? = null): List<String> {
         val anchor = parent?.path ?: "/"
@@ -11,32 +23,34 @@ data class GuestDocumentId(val environment: String, val path: String) {
             (anchor == "/" || path == anchor || path.startsWith("$anchor/"))) {
             "Document is outside the selected folder"
         }
-        val result = mutableListOf("$environment:$anchor")
-        if (anchor == path) return result
-        var cursor = if (anchor == "/") 1 else anchor.length + 1
-        while (cursor < path.length) {
-            val end = path.indexOf('/', cursor).let { if (it < 0) path.length else it }
-            result.add("$environment:" + path.substring(0, end))
-            cursor = end + 1
+        if (anchor == path) return listOf(id)
+        return buildList {
+            val first = parent?.id ?: "$environment:/"
+            add(first)
+            var slash = id.indexOf('/', first.length + 1)
+            while (slash >= 0) {
+                add(id.substring(0, slash))
+                slash = id.indexOf('/', slash + 1)
+            }
+            add(id)
         }
-        return result
     }
 
     companion object {
+        // Instance directories use UUIDs. Bound the prefix too: ancestry repeats it per entry.
+        private const val MAX_ENVIRONMENT = 36
+        private const val MAX_PATH = 4096
         private val validEnvironment = Regex("[a-zA-Z0-9-]+")
+        private val dotSegment = Regex("""/\.\.?(?:/|\z)""")
+        private val repeatedSlash = Regex("/{2,}")
+
         fun parse(value: String): GuestDocumentId {
             val delimiter = value.indexOf(':')
-            require(delimiter > 0)
-            val environment = value.substring(0, delimiter)
+            require(delimiter in 1..MAX_ENVIRONMENT && value.length - delimiter - 1 in 1..MAX_PATH)
             val raw = value.substring(delimiter + 1)
-            require(validEnvironment.matches(environment) && raw.startsWith('/') && raw.length <= 4096 && raw.none(Char::isISOControl))
-            val canonical = StringBuilder()
-            for (part in raw.splitToSequence('/')) {
-                if (part.isEmpty()) continue
-                require(part != "." && part != "..")
-                canonical.append('/').append(part)
-            }
-            return GuestDocumentId(environment, if (canonical.isEmpty()) "/" else canonical.toString())
+            val trimmed = raw.trimEnd('/').ifEmpty { "/" }
+            val canonical = if ("//" in trimmed) repeatedSlash.replace(trimmed, "/") else trimmed
+            return GuestDocumentId(value.substring(0, delimiter), canonical)
         }
     }
 }

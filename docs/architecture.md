@@ -57,7 +57,11 @@ context, never another guest or elevated provider. The IME can animate the
 viewport while the grid waits for its endpoint, with a timeout for devices
 that fail to settle their inset signals.
 
-Running and archived sessions count toward an environment's ownership locks.
+All registered sessions count toward an environment's ownership locks, including
+archived and exited consoles. Runbook can close a reviewed set of completed,
+non-archived project tasks. Consent is checked against the same target, IDs,
+exit status and preview before closing. Only a bounded in-memory receipt remains;
+the live registry remains authoritative until each underlying process is reaped.
 File changes, package administration, settings that modify a guest, clone,
 deletion and backup use these locks and show scoped recovery rather than closing
 sessions automatically. The Storage Access Framework grants stream access to
@@ -68,9 +72,11 @@ checks session and operation ownership; the native reader confines paths to
 the private guest, rejects links, mounts and special files and caps text at
 64 KiB. No write or external-provider capability is shared. A successful preview
 can seed a single private, in-memory draft per guest without releasing the lock.
-Idle save checks canonical path and baseline content again; a changed file
-requires explicit reload or a new destination. Content equality is not inode
-identity. Drafts survive Activity recreation, not process death. A separately reviewed live
+Idle save checks canonical path and baseline content again. On a changed file,
+compare original, edited and current text, recheck before replacing the draft
+or choose a separate create-only destination. Content equality is not inode
+identity. Drafts survive Activity recreation; only the last completed, explicitly
+enabled recovery write can outlive process death. A separately reviewed live
 edit launches the chosen guest program with a literal path in a new ordinary
 PRoot session after rechecking the preview. The guest editor runs with the
 same file capabilities as other regular shells, not the app editor's exclusive

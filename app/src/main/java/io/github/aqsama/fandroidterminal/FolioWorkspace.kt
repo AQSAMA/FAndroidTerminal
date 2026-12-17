@@ -392,6 +392,9 @@ private fun FolioSeam(
                     }),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (homePage) IconButton({ actions.navigate(Screen.Runbook) }, Modifier.testTag("back-to-runbook")) {
+                Icon(painterResource(R.drawable.ic_back), stringResource(R.string.runbook_title))
+            }
             if (focus) IconButton(restore) {
                 Icon(painterResource(R.drawable.ic_workspace), stringResource(R.string.folio_restore_header))
             } else if (!homePage && resize == null) IconButton(home) {
@@ -407,7 +410,7 @@ private fun FolioSeam(
                         stateDescription = "$authority · $status · $countLabel"
                     }
                     .heightIn(min = 48.dp)
-                    .padding(start = if (focus || !homePage && resize == null) 0.dp else 12.dp,
+                    .padding(start = if (focus || homePage || resize == null) 0.dp else 12.dp,
                         end = 2.dp, top = 5.dp, bottom = 5.dp),
                     contentAlignment = Alignment.CenterStart) {
                     if (tab == null) Text(title, style = MaterialTheme.typography.titleSmall)

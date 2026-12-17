@@ -54,6 +54,17 @@ internal fun GuestFiles.putFile(path: String, input: InputStream, replace: Boole
     write(path, input, overwrite = replace)
 }
 
+/** Keep both, even if the source vanished and the requested name aliases its old location.
+ * Never require the old file to be readable in order to rescue a draft. */
+internal fun GuestFiles.saveDraftCopy(path: String, original: String, canonical: String?, text: String): String {
+    require(path.startsWith('/') && path.none(Char::isISOControl) && validGuestName(path.substringAfterLast('/')))
+    if (path == original || !Files.notExists(resolve(path, false), NOFOLLOW_LINKS)) throw GuestFileChanged()
+    val destination = canonicalPath(path)
+    if (destination == canonical || destination == original) throw GuestFileChanged()
+    write(path, text.byteInputStream(), limit = MAX_DRAFT_BYTES.toLong())
+    return destination
+}
+
 // One tall paragraph (including many consecutive newlines) can exceed Compose layout bounds.
 // Page the editor only when necessary; keep original line endings and split at scalar boundaries.
 internal data class DraftPage(val start: Int, val end: Int) {
@@ -61,7 +72,7 @@ internal data class DraftPage(val start: Int, val end: Int) {
     fun replace(text: String, value: String) = text.replaceRange(start, end, value)
 }
 
-internal fun draftPages(text: String): List<DraftPage> = buildList {
+internal fun draftPages(text: String, maxLines: Int = 120, maxChars: Int = 8192): List<DraftPage> = buildList {
     var start = 0
     var lines = 0
     var index = 0
@@ -69,11 +80,21 @@ internal fun draftPages(text: String): List<DraftPage> = buildList {
         val c = text[index++]
         if (c == '\r' && text.getOrNull(index) == '\n') index++
         if (c == '\n' || c == '\r') lines++
-        if (lines >= 120 || (index - start >= 8192 && !c.isHighSurrogate())) {
+        if (lines >= maxLines || (index - start >= maxChars && !c.isHighSurrogate())) {
             add(DraftPage(start, index))
             start = index
             lines = 0
         }
     }
     if (start < text.length || isEmpty()) add(DraftPage(start, text.length))
+}
+
+/** Adjacent page boundaries are shared positions. Keep the active IME owner
+ * if an edit leaves the caret exactly at the start of its current page. */
+internal fun caretPage(pages: List<DraftPage>, current: Int, position: Int): Int {
+    require(pages.isNotEmpty())
+    val page = pages.getOrNull(current)
+    if (page != null && position in page.start..page.end) return current
+    val candidate = pages.indexOfFirst { position <= it.end }
+    return if (candidate >= 0) candidate else pages.lastIndex
 }

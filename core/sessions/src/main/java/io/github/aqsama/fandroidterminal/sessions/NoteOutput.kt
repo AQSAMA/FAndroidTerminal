@@ -10,7 +10,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-data class NotePreview(val text: String = "", val truncated: Boolean = false)
+data class NotePreview(val text: String = "", val truncated: Boolean = false) {
+    override fun toString() = "NotePreview(redacted)"
+}
 
 /** One optional tap on the existing PTY reader, not another reader or a queue of frames. */
 internal class NoteOutput(private val scope: CoroutineScope) : AutoCloseable {

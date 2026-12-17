@@ -111,5 +111,5 @@ private fun WorkspaceTheme(preferences: Preferences, content: @Composable () -> 
     val seed = if (terminal) Color(TerminalSchemes.get(preferences.palette).ansi[4]) else null
     TerminalTheme(dark, preferences.accentHue, preferences.accentChroma,
         preferences.trueBlack, preferences.accentSource == AccentSource.Wallpaper,
-        if (terminal) "TonalSpot" else preferences.paletteStyle, seed, content)
+        if (terminal) "TonalSpot" else preferences.paletteStyle, seed, preferences.accentSource == AccentSource.Paper, content)
 }

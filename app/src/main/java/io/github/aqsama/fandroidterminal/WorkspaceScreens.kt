@@ -119,7 +119,7 @@ internal fun FilesPage(
     }
     if (editing) {
         GuestFilesEditor(draft, busy, state.problem?.let { operationLabel(it) }, state.notice, owners,
-            active = liveActive, reload = files::reloadDraft, androidCopy = pickers.copyDraftToAndroid,
+            active = liveActive, reload = files::reloadDraft, compare = files::compareDraft, androidCopy = pickers.copyDraftToAndroid,
             browse = if (live) ({ state.browsingLiveWithDraft = true }) else null,
             manage = manageSessions, terminal = returnToTerminal, pathInfo = { state.details = draft.path },
             save = { files.save() }, copy = {
@@ -304,7 +304,7 @@ private fun FileConfirmation(files: GuestFileWork, form: FileForm, idle: Boolean
                     FileCommand.Delete -> Text(stringResource(if (link) R.string.delete_link_details else R.string.file_delete_details, ltr(form.path)))
                     FileCommand.Discard -> Text(stringResource(R.string.discard_edits_details))
                     FileCommand.Import -> Text(stringResource(R.string.file_import_destination, ltr(form.path)))
-                    FileCommand.SaveCopy -> Text(stringResource(R.string.ff_copy_hint))
+                    FileCommand.SaveCopy -> Text(stringResource(if (state.conflict) R.string.conflict_copy_hint else R.string.ff_copy_hint))
                     FileCommand.Go -> Unit
                     else -> SettingsHint(ltr(form.path))
                 }

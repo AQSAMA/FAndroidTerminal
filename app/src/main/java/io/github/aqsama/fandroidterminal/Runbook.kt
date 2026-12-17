@@ -16,6 +16,8 @@ import io.github.aqsama.fandroidterminal.sessions.SessionStatus
 import io.github.aqsama.fandroidterminal.sessions.TerminalService
 import io.github.aqsama.fandroidterminal.sessions.TerminalSession
 import java.util.UUID
+import java.text.DateFormat
+import java.util.Date
 import kotlinx.coroutines.*
 
 /** The only persisted state is a recipe the user explicitly chose to save.
@@ -25,6 +27,8 @@ internal class RunbookState {
     var changed by mutableStateOf(false)
     var current by mutableStateOf<String?>(null)
     val cells = mutableStateMapOf<String, BookCell>()
+    val started = mutableStateMapOf<String, Long>()
+    val shelf = ResultShelf()
 
     fun load(value: BookCell, result: String? = null) {
         cell = value
@@ -39,6 +43,7 @@ internal class RunbookState {
     }
 
     fun record(session: String, item: BookCell) {
+        started[session] = System.currentTimeMillis()
         cells[session] = item
         current = session
         cell = item
@@ -46,27 +51,31 @@ internal class RunbookState {
     }
 
     fun retain(ids: Set<String>) {
-        cells.keys.toList().forEach { if (it !in ids) cells.remove(it) }
-        if (current !in ids) current = null
+        cells.keys.toList().forEach { if (it !in ids && shelf[it] == null) cells.remove(it) }
+        started.keys.toList().forEach { if (it !in ids && shelf[it] == null) started.remove(it) }
+        if (current !in ids && current?.let { shelf[it] } == null) current = null
     }
 }
 
 internal sealed interface BookPrompt {
-    data class Review(val value: BookCell, val target: String, val epoch: Long) : BookPrompt
+    class Release(val tasks: List<HeldResult>, val target: String) : BookPrompt
+    data class DiscardReceipt(val task: HeldResult) : BookPrompt
+    class Review(val value: BookCell, val target: String, val epoch: Long) : BookPrompt
     data class Replace(val value: BookCell, val result: String?) : BookPrompt
     data class Remove(val item: Recipe) : BookPrompt
-    data class Chain(val text: String) : BookPrompt
+    class Chain(val text: String) : BookPrompt
+    data object Held : BookPrompt
     data object Target : BookPrompt
     data object Library : BookPrompt
     data object Save : BookPrompt
 }
 
 @Composable
-private fun readRun(owner: TerminalSession, cell: BookCell): BookResult {
+private fun readRun(owner: TerminalSession, cell: BookCell, time: Long?, visible: Boolean): BookResult {
     val status by owner.status.collectAsStateWithLifecycle()
     val working = status == SessionStatus.Starting || status == SessionStatus.Running
-    val observed = owner.noteOutput?.collectAsStateWithLifecycle()?.value
-    val preview = if (working) observed else owner.finalNotePreview()
+    val observed = if (visible && working) owner.noteOutput?.collectAsStateWithLifecycle()?.value else null
+    val preview = if (working || !visible) observed else owner.finalNotePreview()
     val text = preview?.text.orEmpty().trimEnd('\r', '\n')
     val truncated = preview?.truncated == true
     val code = (status as? SessionStatus.Exited)?.code
@@ -78,17 +87,18 @@ private fun readRun(owner: TerminalSession, cell: BookCell): BookResult {
         status is SessionStatus.Failed -> stringResource(R.string.book_failed_start)
         else -> stringResource(R.string.book_finished)
     }
+    val clock = remember(time) { time?.let { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it)) } }
     return BookResult(owner.id, cell, state, text, working, code == 0,
-        !truncated && code == 0 && text.isNotBlank() && validCellArgument(text), truncated)
+        !truncated && code == 0 && text.isNotBlank() && validCellArgument(text), truncated, code, clock)
 }
 
-private fun Recipe.asCell() = BookCell(title, command, guest = guest, directory = directory,
+internal fun Recipe.asCell() = BookCell(title, command, guest = guest, directory = directory,
     showsArgument = command.contains("\$1") || command.contains("\${1}"))
 
 @Composable
 internal fun Runbook(
     service: TerminalService, workspace: WorkspaceState, controller: WorkspaceController,
-    @Suppress("UNUSED_PARAMETER") preferences: Preferences, openTools: () -> Unit,
+    preferences: Preferences, openTools: () -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
     val resources = LocalResources.current
@@ -109,33 +119,58 @@ internal fun Runbook(
     val example = BookCell(name)
     val cell = state.cell ?: example
     val guest = guests.firstOrNull { it.id == cell.guest && it.ready }
-    val target = if (cell.guest == null) phone else guest?.let { bookGuestLabel(it, guests) + " · " + ltr(cell.directory ?: "/root") }
+    val target = if (cell.guest == null) phone else guest?.let { bookGuestLabel(it, guests) + " · PRoot · " + ltr(cell.directory ?: "/root") }
         ?: stringResource(R.string.book_missing)
-    val runs = sessions.asReversed().mapNotNull { owner ->
+    val liveRuns = sessions.asReversed().mapNotNull { owner ->
+        if (state.shelf[owner.id] != null) return@mapNotNull null
         val original = state.cells[owner.id]
-        if (original != null && owner.noteOutput != null) key(owner.id) { readRun(owner, original) } else null
+        if (original != null && owner.noteOutput != null) key(owner.id) { readRun(owner, original, state.started[owner.id], owner.id == state.current) } else null
     }
+    val receipts = state.shelf.released().map { receipt ->
+        val entered = state.started[receipt.session]
+        val time = remember(entered) { entered?.let { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it)) } }
+        val success = receipt.exit == 0
+        val label = if (success) stringResource(R.string.book_success) else stringResource(R.string.book_failed, receipt.exit)
+        val reuse = !receipt.truncated && success && receipt.text.isNotBlank() && validCellArgument(receipt.text)
+        BookResult(receipt.session, receipt.cell, label, receipt.text, false, success, reuse,
+            receipt.truncated, receipt.exit, time, released = true)
+    }
+    val runs = (liveRuns + receipts).sortedByDescending { state.started[it.session] ?: 0L }
     val result = runs.firstOrNull { it.session == state.current }
     val phoneTitle = stringResource(R.string.android_shell)
-    val workspaceName = guest?.let { bookGuestLabel(it, guests) } ?: if (cell.guest == null) phoneTitle else stringResource(R.string.book_missing)
+    val workspaceName = guest?.let { bookGuestLabel(it, guests, verifyId = false) } ?: if (cell.guest == null) phoneTitle else stringResource(R.string.book_missing)
     fun sameProject(value: BookCell) = value.guest == cell.guest &&
         (value.directory ?: "/root") == (cell.directory ?: "/root")
+    val candidates = liveRuns.filter { it.exitCode != null && sameProject(it.cell) &&
+        sessions.any { owner -> owner.id == it.session && !owner.archived } }.take(state.shelf.available)
+    val drafts = guests.filter { it.ready }.mapNotNull { env ->
+        val draft = workspace.draft(env.id)
+        val needsAttention = when (draft.recovery?.phase) {
+            RecoveryPhase.Found, RecoveryPhase.Opening, RecoveryPhase.Available,
+            RecoveryPhase.Unreadable, RecoveryPhase.RemoveFailed -> true
+            else -> false
+        }
+        if (needsAttention || draft.dirty) BookDraft(env.id, bookGuestLabel(env, guests, false), needsAttention)
+        else null
+    }
     val recentProjects = (runs.map { it.cell } + saved.map { it.asCell() } +
         guests.filter { it.ready }.map { BookCell(bookGuestLabel(it, guests), guest = it.id, directory = "/root") } +
         BookCell(phoneTitle)).distinctBy { it.guest to (it.directory ?: "/root") }
         .filterNot(::sameProject).mapNotNull { item ->
-            val project = if (item.guest == null) phoneTitle else guests.firstOrNull { it.id == item.guest && it.ready }?.let { bookGuestLabel(it, guests) }
+            val project = if (item.guest == null) phoneTitle else guests.firstOrNull { it.id == item.guest && it.ready }?.let { bookGuestLabel(it, guests, verifyId = false) }
             project?.let { BookCell(it, guest = item.guest, directory = item.directory) }
         }
+    val snippets = remember(preferences.snippets) { preferences.snippetList }
     val active = controller.navigator.current == Screen.Runbook && controller.service === service
     val correct = cell.guest == null || guest != null
     val valid = validCell(cell.command) && validCellArgument(cell.argument)
     val page = BookPage(cell, target, result,
         canRun = active && valid && correct, busy = launching, loaded = loaded != false, saved = saved.map { it.asCell() }.filter(::sameProject),
         previous = runs.filter { it.session != result?.session && sameProject(it.cell) }, validGuest = correct,
-        workspace = workspaceName, projects = recentProjects, hasSaved = saved.isNotEmpty(),
+        workspace = workspaceName, projects = recentProjects, hasSaved = saved.isNotEmpty() || snippets.isNotEmpty(),
+        occupied = guest != null && sessions.any { it.environmentId == guest.id },
+        heldCount = candidates.size, drafts = drafts, keptCount = receipts.size,
         invalidText = cell.command.isNotBlank() && !valid)
-    LaunchedEffect(sessions) { state.retain(sessions.map { it.id }.toSet()) }
     LaunchedEffect(loaded) {
         if (loaded == null) {
             try {
@@ -195,6 +230,23 @@ internal fun Runbook(
             finally { launching = false }
         }
     }
+    fun finishTasks(dialog: BookPrompt.Release) {
+        if (!visible() || prompt !== dialog) return
+        prompt = null
+        if (target != dialog.target || !correct) { problem(); return }
+        // Check every original ID again at consent. Never close a newly arrived
+        // session or a still-running, newly archived or unrelated process.
+        val owners = dialog.tasks.map { task ->
+            val owner = controller.session(task.session)
+            val fresh = owner?.let { terminalReceipt(it, task.cell) }
+            if (owner == null || state.cells[task.session] != task.cell || !sameProject(task.cell) ||
+                fresh == null || fresh.exit != task.exit || fresh.text != task.text ||
+                fresh.truncated != task.truncated) { problem(R.string.book_closed); return }
+            owner
+        }
+        if (!state.shelf.place(dialog.tasks)) { problem(); return }
+        owners.forEach(controller::close)
+    }
     fun event(action: BookEvent) {
         if (!visible() || launching || writing) return
         keyboard?.hide()
@@ -211,7 +263,18 @@ internal fun Runbook(
             BookEvent.Run -> if (valid && correct) prompt = BookPrompt.Review(cell, target, service.launchGeneration)
             BookEvent.Library -> if (loaded == false) loaded = null else prompt = BookPrompt.Library
             BookEvent.Console -> if (owner != null) controller.select(owner) else problem(R.string.book_closed)
-            BookEvent.ClearResult -> if (owner != null) controller.overlay = Overlay.Close(owner.id)
+            BookEvent.Held -> if (receipts.isNotEmpty()) prompt = BookPrompt.Held
+            BookEvent.Release -> {
+                val list = candidates.mapNotNull { job ->
+                    controller.session(job.session)?.let { terminalReceipt(it, job.cell) }
+                }
+                if (list.isNotEmpty()) prompt = BookPrompt.Release(list, target) else problem(R.string.book_closed)
+            }
+            BookEvent.ClearResult -> {
+                val held = result?.session?.let { state.shelf[it] }
+                if (held != null) prompt = BookPrompt.DiscardReceipt(held)
+                else if (owner != null) controller.overlay = Overlay.Close(owner.id)
+            }
             BookEvent.Copy -> if (result != null && result.output.isNotEmpty()) {
                 try {
                     val clip = ClipData.newPlainText(resources.getString(R.string.book_result), result.output)
@@ -224,6 +287,9 @@ internal fun Runbook(
             BookEvent.Files -> if (guest != null) {
                 openBookFiles(controller, workspace, service, guest.id, cell.directory)
             }
+            BookEvent.FindGit -> if (guest != null && result?.nextStep() == ProjectStep.FindGit) {
+                controller.navigator.push(Screen.Packages(guest.id, "git"))
+            }
             BookEvent.Packages -> if (guest != null) controller.navigator.push(Screen.Packages(guest.id))
             BookEvent.Linux -> { prompt = null; controller.navigator.push(Screen.Environments) }
             BookEvent.Vm -> { prompt = null; controller.navigator.push(Screen.Unkernel) }
@@ -231,10 +297,18 @@ internal fun Runbook(
     }
 
     RunbookPage(page, update = { if (!launching && visible()) state.edit(it) }, event = ::event,
-        pick = { change(it) }, revisit = { change(it.cell, it.session) })
+        pick = { change(it) }, revisit = { change(it.cell, it.session) },
+        resume = { item ->
+            if (visible() && !launching && !writing && item in drafts) {
+                keyboard?.hide()
+                controller.navigator.push(Screen.Files(item.guest))
+            }
+        })
     val modal = prompt
     if (modal != null && active) BookPaperDialog(modal, cell, guests, saved, writing, ::event,
-        dismiss = { if (!writing) prompt = null },
+        dismiss = { if (!writing) prompt = null }, snippets = snippets,
+        receipts = receipts, revisit = { change(it.cell, it.session) },
+        removeHeld = { id -> state.shelf[id]?.let { prompt = BookPrompt.DiscardReceipt(it) } },
         target = { id, folder ->
             if (visible()) {
                 if (cell.command.isBlank() && cell.argument.isEmpty()) state.load(BookCell(name, guest = id, directory = folder))
@@ -243,7 +317,18 @@ internal fun Runbook(
                 state.current = null
             }
         },
-        approve = { run(it) }, pick = { change(it) },
+        approve = { run(it) }, pick = { change(it) }, release = ::finishTasks,
+        discard = { approval ->
+            if (visible() && prompt === approval) {
+                prompt = null
+                val savedTask = approval.task
+                if (state.shelf.remove(savedTask)) {
+                    state.cells.remove(savedTask.session)
+                    state.started.remove(savedTask.session)
+                    if (state.current == savedTask.session) state.current = null
+                }
+            }
+        },
         accept = { if (visible()) { state.load(it.value, it.result); prompt = null } },
         save = { title -> store(Recipe(UUID.randomUUID().toString(), title, cell.guest, cell.directory, cell.command), false) },
         remove = { prompt = BookPrompt.Remove(it) }, erase = { store(it, true) })

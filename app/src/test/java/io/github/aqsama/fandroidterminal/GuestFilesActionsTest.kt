@@ -84,4 +84,12 @@ class GuestFilesActionsTest {
         assertFalse(validGuestName("⚙".repeat(100)))
         assertTrue(validGuestName("ملف.txt"))
     }
+
+    @Test fun removingTheFirstCharacterOfAPageKeepsTheFocusedEditor() {
+        val pages = listOf(DraftPage(0, 80), DraftPage(80, 160))
+        org.junit.Assert.assertEquals(1, caretPage(pages, 1, 80))
+        org.junit.Assert.assertEquals(0, caretPage(pages, 0, 80))
+        org.junit.Assert.assertEquals(0, caretPage(pages, 1, 78))
+        org.junit.Assert.assertEquals(1, caretPage(pages, 0, 81))
+    }
 }

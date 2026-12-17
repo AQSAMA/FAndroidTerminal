@@ -34,7 +34,7 @@ data class LinuxImage(
     }
 
     internal fun verifyPin() {
-        val source = URI(url)
+        val source = URI.create(url)
         require(source.scheme == "https" && !source.host.isNullOrBlank() && source.userInfo == null &&
             source.query == null && source.fragment == null) { "Invalid image source" }
         val suffix = when (format) {
@@ -44,8 +44,17 @@ data class LinuxImage(
         require(source.path.endsWith(suffix) && bytes > 0 && minimumFreeMiB * 1048576L >= bytes) {
             "Inconsistent archive settings for $imageId"
         }
-        require(distribution.isNotBlank() && version.isNotBlank() && imageId.isNotBlank())
+        // The image ID is written as one marker line; releases must round-trip via environment records.
+        require(identifier.matches(distribution) && identifier.matches(imageId) &&
+            version.length <= 40 && identifier.matches(version)) { "Invalid Linux image identity" }
+        require(shell.startsWith('/') && shell.length <= 4096 && shell.none(Char::isISOControl)) {
+            "Invalid default guest shell"
+        }
         expectedDigest()
+    }
+
+    private companion object {
+        val identifier = Regex("[A-Za-z0-9][A-Za-z0-9._-]*")
     }
 }
 

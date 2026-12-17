@@ -12,7 +12,7 @@ internal data class BookScope(val guest: String?, val directory: String? = null)
 
 /** Entered names can contain directional controls or collide with other names. Keep the ID
  * visible at the point of review, and isolate the sanitized name for correct RTL layout. */
-internal fun bookGuestLabel(guest: LinuxEnvironment, peers: List<LinuxEnvironment>): String {
+internal fun bookGuestLabel(guest: LinuxEnvironment, peers: List<LinuxEnvironment>, verifyId: Boolean = true): String {
     val name = buildString {
         guest.name.codePoints().forEachOrdered { point ->
             when (Character.getType(point).toByte()) {
@@ -21,6 +21,9 @@ internal fun bookGuestLabel(guest: LinuxEnvironment, peers: List<LinuxEnvironmen
                 else -> appendCodePoint(point)
             }
         }
+    }
+    if (!verifyId && guest.name == name && peers.none { it.id != guest.id && it.name.equals(name, ignoreCase = true) }) {
+        return "\u2068$name\u2069"
     }
     val prefix = guest.id.take(8)
     val identity = if (peers.any { it.id != guest.id && it.id.startsWith(prefix) }) guest.id else prefix

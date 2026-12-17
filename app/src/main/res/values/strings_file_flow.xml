@@ -10,7 +10,6 @@
     <string name="ff_next">Next page</string>
     <string name="ff_page">Page %1$d of %2$d</string>
     <string name="ff_changed">The entry changed or is a link. Refresh the folder and check the target.</string>
-    <string name="ff_conflict">The original changed. Your draft is still here. Save a copy under another name.</string>
     <string name="ff_saving">Saving text…</string>
     <string name="ff_saved">Saved</string>
     <string name="ff_copied">Copy saved. You are still editing the original draft.</string>

@@ -42,4 +42,60 @@ class RunbookStateTest {
         assertTrue(first.contains(one.id))
         assertNotEquals(first, bookGuestLabel(two, peers))
     }
+
+    @Test fun followUpActionsRequireAnExactKnownCheckAndAnExitCode() {
+        val cell = BookCell("Status", STATUS_CELL, guest = "linux", directory = "/root/project")
+        val result = BookResult("1", cell, "Exit", "git not found", false, true, false)
+        assertEquals(ProjectStep.Changes, result.nextStep())
+        assertNull(result.copy(working = true).nextStep())
+        val problem = result.copy(success = false, exitCode = 127)
+        assertEquals(ProjectStep.FindGit, problem.nextStep())
+        assertEquals(ProjectStep.Folder, problem.copy(exitCode = 128).nextStep())
+        assertNull(problem.copy(cell = cell.copy(guest = null)).nextStep())
+        assertNull(problem.copy(cell = cell.copy(command = "echo arbitrary")).nextStep())
+    }
+
+    @Test fun closingConsolesRetainsOnlyExplicitlyKeptResultsWithoutEvictingOlderRuns() {
+        val model = RunbookState()
+        val value = BookCell("Status", STATUS_CELL, guest = "first", directory = "/root/app")
+        model.record("closed", value)
+        model.record("kept", value)
+        val receipt = HeldResult("kept", value, 0, "private", false)
+        assertTrue(model.shelf.place(listOf(receipt)))
+        assertFalse(model.shelf.place(listOf(receipt)))
+        model.retain(emptySet())
+        assertEquals("kept", model.current)
+        assertEquals(setOf("kept"), model.cells.keys.toSet())
+        assertFalse(model.shelf.remove(HeldResult("kept", value, 0, "private", false)))
+        assertEquals(SESSION_LIMIT - 1, model.shelf.available)
+        assertFalse(model.shelf.place((1..SESSION_LIMIT).map { HeldResult("more$it", value, 1, "", true) }))
+        assertSame(receipt, model.shelf["kept"])
+        assertFalse(receipt.toString().contains("private"))
+        assertTrue(model.shelf.remove(receipt))
+        model.retain(emptySet())
+        assertTrue(model.cells.isEmpty())
+        assertNull(model.current)
+    }
+
+    @Test fun snippetsNeverCarryInputsOrPrivilegesFromASelectedTerminal() {
+        val origin = BookCell("Previous", "pwd", "do not reuse", "d1", "/root/work")
+        val item = requireNotNull(snippetTask(COUNT_CELL, origin, "New"))
+        assertEquals("d1", item.guest)
+        assertEquals("/root/work", item.directory)
+        assertTrue(item.showsArgument)
+        assertTrue(item.argument.isEmpty())
+        assertNull(snippetTask("echo hi\nls", origin, "Example"))
+        assertNull(snippetTask("-c pwd", origin, "Example"))
+        assertNull(snippetTask("echo \u202ehidden", origin, "Example"))
+        assertEquals("do not reuse", origin.argument)
+    }
+
+    @Test fun diagnosticStringsAreNotAnotherChannelForInputsOrOutput() {
+        val cell = BookCell("secret-title", "secret-command", "secret-input", "secret-guest", "/secret-folder")
+        val result = BookResult("id", cell, "ok", "secret-output", false, true, true)
+        val page = BookPage(cell, "secret-target", result)
+        val prompt = BookPrompt.Review(cell, "secret-target", 1L)
+        val chain = BookPrompt.Chain("secret-output")
+        for (entry in listOf(cell, result, page, prompt, chain)) assertFalse(entry.toString().contains("secret-"))
+    }
 }

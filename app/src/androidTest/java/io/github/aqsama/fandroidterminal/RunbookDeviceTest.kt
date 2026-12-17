@@ -33,14 +33,23 @@ class RunbookDeviceTest {
         require(step in setOf("home", "review", "output"))
         rule.waitForIdle()
         val image = rule.onNode(isRoot() and hasAnyDescendant(hasTestTag(tag))).captureToImage().asAndroidBitmap()
+        val encoded = java.io.ByteArrayOutputStream()
+        check(image.compress(Bitmap.CompressFormat.PNG, 100, encoded)) { "Could not encode synthetic UI" }
+        // UiAutomation passes arguments directly. Redirection syntax is not a
+        // shell here; dd consumes the byte pipe and writes only the fixed file.
+        val path = "/sdcard/Download/FAndroidTerminal-runbook-$step.png"
         val pipes = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommandRw(
-            "cat > /sdcard/Download/FAndroidTerminal-runbook-$step.png"
+            "dd of=$path bs=4096"
         )
         ParcelFileDescriptor.AutoCloseInputStream(pipes[0]).use { response ->
             ParcelFileDescriptor.AutoCloseOutputStream(pipes[1]).use { output ->
-                check(image.compress(Bitmap.CompressFormat.PNG, 100, output))
+                encoded.writeTo(output)
             }
             response.readBytes()
+        }
+        val checkFile = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("cat $path")
+        ParcelFileDescriptor.AutoCloseInputStream(checkFile).use { input ->
+            check(input.readBytes().contentEquals(encoded.toByteArray())) { "Incomplete synthetic capture" }
         }
     }
 
@@ -77,5 +86,17 @@ class RunbookDeviceTest {
         rule.onNodeWithTag("runbook-output").assertTextContains(digest, substring = true)
         rule.onNodeWithText(rule.activity.getString(R.string.book_console)).performScrollTo().performClick()
         ready("terminal-viewport")
+        rule.onNodeWithTag("back-to-runbook").performClick()
+        ready("runbook-output")
+        val release = rule.activity.getString(R.string.book_release, 1)
+        rule.onNodeWithText(release).performScrollTo().performClick()
+        rule.onNodeWithText(rule.activity.getString(R.string.cancel_label)).performClick()
+        rule.onNodeWithText(release).performScrollTo().performClick()
+        rule.onNodeWithText(rule.activity.getString(R.string.book_release_action)).performClick()
+        rule.onNodeWithText(rule.activity.getString(R.string.book_kept)).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(rule.activity.getString(R.string.book_console)).assertDoesNotExist()
+        rule.activityRule.scenario.recreate()
+        ready("runbook-output")
+        rule.onNodeWithTag("runbook-output").assertTextContains(digest, substring = true)
     }
 }

@@ -269,13 +269,26 @@ class SessionUiTest {
         withRunningSession { service, first ->
             assertEquals(ExecutionMode.Android, first.mode)
             org.junit.Assert.assertNull(first.environmentId)
+            // The IME consumes its own first Back. Test app navigation once the
+            // keyboard is dismissed and the Activity has regained key focus.
+            if (imeVisible()) hideKeyboard()
+            rule.waitUntil(10_000) { !imeVisible() && rule.activity.window.decorView.hasWindowFocus() }
+            rule.waitForIdle()
             InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            rule.waitUntil(10_000) {
+                rule.onAllNodes(hasTestTag("runbook-terminal")).fetchSemanticsNodes().size == 1
+            }
             rule.onNodeWithTag("runbook-terminal").assertIsDisplayed()
             rule.onNodeWithTag("terminal-viewport").assertDoesNotExist()
             rule.onNodeWithContentDescription(rule.activity.getString(R.string.tools_label)).performClick()
             rule.onNodeWithContentDescription(rule.activity.getString(R.string.find_tools_only)).assertIsDisplayed()
             InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            rule.waitUntil(10_000) {
+                rule.onAllNodes(hasContentDescription(rule.activity.getString(R.string.find_tools_only)))
+                    .fetchSemanticsNodes().isEmpty()
+            }
             rule.onNodeWithTag("runbook-terminal").assertIsDisplayed().performClick()
+            rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag("terminal-viewport")).fetchSemanticsNodes().size == 1 }
             rule.onNodeWithTag("terminal-viewport").assertIsDisplayed()
             rule.runOnIdle {
                 org.junit.Assert.assertSame(first, service.sessions.sessions.value.single())

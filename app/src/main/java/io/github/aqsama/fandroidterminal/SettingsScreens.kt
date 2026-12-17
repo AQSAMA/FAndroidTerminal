@@ -259,7 +259,8 @@ private fun SchemeCard(scheme: TerminalScheme, selected: Boolean, font: FontFami
 private fun AppColors(preferences: Preferences) {
     val modes = listOf(AppTheme.System to stringResource(R.string.theme_system),
         AppTheme.Light to stringResource(R.string.theme_light), AppTheme.Dark to stringResource(R.string.theme_dark))
-    val sources = listOfNotNull(AccentSource.Terminal to stringResource(R.string.accent_terminal),
+    val sources = listOfNotNull(AccentSource.Paper to stringResource(R.string.book_theme),
+        AccentSource.Terminal to stringResource(R.string.accent_terminal),
         AccentSource.Custom to stringResource(R.string.accent_custom),
         if (Build.VERSION.SDK_INT >= 31) AccentSource.Wallpaper to stringResource(R.string.accent_wallpaper) else null)
     SettingsGroup(stringResource(R.string.app_theme_title)) {

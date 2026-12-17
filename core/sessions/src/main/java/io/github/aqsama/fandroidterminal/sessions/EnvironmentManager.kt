@@ -401,8 +401,8 @@ class EnvironmentManager(private val context: Context, private val scope: Corout
     }
 
     suspend fun launcherSpecification(launcher: CliLauncher): ShellSpec {
-        launcher.validated()
-        val id = launcher.environmentId
+        val approved = launcher.validated()
+        val id = approved.environmentId
         val guest = environments.value.firstOrNull { it.id == id }
             ?: error("Launcher environment unavailable. Edit the shortcut.")
         check(canLaunch(id)) { "Environment is busy or unavailable" }
@@ -411,12 +411,12 @@ class EnvironmentManager(private val context: Context, private val scope: Corout
             files.requireAppAccess(setOf(id))
             val root = files.root(id)
             val tree = GuestFiles(root)
-            check(Files.isDirectory(tree.resolve(launcher.directory))) { "Launcher directory unavailable. Edit the shortcut." }
-            check(EnvironmentStartup.acceptsExecutable(tree, launcher.arguments.first())) {
+            check(Files.isDirectory(tree.resolve(approved.directory))) { "Launcher directory unavailable. Edit the shortcut." }
+            check(EnvironmentStartup.acceptsExecutable(tree, approved.arguments.first())) {
                 "Tool unavailable. Install a compatible package in Packages, or repair its executable path."
             }
             LinuxLaunch.specification(nativeDir, root, File(files.instance(id), "runtime-tmp"),
-                guest.copy(startDirectory = launcher.directory), launcher.arguments,
+                guest.copy(startDirectory = approved.directory), approved.arguments,
                 shared = shared)
         }
     }

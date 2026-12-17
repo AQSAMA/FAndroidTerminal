@@ -9,12 +9,22 @@ import java.util.concurrent.CancellationException
 
 /** One resolution rule for launch and displayed startup paths. Run with guest-file admission. */
 object EnvironmentStartup {
-    fun resolve(environment: LinuxEnvironment, guest: GuestFiles, inheritedShell: String?, inheritedDirectory: String?, directory: String? = null): LinuxEnvironment {
-        val shell = inheritedShell?.takeIf { acceptsExecutable(guest, it) }
+    fun resolve(
+        environment: LinuxEnvironment,
+        guest: GuestFiles,
+        inheritedShell: String?,
+        inheritedDirectory: String?,
+        directory: String? = null,
+    ): LinuxEnvironment {
+        // A valid POSIX filename can still be invalid in a saved LinuxEnvironment.
+        val shell = inheritedShell?.takeIf { it.none(Char::isISOControl) && acceptsExecutable(guest, it) }
+            ?: environment.shell
+        // Explicit requests are checked by their owner, not silently replaced by a preference.
         val start = directory ?: inheritedDirectory?.takeIf { path ->
-            guest.accepts(path) { Files.isDirectory(it, LinkOption.NOFOLLOW_LINKS) }
-        }
-        return environment.copy(shell = shell ?: environment.shell, startDirectory = start ?: environment.startDirectory)
+            path.none(Char::isISOControl) && guest.accepts(path) { Files.isDirectory(it, LinkOption.NOFOLLOW_LINKS) }
+        } ?: environment.startDirectory
+        if (shell == environment.shell && start == environment.startDirectory) return environment
+        return environment.copy(shell = shell, startDirectory = start)
     }
 
     /** Searchable directories are not executables. Resolve links inside the guest root only. */
