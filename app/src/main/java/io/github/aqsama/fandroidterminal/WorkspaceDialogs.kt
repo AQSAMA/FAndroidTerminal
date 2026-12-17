@@ -55,14 +55,15 @@ internal fun Overlays(controller: WorkspaceController, workspace: WorkspaceState
         is Overlay.Owners -> ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             val owned = sessions.filter { it.environmentId == overlay.environmentId }
             val name = environments.firstOrNull { it.id == overlay.environmentId }?.name ?: stringResource(R.string.android_shell)
+            val current = controller.navigator.current
             val origin = when {
                 overlay.fromFiles && overlay.environmentId != null -> Screen.Files(overlay.environmentId)
-                overlay.packageQuery != null && controller.navigator.current is Screen.Packages ->
-                    Screen.Packages(overlay.environmentId, overlay.packageQuery)
-                else -> controller.navigator.current
+                overlay.packageQuery != null && current is Screen.Packages ->
+                    current.copy(query = overlay.packageQuery)
+                else -> current
             }
             val returnTo = remember(overlay, origin, workspace) {
-                ToolReturn.from(origin, overlay.environmentId, workspace)
+                ToolReturn.from(origin, overlay.environmentId, workspace, keepPackageScope = overlay.keepPackageScope)
                     ?: workspace.returnPoint?.takeIf { it.id == overlay.environmentId }
             }
             val editor = returnTo?.draftFor(workspace)

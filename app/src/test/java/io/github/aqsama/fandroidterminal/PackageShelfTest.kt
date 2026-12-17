@@ -64,6 +64,51 @@ class PackageShelfTest {
         assertEquals(setOf(key), shelf.selection(owner, null).keys)
     }
 
+    @Test fun blockedReviewReturnsToItsOriginalBasketAndRequiresFreshMetadataAndSimulation() {
+        val shelf = PackageShelf(owner)
+        val source = Screen.Packages(null, "archive")
+        val guests = listOf(guest, other).associateBy { it.id }
+        val old = catalogs + (other.id to PackageSnapshot(listOf(row), 12L))
+        assertTrue(shelf.add(owner, null, guest, row))
+        assertTrue(shelf.add(owner, null, other, row))
+        val checks = shelf.selection(owner, source.environmentId)
+        val selected = checks.keys.toList()
+        val matching = selectedRows(selected, checks) { old.getValue(it).packages }
+        val plan = PackagePlan.options(selected, matching, guests).single()
+        assertEquals(mapOf(guest.id to listOf("zip:arm64"), other.id to listOf("zip:arm64")), plan.groups)
+        val completed = guests.keys.associateWith { "Complete" }
+        fun canReview(shown: Map<String, PackageSnapshot>, latest: Map<String, PackageSnapshot> = shown) =
+            shelf.canReview(owner, source.environmentId, checks, plan, shown, latest)
+
+        assertTrue(canReview(old))
+        assertTrue(plan.canApply(guests, emptySet(), false, plan.groups, completed))
+        shelf.observe(owner, guests.keys, setOf(other.id), old)
+        assertFalse(canReview(old))
+        assertFalse(plan.canApply(guests, setOf(other.id), false, plan.groups, completed))
+
+        val nav = Navigator(listOf(source))
+        val point = requireNotNull(ToolReturn.from(source, other.id, keepPackageScope = true))
+        assertEquals(other.id, point.id)
+        nav.home()
+        nav.push(point.screen)
+        assertEquals(source, nav.current)
+        assertSame(checks, shelf.selection(owner, (nav.current as Screen.Packages).environmentId))
+        assertTrue(shelf.selection(owner, other.id).isEmpty())
+        assertNull(ToolReturn.from(Screen.Packages(guest.id, source.query), other.id, keepPackageScope = true))
+        shelf.observe(owner, guests.keys, emptySet(), old)
+        assertTrue(shelf.needsRead(owner, other.id, old.getValue(other.id)))
+        assertFalse(shelf.needsRead(owner, guest.id, old.getValue(guest.id)))
+        assertFalse(canReview(old)) // releasing the owner and keeping the selection do not refresh the snapshot
+
+        val fresh = old + (other.id to old.getValue(other.id).copy(readAt = 13L))
+        shelf.observe(owner, guests.keys, emptySet(), fresh)
+        assertFalse(canReview(old, fresh))
+        assertTrue(canReview(fresh))
+        // Reading the local list invalidates the old reviewed names, even if old outcomes still look complete.
+        assertFalse(plan.canApply(guests, emptySet(), false, plan.groups - other.id, completed))
+        assertTrue(plan.canApply(guests, emptySet(), false, plan.groups, completed))
+    }
+
     @Test fun closingOwnersOrLoadingDetailsCannotRefreshAnInUseSnapshotOrApproveAPlan() {
         val shelf = PackageShelf(owner)
         val ready = setOf(guest.id, other.id)

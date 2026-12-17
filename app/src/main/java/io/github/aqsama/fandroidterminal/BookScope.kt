@@ -67,15 +67,23 @@ internal fun EditorDraft.canAcceptBookFolder(directory: String?, busy: Boolean):
 
 internal fun openBookFiles(
     controller: WorkspaceController, workspace: WorkspaceState, service: TerminalService,
-    guest: String, directory: String?, spot: PatchSpot? = null,
+    guest: String, directory: String?, spot: PatchSpot? = null, openLine: Boolean = false,
 ) {
     val folder = directory ?: "/root"
     val draft = workspace.draft(guest)
     if (draft.canAcceptBookFolder(folder, busy = false)) {
+        draft.files.reviewedFolder = if (spot != null || openLine) folder else null
+        draft.files.revision++
         draft.files.spot = spot?.takeIf { it.folder == folder }
         draft.directory = folder
         draft.previewDirectory = folder
         draft.files.openLive(LiveFilesLocation(guest, service.sessions.generation, folder, false))
+        // This is a single foreground request at the named file confirmation.
+        // Never retry when an owner releases, on a new screen or after a rotation.
+        if (openLine && spot != null && spot === draft.files.spot &&
+            service.sessions.sessions.value.none { it.environmentId == guest }) {
+            GuestFileWork(service, guest, draft).openReviewedSpot(spot)
+        }
     }
     controller.navigator.push(Screen.Files(guest))
 }

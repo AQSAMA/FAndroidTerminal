@@ -232,6 +232,7 @@ internal fun PackageBasket(
 internal fun PackageReviewDialog(
     manager: EnvironmentManager, plan: PackagePlan, guests: Map<String, LinuxEnvironment>,
     occupied: Set<String>, busy: Boolean, dismiss: () -> Unit, apply: () -> Boolean,
+    reviewSessions: (String) -> Unit, returnToSelection: (() -> Unit)?, returnToCatalog: (String) -> Unit,
 ) {
     var applying by remember(plan) { mutableStateOf(false) }
     var invalid by remember(plan) { mutableStateOf(false) }
@@ -249,20 +250,21 @@ internal fun PackageReviewDialog(
             val output by manager.packageOutput.collectAsStateWithLifecycle()
             val results by manager.packageResults.collectAsStateWithLifecycle()
             val canApply = !invalid && plan.canApply(guests, occupied, busy || running, reviews, outcomes)
-            val active = progress.keys.firstOrNull { running && it in plan.groups }
+            val active = progress.keys.firstOrNull { running && it in plan.groups && outcomes[it] == "Pending" }
             val targets = plan.groups.keys.map { id ->
                 val stage = progress[id].takeIf { id == active }
                 val outcome = outcomes[id]
                 // A queued guest or a rejected admission can still have old output.
                 val showOutput = stage != null ||
-                    (outcome != null && outcome != "Pending" && results[id] == outcome)
+                    (outcome != null && outcome != "Pending" && results[id]?.outcome == outcome)
                 PackageReviewTarget(id, guests[id], outcome, output[id].takeIf { showOutput },
                     occupied = id in occupied, stage = stage)
             }
             PackageReviewPanel(plan, targets, applying, running, canApply, dismiss,
                 apply = { if (!applying && apply()) applying = true },
                 stop = active?.let { id -> { manager.cancel(id) } },
-                peers = peers, busy = busy)
+                peers = peers, busy = busy, reviewSessions = reviewSessions,
+                returnToSelection = returnToSelection, returnToCatalog = returnToCatalog)
         }
     }
 }

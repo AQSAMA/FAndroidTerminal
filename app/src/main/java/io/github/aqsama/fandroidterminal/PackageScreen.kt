@@ -64,6 +64,7 @@ internal fun PackageScreen(
     var profile by rememberSaveable { mutableStateOf(false) }
     var repair by remember(generation, target) { mutableStateOf<LinuxEnvironment?>(null) }
     var preview by remember(generation, target) { mutableStateOf<PackagePlan?>(null) }
+    var recoveryCatalog by remember(generation, target) { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
     val guests = ready.filter { target == null || it.id == target }.associateBy { it.id }
@@ -155,6 +156,11 @@ internal fun PackageScreen(
         }
     }
     val pages = remember(target, query, filter, sort) { mutableStateMapOf<String, Int>() }
+    val matchingRows = catalogs.value.orEmpty()
+    val defaultLimit = if (guests.size == 1) 100 else 20
+    val sections = guests.keys.associateWith { id ->
+        PackageCatalogRows(id in snapshots, matchingRows[id]?.size, pages[id] ?: defaultLimit)
+    }
     val hasCatalog = guests.keys.any { it in snapshots }
     val activePackage = progress.entries.firstOrNull { (id, stage) ->
         id in guests && (batch || stage.startsWith("Packages: ") || stage == "Reading package metadata…" ||
@@ -183,6 +189,11 @@ internal fun PackageScreen(
     BoxWithConstraints(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
         val wide = ready.isNotEmpty() && maxWidth >= 820.dp && LocalDensity.current.fontScale <= 1.3f &&
             (ready.size > 1 || hasCatalog || query.isNotBlank())
+        val recoveryIndex = recoveryCatalog?.let { packageCatalogHeaderIndex(sections, it, showScopeRow = !wide) }
+        if (recoveryCatalog != null) LaunchedEffect(recoveryCatalog, recoveryIndex) {
+            if (current() && recoveryIndex != null) list.requestScrollToItem(recoveryIndex)
+            recoveryCatalog = null
+        }
         val margin = if (maxWidth < 360.dp) 10.dp else 16.dp
         val spacing = Arrangement.spacedBy(8.dp)
         Row(Modifier.widthIn(max = if (wide) 1100.dp else 760.dp).fillMaxSize().padding(horizontal = margin),
@@ -199,7 +210,8 @@ internal fun PackageScreen(
                     }
                     for ((id, guest) in guests) {
                         val snapshot = snapshots[id]
-                        val matching = catalogs.value?.get(id)
+                        val matching = matchingRows[id]
+                        val rows = sections.getValue(id)
                         val count = owners[id] ?: 0
                         val canManage = count == 0 && !busy
                         val needsRead = snapshot != null && shelf.needsRead(generation, id, snapshot)
@@ -209,8 +221,7 @@ internal fun PackageScreen(
                                 action(guest, it)
                             }
                             PackageActivity(manager, id, id in progress)
-                            // The session return banner deliberately opens just its guest.
-                            // Offer the other scope explicitly, without copying its checks.
+                            // The other scope owns its own checks. Offer it explicitly without copying them.
                             val other = shelf.selection(generation, if (target == null) id else null)
                             if (other.keys.any { it.substringBefore('|') == id }) {
                                 val label = if (target == null) guest.name else stringResource(R.string.routes_all_integrated)
@@ -220,7 +231,7 @@ internal fun PackageScreen(
                             }
                         }
                         when {
-                            snapshot == null -> continue
+                            !rows.hasSnapshot -> continue
                             matching == null -> item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
                             matching.isEmpty() -> item {
                                 SettingsHint(stringResource(when {
@@ -233,8 +244,7 @@ internal fun PackageScreen(
                                 }) { Text(stringResource(R.string.pkg_clear_filters)) }
                             }
                             else -> {
-                                val limit = pages[id] ?: if (guests.size == 1) 100 else 20
-                                items(count = minOf(matching.size, limit), key = { guest.packageKey(matching[it]) },
+                                items(count = rows.visibleCount, key = { guest.packageKey(matching[it]) },
                                     contentType = { "package" }) { index ->
                                     val row = matching[index]
                                     val key = guest.packageKey(row)
@@ -262,9 +272,9 @@ internal fun PackageScreen(
                                             }))
                                     }
                                 }
-                                if (matching.size > limit) item(key = "more|$id") {
-                                    FilledTonalButton({ pages[id] = limit + 100 }, Modifier.fillMaxWidth()) {
-                                        Text(stringResource(R.string.package_more, matching.size - limit))
+                                if (rows.hasMore) item(key = "more|$id") {
+                                    FilledTonalButton({ pages[id] = rows.visibleCount + 100 }, Modifier.fillMaxWidth()) {
+                                        Text(stringResource(R.string.package_more, matching.size - rows.visibleCount))
                                     }
                                 }
                             }
@@ -327,9 +337,29 @@ internal fun PackageScreen(
         }
     }
     preview?.let { plan ->
-        PackageReviewDialog(manager, plan, guests, owners.keys, busy, dismiss = { preview = null }) {
-            submit(plan, apply = true)
-        }
+        PackageReviewDialog(manager, plan, guests, owners.keys, busy, dismiss = { preview = null },
+            apply = { submit(plan, apply = true) },
+            reviewSessions = { id ->
+                if (current() && preview === plan && id in plan.groups &&
+                    service.sessions.sessions.value.any { it.environmentId == id }) {
+                    preview = null
+                    ownersFor(id)
+                }
+            },
+            returnToSelection = if (selection.isNotEmpty()) ({
+                if (current() && preview === plan) {
+                    preview = null
+                    basket = shelf.selection(generation, target).isNotEmpty()
+                }
+            }) else null,
+            returnToCatalog = { id ->
+                if (current() && preview === plan && id in plan.groups && id in guests) {
+                    preview = null
+                    // Keep the query, filter and checks in their original scope.
+                    // Focus that guest without changing scope or refreshing any indexes.
+                    recoveryCatalog = id
+                }
+            })
     }
     error?.let { message ->
         AlertDialog(onDismissRequest = { error = null }, text = { Text(operationLabel(message)) },
@@ -345,18 +375,32 @@ private fun PackageActivity(manager: EnvironmentManager, id: String, working: Bo
     val outputs by manager.packageOutput.collectAsStateWithLifecycle()
     val output = outputs[id]
     var expanded by rememberSaveable(id) { mutableStateOf(false) }
+    val receipt = outcomes[id].takeUnless { working }
+    val result = receipt?.outcome
+    val exit = packageExitCode(result)
+    val missing = packageMissingDiagnostic(result, output)
     Column {
-        if (!working) outcomes[id]?.let { result ->
-            Text(operationLabel(result), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall,
+        if (result != null) {
+            Text(when {
+                missing -> stringResource(R.string.pkg_panel_missing)
+                exit != null -> stringResource(R.string.pkg_panel_apply_failed)
+                else -> operationLabel(result)
+            }, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall,
                 color = if (result == "Complete") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+            if (missing) SettingsHint(stringResource(R.string.pkg_panel_missing_hint))
+            if (receipt?.interruptedWrite == true) SettingsHint(stringResource(R.string.pkg_panel_interrupted_write))
         }
-        if (!output.isNullOrBlank()) {
+        if (!output.isNullOrBlank() || exit != null) {
             TextButton({ expanded = !expanded }) {
                 Icon(painterResource(if (expanded) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down), null, Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.package_output))
+                Text(stringResource(if (exit != null) R.string.pkg_panel_details else R.string.package_output))
             }
-            if (expanded) PackageOutput(output)
+            if (expanded) {
+                if (exit != null) SettingsHint(stringResource(R.string.boundary_package_exit, ltr(exit)))
+                if (output != null) PackageOutput(output)
+                if (exit != null) SettingsHint(stringResource(R.string.pkg_panel_recovery_details))
+            }
         }
     }
 }

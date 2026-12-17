@@ -71,12 +71,12 @@
     <string name="book_theme">Runbook paper</string>
     <string name="book_load_short">Load</string>
     <string name="book_shell_here">New shell here</string>
-    <string name="book_load_diff">Review unstaged changes</string>
+    <string name="book_load_diff">Inspect unstaged changes…</string>
     <string name="book_find_git">Find Git in Packages</string>
     <string name="book_check_folder">Check project folder</string>
     <string name="book_occupied">Review open sessions before changing files or packages</string>
     <string name="book_tip">Load a task or type a command. Review it before running.</string>
-    <string name="book_release">Close finished consoles (%1$d) · keep text in memory…</string>
+    <string name="book_release">Close finished consoles (%1$d)…</string>
     <string name="book_release_title">Close completed consoles?</string>
     <string name="book_release_info">Keep these text previews in memory until you leave the app. Full terminal scrollback will be discarded. Running jobs and other shells stay open.</string>
     <string name="book_release_action">Close consoles</string>
@@ -96,7 +96,7 @@
     <string name="book_held_all">Run history</string>
     <string name="book_held_note">This session only, across workspaces. Opening a result does not run the command.</string>
     <string name="book_held_label">All kept results (%1$d)</string>
-    <string name="book_review_short">Review</string>
+    <string name="book_review_short">Preview</string>
     <string name="book_running_task">View job</string>
     <string name="book_diff_scope">Tracked files only. Staged changes and new untracked files are excluded.</string>
     <string name="book_auto">When this check finishes, keep its text in memory and close its console. Keep the full console if the text is truncated.</string>
@@ -106,7 +106,7 @@
     <string name="book_long_path">Choose a private Linux folder such as /root/app. Links, system mounts and /shared are not project folders.</string>
     <string name="book_duplicate">This task is already running. Open Sessions to see the console.</string>
     <string name="book_loaded">In editor</string>
-    <string name="book_repeat">Review again</string>
+    <string name="book_repeat">Run again…</string>
     <string name="book_options">Task options</string>
     <string name="book_history">Run history (%1$d)</string>
     <string name="book_live_console">Console available</string>
@@ -121,7 +121,7 @@
     <string name="book_open_folder">Open project files</string>
     <string name="book_edit_first">Edit before running</string>
     <string name="book_patch">Changed lines</string>
-    <string name="book_inspect_patch">Review line changes</string>
+    <string name="book_inspect_patch">Show line changes…</string>
     <string name="book_edit_task">Edit task</string>
     <string name="book_open_android">Open Android shell</string>
     <string name="book_no_download">No download · App permissions</string>

@@ -64,6 +64,15 @@ percentiles. No pixels, shell text or keyboard contents are exported.
   are a distinct observation gap, not dropped frames. This covers the app window during IME transitions, not the IME process
   or the compositor. It does not measure exact display drops or photon latency.
 
+The optional `frame_stages_ns` table is indexed identically to the original
+frame rows. Each row records the Android app window’s [FrameMetrics](https://developer.android.com/reference/android/view/FrameMetrics)
+input handling, layout/measure, draw, sync and GPU durations, in that order.
+The summary shows a separate distribution for each signal in each phase.
+Zero work is a valid sample. Negative readings are unavailable and counted
+separately. These activities need not be sequential. Do not add medians, infer
+user-visible delays from these timings, or confuse the virtual GPU with hardware
+on a phone. Historical reports without stages remain readable.
+
 ## Reproduce the report offline
 
 In the **android-device-reports** artifact find `build/device-screenshots/paired/`.

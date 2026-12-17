@@ -84,7 +84,23 @@ internal fun FilesPage(
         }
     }
     if (occupied && (!editing || live && state.browsingLiveWithDraft)) {
-        if (live) {
+        if (!editing && state.reviewedFolder == draft.directory) {
+            // An arriving owner must not turn a reviewed request into a live
+            // read through an unrelated folder under the original label.
+            SettingsColumn {
+                FeatureEmptyState(R.drawable.ic_shield, stringResource(R.string.files_paused),
+                    stringResource(R.string.patch_owner))
+                SettingsGroup {
+                    NavigationRow(R.drawable.ic_files, stringResource(R.string.patch_home), onClick = {
+                        if (liveActive) {
+                            draft.previewDirectory = "/root"
+                            files.navigate("/root")
+                        }
+                    })
+                    NavigationRow(R.drawable.ic_shell, reviewSessionLabel(owners), onClick = manageSessions)
+                }
+            }
+        } else if (live) {
             Column(Modifier.fillMaxSize()) {
                 draft.path?.let { draftPath ->
                     TextButton(onClick = { state.browsingLiveWithDraft = false }, enabled = liveActive) {
@@ -136,7 +152,8 @@ internal fun FilesPage(
                 if (state.editorIdentity === editor) pin(editor)
             }) else null)
     } else {
-        val listing = remember(files, path, state.revision) { GuestListing() }
+        val guarded = state.reviewedFolder == path
+        val listing = remember(files, path, state.revision, guarded) { GuestListing() }
         DisposableEffect(listing, liveActive) {
             listing.visible = liveActive
             onDispose { listing.visible = false }
@@ -151,12 +168,14 @@ internal fun FilesPage(
                     listing.projectPath = projectPath
                     listing.rows = entries
                     if (draft.directory == path) preferences.visit(path)
-                } else listing.problem = failure.message ?: service.getString(R.string.boundary_failed)
+                } else listing.problem = if (guarded && failure is GuestFileChanged)
+                    service.getString(R.string.patch_folder_changed)
+                else failure.message ?: service.getString(R.string.boundary_failed)
             }
             try {
                 service.environments.fileOperation(id, service.sessions, service.getString(R.string.files_working),
                     ::done) {
-                    entries = it.list(path)
+                    entries = it.reviewedListing(path, guarded)
                     // Bind the handoff to this exact successful listing, not user input, a
                     // selected row, or the target of a symlink with another name.
                     if (openProject != null) projectPath = observedProjectFolder(path, it.canonicalPath(path))

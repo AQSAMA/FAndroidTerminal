@@ -31,7 +31,7 @@ internal fun WorkspaceState.pinDraft(id: String, editor: Any): Boolean {
     if (!draft.dirty || draft.files.editorIdentity !== editor || draft.files.browsingLiveWithDraft ||
         draft.files.running != null || draft.files.androidCopy != null || draft.files.form != null) return false
     val previous = returnPoint
-    val target = ToolReturn.from(Screen.Files(id), id, this) ?: return false
+    val target = ToolReturn.from(Screen.Files(id), id, this, reminder = true) ?: return false
     if (target.draftFor(this) !== draft) return false
     draft.files.reviewPinned = true
     if (previous == null || previous.expired(this) || previous.draftFor(this) === draft) returnPoint = target
@@ -48,7 +48,10 @@ internal fun WorkspaceState.canPinDraft(id: String): Boolean =
     draft(id).let { it.dirty && !it.files.browsingLiveWithDraft }
 
 /** A place, not a deferred command. Nothing is executed, installed, closed or written automatically. */
-internal data class ToolReturn private constructor(val id: String, val screen: Screen, private val editor: Any?) {
+@ConsistentCopyVisibility
+internal data class ToolReturn private constructor(
+    val id: String, val screen: Screen, private val editor: Any?, private val reminder: Boolean,
+) {
     // A pin holds the opaque editor identity, never the filename, text or a pending save.
     // Reopening the same path is a different draft, even within the same guest.
     fun draftFor(workspace: WorkspaceState): EditorDraft? {
@@ -56,10 +59,15 @@ internal data class ToolReturn private constructor(val id: String, val screen: S
         return workspace.draft(id).takeIf { it.files.editorIdentity === editor && it.path != null }
     }
 
-    fun expired(workspace: WorkspaceState) = editor != null && draftFor(workspace) == null
+    fun expired(workspace: WorkspaceState): Boolean {
+        if (editor == null) return false
+        val draft = draftFor(workspace) ?: return true
+        return reminder && (!draft.dirty || !draft.files.reviewPinned)
+    }
 
     fun prepareOpen(workspace: WorkspaceState): Boolean {
         if (editor == null) return true
+        if (expired(workspace)) return false
         val draft = draftFor(workspace) ?: return false
         draft.files.browsingLiveWithDraft = false
         return true
@@ -70,12 +78,18 @@ internal data class ToolReturn private constructor(val id: String, val screen: S
         (screen as? Screen.Files)?.takeIf { fromSplit && ownerCount == 0 && current == Screen.Terminal }
 
     companion object {
-        fun from(source: Screen, id: String?, workspace: WorkspaceState? = null): ToolReturn? {
+        fun from(
+            source: Screen, id: String?, workspace: WorkspaceState? = null, reminder: Boolean = false,
+            keepPackageScope: Boolean = false,
+        ): ToolReturn? {
             if (id == null) return null
             val destination = when (source) {
                 is Screen.Files -> source.takeIf { it.id == id }
                 is Screen.Environment -> source.takeIf { it.id == id }
-                is Screen.Packages -> source.copy(environmentId = id)
+                is Screen.Packages -> if (keepPackageScope) {
+                    // Scope identifies the original basket; id still identifies the session owner.
+                    source.takeIf { it.environmentId == null || it.environmentId == id }
+                } else source.copy(environmentId = id)
                 Screen.Environments -> Screen.Environments
                 else -> null
             }
@@ -83,7 +97,7 @@ internal data class ToolReturn private constructor(val id: String, val screen: S
             val editor = if (destination is Screen.Files) workspace?.draft(id)?.takeIf {
                 it.path != null && !it.files.browsingLiveWithDraft
             }?.files?.editorIdentity else null
-            return ToolReturn(id, destination, editor)
+            return ToolReturn(id, destination, editor, reminder)
         }
     }
 }
@@ -192,7 +206,7 @@ internal fun ToolReturnBanner(
     workspace: WorkspaceState? = null,
 ) {
     if (workspace != null && target.expired(workspace)) {
-        LaunchedEffect(target) { if (workspace.returnPoint === target) dismiss() }
+        LaunchedEffect(target) { if (workspace.returnPoint === target && target.expired(workspace)) dismiss() }
         return
     }
     // Do not shrink or redirect an active terminal when a background task finishes.
@@ -203,16 +217,19 @@ internal fun ToolReturnBanner(
         it.running != null || it.androidCopy != null || it.form != null || it.review != null
     } == true
     val ready = blockers == 0 && !pending
+    val combined = target.screen is Screen.Packages && target.screen.environmentId == null
+    val scope = if (combined) stringResource(R.string.routes_all_integrated) else guest
     val detail = when {
         blockers > 0 -> stringResource(R.string.live_context_blocker_location, closeCount(blockers), guest)
         pending -> stringResource(R.string.studio_pending_work, guest)
         draft != null -> guest
+        combined -> stringResource(R.string.patch_recheck_packages)
         else -> stringResource(R.string.studio_ready)
     }
     val label = when {
-        name != null && ready && draft?.dirty == true && !draft.files.conflict -> stringResource(R.string.draft_finish, ltr(name))
+        name != null && ready && draft.dirty && !draft.files.conflict -> stringResource(R.string.draft_finish, ltr(name))
         name != null -> stringResource(R.string.draft_back_named, ltr(name))
-        ready -> stringResource(R.string.studio_open_destination, guest, target.destinationLabel())
+        combined || ready -> stringResource(R.string.studio_open_destination, scope, target.destinationLabel())
         else -> stringResource(R.string.studio_return, target.destinationLabel())
     }
     val scheme = MaterialTheme.colorScheme

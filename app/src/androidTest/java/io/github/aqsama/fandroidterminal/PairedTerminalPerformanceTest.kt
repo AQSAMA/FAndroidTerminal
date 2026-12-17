@@ -56,6 +56,7 @@ class PairedTerminalPerformanceTest {
     private val decor get() = window.decorView
     private val samples = JSONObject()
     private val frames = JSONObject()
+    private val stages = JSONObject()
     private val worker = HandlerThread("FrameSampler")
     private val callbacks by lazy { Handler(worker.looper) }
 
@@ -106,6 +107,7 @@ class PairedTerminalPerformanceTest {
                     main { decor.viewTreeObserver.removeOnPreDrawListener(observer) }
                 }
                 val result = JSONObject().put("samples_ns", samples).put("frames_ns", frames)
+                    .put("frame_stages_ns", stages)
                     .put("refresh_hz", main { decor.display.refreshRate })
                     .put("sdk", Build.VERSION.SDK_INT).put("abi", Build.SUPPORTED_ABIS.first())
                     .put("ctrl_tab_ime_reopens", imeReopens)
@@ -258,7 +260,12 @@ class PairedTerminalPerformanceTest {
         val records = ConcurrentLinkedQueue<LongArray>()
         val listener = Window.OnFrameMetricsAvailableListener { _, metrics, lost ->
             records.add(longArrayOf(metrics.getMetric(FrameMetrics.TOTAL_DURATION),
-                metrics.getMetric(FrameMetrics.DEADLINE), lost.toLong()))
+                metrics.getMetric(FrameMetrics.DEADLINE), lost.toLong(),
+                metrics.getMetric(FrameMetrics.INPUT_HANDLING_DURATION),
+                metrics.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION),
+                metrics.getMetric(FrameMetrics.DRAW_DURATION),
+                metrics.getMetric(FrameMetrics.SYNC_DURATION),
+                metrics.getMetric(FrameMetrics.GPU_DURATION)))
         }
         main { window.addOnFrameMetricsAvailableListener(listener, callbacks) }
         try {
@@ -268,7 +275,11 @@ class PairedTerminalPerformanceTest {
             main { window.removeOnFrameMetricsAvailableListener(listener) }
         }
         check(records.isNotEmpty()) { "No frame metrics: $name" }
-        frames.put(name, JSONArray(records.map { JSONArray(it.toList()) }))
+        // Preserve the historic three-column rows. Freeze a single sequence so
+        // optional per-stage diagnostics are always paired with those exact rows.
+        val snapshot = records.toList()
+        frames.put(name, JSONArray(snapshot.map { JSONArray(it.take(3)) }))
+        stages.put(name, JSONArray(snapshot.map { JSONArray(it.drop(3)) }))
     }
 
     private fun sample(name: String, ns: Long) {

@@ -2,11 +2,11 @@
 
 ## Make a repeatable project check
 
-On an unconfigured install, Runbook starts without a shell. **Open Android shell** is available without a download. To run a task instead, choose **Review** next to **Check storage**
+On an unconfigured install, Runbook starts without a shell. **Open Android shell** is available without a download. To run a task instead, choose **Preview** next to **Check storage**
 to inspect the exact command and target. Cancel does nothing.
 Confirm to run under the app UID. A result is tied to that particular run;
 the input and command editor fold away. **Edit task** reveals them again.
-**Review again** never repeats a command without your confirmation.
+**Run again…** never repeats a command without your confirmation.
 Editing a task does not update an old result.
 
 For a Linux project on ARM64:
@@ -17,22 +17,23 @@ For a Linux project on ARM64:
 2. In **Files**, browse to the repository (for example `/root/app`) and choose
    **Use folder in Runbook**. You can also tap the workspace name on Runbook and
    enter an absolute folder. No task runs when you select a folder.
-3. Choose **Review** next to **Repository status**. Check the guest identity,
+3. Choose **Preview** next to **Repository status**. Check the guest identity,
    folder and command before **Run once**. **Edit before running** moves the
    command to the composer instead; you can customize and save it there.
 4. From the result, review **Unstaged changes** to inspect a diff summary.
    Built-in Git checks disable paging so large results never wait for a hidden
    keyboard prompt. Diff commands also disable external diff and text conversion.
-   **Review line changes** shows a patch in the task console; no command is
+   **Show line changes…** shows a patch in the task console; no command is
    built from filenames that appeared in prior output. When that complete,
    successful patch is the only owner of this guest and memory has room, use
-   **Find file · line** (or **Keep patch and open Files…** if the location is
-   ambiguous) to review closing that finished console while
-   keeping its text preview. No file is written and no running process is stopped.
-   In Files, tap the suggested location to open the verified row. The shortcut
-   only matches a regular direct child with a simple name, from the displayed
-   folder. It rechecks the line against the actual file and will not open changed
-   content at that location. This is a hint, never an executable shell action.
+   **Open file at line** to review the exact file and the loss of the completed
+   console history. Confirm to keep the preview in memory and open a matching
+   source position. **Show in Files** takes you to the folder instead. Missing
+   or ambiguous locations fall back to browsing. The shortcut requires an
+   observed direct child of the selected canonical folder, a simple name, a
+   regular file, no links, an exclusive read lease and a matching source line.
+   It never retries automatically, runs a command or writes to the file.
+   Other completed Git results for this project reopen without new commands.
    This summary covers tracked files, not staged or untracked content. Tap
    **Open project files** to inspect a file. A command requiring input can be
    continued in **Task console**. **New shell here** opens a separate ordinary

@@ -85,4 +85,35 @@ class PackageWorkTest {
         assertFalse(plan.canApply(guests, emptySet(), false,
             mapOf("d" to listOf("git:arm64", "zip")), good))
     }
+
+    @Test fun missingPackageWordingRequiresAnActualManagerFailure() {
+        val failed = "Package command exited 100. Review package output."
+        val apt = "Reading package lists…\nE: Unable to locate package git"
+        val apk = "ERROR: unable to select packages:\n  zip (no such package):\n    required by: world[zip]"
+        assertTrue(packageMissingDiagnostic(failed, apt))
+        assertTrue(packageMissingDiagnostic(failed, "E: Package 'zip' has no installation candidate"))
+        assertTrue(packageMissingDiagnostic("Package command exited 1", apk))
+        assertFalse(packageMissingDiagnostic("Complete", apt))
+        assertFalse(packageMissingDiagnostic("Cancelled", apt))
+        assertFalse(packageMissingDiagnostic("Close this environment’s sessions", apt))
+        assertFalse(packageMissingDiagnostic(failed, "E: Could not get lock"))
+        assertFalse(packageMissingDiagnostic(failed, "Unrelated text mentioning Unable to locate package git"))
+        assertFalse(packageMissingDiagnostic(failed, "zip (no such package):"))
+        assertFalse(packageMissingDiagnostic(failed, null))
+    }
+
+    @Test fun packageRecoveryFindsTheExactOffscreenHeaderInEitherLayout() {
+        val sections = linkedMapOf(
+            "a" to PackageCatalogRows(true, 450, 120), // paged, includes Load more
+            "b" to PackageCatalogRows(false, null, 20), // header only
+            "c" to PackageCatalogRows(true, null, 20), // loading row
+            "d" to PackageCatalogRows(true, 0, 20), // empty row
+            "e" to PackageCatalogRows(true, 3, 20), // fully shown
+            "f" to PackageCatalogRows(true, 1, 20),
+        )
+        assertEquals(123, packageCatalogHeaderIndex(sections, "b", showScopeRow = true))
+        assertEquals(131, packageCatalogHeaderIndex(sections, "f", showScopeRow = false))
+        assertEquals(132, packageCatalogHeaderIndex(sections, "f", showScopeRow = true))
+        assertNull(packageCatalogHeaderIndex(sections, "missing", showScopeRow = true))
+    }
 }

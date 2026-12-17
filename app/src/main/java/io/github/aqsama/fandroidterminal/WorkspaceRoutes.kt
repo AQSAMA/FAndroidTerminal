@@ -93,7 +93,8 @@ internal fun Destination(screen: Screen, controller: WorkspaceController, servic
                         if (navigator.current == screen) navigator.replace(Screen.Packages(id, query))
                     },
                     manageSessionsWithQuery = { id, query ->
-                        if (navigator.current == screen) controller.overlay = Overlay.Owners(id, packageQuery = query)
+                        if (navigator.current == screen) controller.overlay = Overlay.Owners(
+                            id, packageQuery = query, keepPackageScope = true)
                     })
                 Screen.Launchers -> LauncherScreen(preferences, environments, controller::launch, { launcher ->
                     try { service.environments.launcherSpecification(launcher); true } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { false }

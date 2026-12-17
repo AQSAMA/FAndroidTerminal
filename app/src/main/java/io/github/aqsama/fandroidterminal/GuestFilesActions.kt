@@ -32,6 +32,13 @@ internal fun GuestFiles.requireRow(path: String, expected: GuestFiles.Entry) {
             attrs.size(), attrs.lastModifiedTime().toMillis())) throw GuestFileChanged()
 }
 
+/** The completed patch may have been taken before the project was moved.
+ * Do not display a symlink target under the location approved in Runbook. */
+internal fun GuestFiles.reviewedListing(directory: String, guarded: Boolean): List<GuestFiles.Entry> {
+    if (guarded && observedProjectFolder(directory, canonicalPath(directory)) != directory) throw GuestFileChanged()
+    return list(directory)
+}
+
 /** A preview supplies no descriptor or inode. On the exclusive fileOperation,
  * reject a missing or retargeted file before reading it, even for a reload. */
 internal fun GuestFiles.readDraft(path: String, canonical: String?): String {

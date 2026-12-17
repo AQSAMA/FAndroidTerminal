@@ -109,7 +109,12 @@ internal class RunbookState {
 }
 
 internal sealed interface BookPrompt {
-    class Release(val tasks: List<HeldResult>, val target: String, val openFiles: Boolean = false) : BookPrompt
+    class Release(
+        val tasks: List<HeldResult>, val target: String, val openFiles: Boolean = false, val openLine: Boolean = false,
+    ) : BookPrompt {
+        val spot = tasks.singleOrNull()?.takeIf { openFiles && !it.truncated && it.exit == 0 }
+            ?.let { PatchSpot.from(it.cell, it.text) }
+    }
     data class DiscardReceipt(val task: HeldResult) : BookPrompt
     class Review(
         val value: BookCell, val target: String, val epoch: Long,
@@ -392,7 +397,7 @@ internal fun Runbook(
         // Files independently enforces its lease. An arriving shell or active
         // operation can still make it read-only; this shortcut never writes.
         if (dialog.openFiles && guest != null) openBookFiles(controller, workspace, service, guest.id, cell.directory,
-            PatchSpot.from(cell, dialog.tasks.single().text))
+            dialog.spot, openLine = dialog.openLine)
     }
     fun event(action: BookEvent) {
         if (!visible() || launching || writing) return
@@ -442,10 +447,10 @@ internal fun Runbook(
                 } catch (_: Exception) { problem(R.string.book_copy_error) }
             }
             BookEvent.PasteResult -> if (result?.canReuse == true) prompt = BookPrompt.Chain(result.output)
-            BookEvent.ReviewFiles -> {
+            BookEvent.ReviewFiles, BookEvent.ReviewLine -> {
                 val receipt = if (offerFiles && owner != null) terminalReceipt(owner, result.cell) else null
                 if (receipt != null && !receipt.truncated && receipt.exit == 0)
-                    prompt = BookPrompt.Release(listOf(receipt), target, openFiles = true)
+                    prompt = BookPrompt.Release(listOf(receipt), target, openFiles = true, openLine = action == BookEvent.ReviewLine)
                 else problem(R.string.book_closed)
             }
             BookEvent.Files -> if (guest != null) {
@@ -465,6 +470,13 @@ internal fun Runbook(
         if (!launching && !writing && visible() && prompt == null) state.editField(ticket, example, delta)
     }, event = ::event,
         pick = { change(it) }, inspect = ::inspectCheck, project = { switch(it.guest, it.directory) },
+        revisit = { past ->
+            if (visible() && !launching && !writing && prompt == null && state.editorTicket === ticket &&
+                past in page.checkTrail() && state.cells[past.session] == past.cell &&
+                (state.shelf[past.session] != null || controller.session(past.session) != null)) {
+                change(past.cell, past.session)
+            }
+        },
         resume = { item ->
             if (visible() && !launching && !writing && item in drafts &&
                 service.environments.environments.value.any { it.ready && it.id == item.guest } &&

@@ -264,7 +264,7 @@ internal fun GuestFilesEditor(
                         FileFeedback(stringResource(it), error = it != R.string.live_draft_android_saved,
                             action = { state.androidCopyFeedback = null })
                     }
-                    if (notice != null && busy == null && owners == 0) FileFeedback(notice, action = { state.notice = null })
+                    if (notice != null && busy == null && owners == 0) FileFeedback(notice, action = { state.notice = null }, actionText = R.string.editor_dismiss_message)
                     if (copyingToAndroid) {
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                         SettingsHint(stringResource(R.string.live_draft_android_copying))

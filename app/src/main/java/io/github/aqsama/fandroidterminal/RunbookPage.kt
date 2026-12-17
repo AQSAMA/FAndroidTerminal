@@ -23,6 +23,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
@@ -59,7 +60,7 @@ internal data class BookResult(
     override fun toString() = "BookResult(redacted)"
 }
 internal enum class BookEvent {
-    Tools, Shell, New, Save, Target, Run, Copy, PasteResult, Console, ClearResult, Library, Files, ReviewFiles, Packages, FindGit, Linux, Vm, Release, Held, Owners,
+    Tools, Shell, New, Save, Target, Run, Copy, PasteResult, Console, ClearResult, Library, Files, ReviewFiles, ReviewLine, Packages, FindGit, Linux, Vm, Release, Held, Owners,
 }
 internal data class BookPage(
     val cell: BookCell, val target: String, val result: BookResult? = null,
@@ -96,6 +97,19 @@ internal fun BookCell.sameCommand(other: BookCell): Boolean =
 internal fun BookResult.canHandOffToFiles(soleOwner: String?, room: Boolean): Boolean =
     room && soleOwner == session && !working && !released && !truncated && success && exitCode == 0 &&
         cell.command == PATCH_CELL && cell.directCheck()
+
+/** Already executed Git checks for this folder only. Never synthesize a run
+ * from display text. Callers supply runs in descending start-time order. */
+internal fun BookPage.checkTrail(): List<BookResult> {
+    val current = result ?: return emptyList()
+    fun git(value: BookResult) = value.cell.directCheck() && value.cell.command in
+        setOf(STATUS_CELL, CHANGES_CELL, PATCH_CELL)
+    if (!git(current) || edits) return emptyList()
+    return previous.filter { prior ->
+        !prior.working && prior.success && prior.session != current.session &&
+            prior.cell.command != current.cell.command && prior.cell.scopeKey() == current.cell.scopeKey() && git(prior)
+    }.distinctBy { it.cell.command }.take(2).reversed()
+}
 
 internal enum class ProjectStep { Changes, Patch, FindGit, Folder }
 
@@ -270,6 +284,9 @@ private fun CellOutput(output: BookResult, event: (BookEvent) -> Unit, pick: (Bo
                 color = colors.error)
         }
         val patch = output.cell.command == PATCH_CELL && output.cell.directCheck() && output.success
+        val spot = remember(output.fileHandoff, output.cell, output.output) {
+            if (output.fileHandoff) PatchSpot.from(output.cell, output.output) else null
+        }
         val payload = output.output.ifEmpty { stringResource(if (output.working) R.string.book_wait else R.string.book_empty) }
         val richText = remember(patch, payload, colors) {
             if (patch) patchText(payload, colors) else AnnotatedString(payload)
@@ -299,11 +316,11 @@ private fun CellOutput(output: BookResult, event: (BookEvent) -> Unit, pick: (Bo
             }
             null -> if (output.success && output.cell.guest != null && output.cell.command in setOf(CHANGES_CELL, PATCH_CELL)) {
                 if (output.fileHandoff) {
-                    val spot = remember(output.cell, output.output) { PatchSpot.from(output.cell, output.output) }
-                    Button({ event(BookEvent.ReviewFiles) }) {
-                        Text(if (spot == null) stringResource(R.string.book_prepare_files)
-                            else stringResource(R.string.patch_find_line, ltr(spot.name), spot.line))
-                    }
+                    if (spot != null) {
+                        Button({ event(BookEvent.ReviewLine) }) {
+                            Text(stringResource(R.string.patch_open_line, ltr(spot.name), spot.line))
+                        }
+                    } else Button({ event(BookEvent.ReviewFiles) }) { Text(stringResource(R.string.book_prepare_files)) }
                     Text(stringResource(R.string.patch_memory), style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant)
                 } else Button({ event(BookEvent.Files) }) { Text(stringResource(R.string.book_open_folder)) }
@@ -311,6 +328,7 @@ private fun CellOutput(output: BookResult, event: (BookEvent) -> Unit, pick: (Bo
         }
         if (!output.released || output.canReuse || output.nextStep() == ProjectStep.Patch) {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (spot != null) TextButton({ event(BookEvent.ReviewFiles) }) { Text(stringResource(R.string.patch_in_folder)) }
                 if (output.nextStep() == ProjectStep.Patch) TextButton({ event(BookEvent.Files) }) {
                     Text(stringResource(R.string.book_open_folder))
                 }
@@ -469,6 +487,7 @@ private fun LogEntry(output: BookResult, event: (BookEvent) -> Unit, pick: (Book
 internal fun RunbookPage(
     page: BookPage, update: ((BookCell) -> BookCell) -> Unit = {}, event: (BookEvent) -> Unit = {},
     pick: (BookCell) -> Unit = {}, inspect: (BookCell) -> Unit = {}, project: (BookCell) -> Unit = {}, resume: (BookDraft) -> Unit = {},
+    revisit: (BookResult) -> Unit = {},
 ) = BookPaper {
     val colors = MaterialTheme.colorScheme
     val cell = page.cell
@@ -520,6 +539,8 @@ internal fun RunbookPage(
             fun loaded(item: BookCell): Boolean = !cell.rejected && item.title == cell.title &&
                 item.command == cell.command && item.argument == cell.argument
             val stream = rememberScrollState()
+            val focusTask = !wide && (page.result != null || cell.command.isNotEmpty() || cell.showsArgument)
+            var extraTasks by remember(focusTask, cell.scopeKey(), page.result?.session) { mutableStateOf(false) }
             LaunchedEffect(page.result?.session, cell.guest, cell.directory) { stream.scrollTo(0) }
             val suggestions: @Composable () -> Unit = {
                 if (phone && !welcome) {
@@ -591,7 +612,7 @@ internal fun RunbookPage(
                     }
                 }
                 if (!phone || page.result != null || cell.command.isNotEmpty()) projects()
-                if (!compact || cell.command.isEmpty() || page.result != null) suggestions()
+                if (extraTasks || !compact || cell.command.isEmpty() || page.result != null) suggestions()
             }
             val log: @Composable () -> Unit = {
                 if (welcome) OpenAndroidShell(event)
@@ -652,7 +673,52 @@ internal fun RunbookPage(
                         }
                     }
                 }
-                if (!wide) tasks()
+                if (!wide) {
+                    if (focusTask) {
+                        if (page.result == null) {
+                            val purpose = when {
+                                cell.directCheck() && cell.command == STATUS_CELL -> R.string.patch_status_help
+                                cell.directCheck() && cell.command in setOf(CHANGES_CELL, PATCH_CELL) -> R.string.book_diff_scope
+                                cell.showsArgument -> R.string.patch_input_help
+                                else -> R.string.patch_custom_help
+                            }
+                            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Icon(painterResource(R.drawable.ic_prompt), null, Modifier.size(20.dp), tint = colors.primary)
+                                Text(stringResource(purpose), Modifier.weight(1f),
+                                    style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                            }
+                        }
+                        val trail = page.checkTrail()
+                        if (trail.isNotEmpty()) {
+                            Text(stringResource(R.string.patch_history), style = MaterialTheme.typography.labelMedium,
+                                color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                trail.forEach { past ->
+                                    val title = stringResource(when (past.cell.command) {
+                                        STATUS_CELL -> R.string.patch_status
+                                        CHANGES_CELL -> R.string.patch_summary
+                                        else -> R.string.patch_diff
+                                    })
+                                    OutlinedButton({ revisit(past) }, enabled = !page.busy) {
+                                        Text(listOfNotNull(title, past.time).joinToString(" · "))
+                                    }
+                                }
+                            }
+                        }
+                        HorizontalDivider(color = colors.outlineVariant)
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .clickable(role = Role.Button) { extraTasks = !extraTasks },
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(if (extraTasks) R.string.patch_hide_tasks else R.string.patch_other_tasks),
+                                Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                            Icon(painterResource(R.drawable.ic_chevron_down), null,
+                                Modifier.size(18.dp).rotate(if (extraTasks) 180f else 0f))
+                        }
+                    }
+                    if (!focusTask || extraTasks) tasks()
+                }
                 Spacer(Modifier.height(10.dp))
             }
             val margin = if (maxWidth < 350.dp) 14.dp else 22.dp

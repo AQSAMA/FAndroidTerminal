@@ -47,6 +47,8 @@ class EnvironmentManager(private val context: Context, private val scope: Corout
     val packages = catalogs.packages
     val packageReview = catalogs.reviews
     val packageOutput = catalogs.output
+    data class PackageResult(val outcome: String, val interruptedWrite: Boolean)
+
     val packageResults = catalogs.results
     val operationResults = MutableStateFlow<Map<String, String>>(emptyMap())
     val workspaceRestore = MutableStateFlow<WorkspaceBackup.PreparedRestore?>(null)

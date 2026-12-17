@@ -90,3 +90,42 @@ internal class PackagePlan private constructor(
         }
     }
 }
+
+private val managerExit = Regex("""^Package (?:command|manager) exited (-?[0-9]{1,10})(?:[.]|$)""")
+
+internal fun packageExitCode(outcome: String?): String? =
+    outcome?.let { managerExit.find(it)?.groupValues?.get(1) }
+
+/** Diagnostic wording only. Never extract a package name or target from output,
+ * and never use a guessed cause to enable or dispatch an operation. */
+internal fun packageMissingDiagnostic(outcome: String?, output: String?): Boolean {
+    if (packageExitCode(outcome) == null || output.isNullOrBlank()) return false
+    val lines = output.lineSequence().map { it.trimStart() }
+    return lines.any { it.startsWith("E: Unable to locate package ") ||
+        it.startsWith("E: Package '") && it.endsWith("' has no installation candidate") } ||
+        lines.any { it.startsWith("ERROR: unable to select packages:") } &&
+        lines.any { it.endsWith(" (no such package):") }
+}
+
+/** Counts the same lazy items rendered beneath each catalog header. */
+internal class PackageCatalogRows(val hasSnapshot: Boolean, matchCount: Int?, limit: Int) {
+    val visibleCount = if (hasSnapshot) minOf(matchCount ?: 0, limit) else 0
+    val hasMore = hasSnapshot && (matchCount ?: 0) > visibleCount
+    val itemCount = when {
+        !hasSnapshot -> 0
+        visibleCount == 0 -> 1 // loading or empty
+        hasMore -> visibleCount + 1
+        else -> visibleCount
+    }
+}
+
+internal fun packageCatalogHeaderIndex(
+    sections: Map<String, PackageCatalogRows>, id: String, showScopeRow: Boolean,
+): Int? {
+    var index = if (showScopeRow) 1 else 0
+    for ((guestId, rows) in sections) {
+        if (guestId == id) return index
+        index += 1 + rows.itemCount
+    }
+    return null
+}

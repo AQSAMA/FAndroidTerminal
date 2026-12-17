@@ -18,7 +18,9 @@ the index and detects modified files labeled preserved or vice versa. It verifie
 - **Provenance:** retain existing attributions and supply the new pins and notices.
 - **Protected / historical / license / generated / upstream:** preserve exact bytes.
   These include repository policy, the trusted signing and event boundary, earlier
-  decisions and reviews, vendor evidence, upstream assets, and the Gradle wrapper executable.\n  Only its properties were regenerated to retry network timeouts twice,\n  with the same HTTPS URL and distribution digest.
+  decisions and reviews, vendor evidence, upstream assets, and the Gradle wrapper executable.
+  Only its properties were regenerated to retry network timeouts twice,
+  with the same HTTPS URL and distribution digest.
   Do not rewrite prior observations, licensing terms or trust roots to increase churn.
 
 This is a source migration ledger, not a percentage-complete report. Additions such as

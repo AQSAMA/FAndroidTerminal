@@ -71,12 +71,12 @@
     <string name="book_theme">ورق دفتر المهام</string>
     <string name="book_load_short">إدراج</string>
     <string name="book_shell_here">طرفية جديدة هنا</string>
-    <string name="book_load_diff">مراجعة التغييرات غير المضافة</string>
+    <string name="book_load_diff">تفحّص التغييرات غير المضافة…</string>
     <string name="book_find_git">البحث عن Git في الحزم</string>
     <string name="book_check_folder">التحقق من مجلد المشروع</string>
     <string name="book_occupied">راجع الجلسات المفتوحة قبل تغيير الملفات أو الحزم</string>
     <string name="book_tip">أدرج مهمة أو اكتب أمرًا ثم راجعه قبل التشغيل.</string>
-    <string name="book_release">إغلاق الطرفيات المكتملة (%1$d) وإبقاء النص في الذاكرة…</string>
+    <string name="book_release">إغلاق الطرفيات المنتهية (%1$d)…</string>
     <string name="book_release_title">إغلاق الطرفيات المكتملة؟</string>
     <string name="book_release_info">ستبقى معاينات النص في الذاكرة حتى مغادرة التطبيق. سيُحذف سجل الطرفية الكامل. لن تُغلق المهام الجارية أو الطرفيات الأخرى.</string>
     <string name="book_release_action">إغلاق الطرفيات</string>
@@ -96,7 +96,7 @@
     <string name="book_held_all">سجل التشغيل</string>
     <string name="book_held_note">نتائج مؤقتة من كل مساحات العمل. فتح النتيجة لا يشغّل الأمر.</string>
     <string name="book_held_label">جميع النتائج المؤقتة (%1$d)</string>
-    <string name="book_review_short">مراجعة</string>
+    <string name="book_review_short">معاينة</string>
     <string name="book_running_task">عرض المهمة</string>
     <string name="book_diff_scope">الملفات المتتبعة فقط. لا يشمل ما أُضيف للفهرس ولا الملفات الجديدة غير المتتبعة.</string>
     <string name="book_auto">عند انتهاء الفحص، احتفظ بالنص في الذاكرة وأغلق الطرفية. تبقى الطرفية مفتوحة إذا اقتُطع النص.</string>
@@ -106,7 +106,7 @@
     <string name="book_long_path">اختر مجلدًا خاصًا بلينكس مثل ‎/root/app‎. لا تُقبل الروابط أو مجلدات النظام المركّبة أو ‎/shared‎.</string>
     <string name="book_duplicate">المهمة قيد التشغيل. افتح الجلسات لعرض الطرفية.</string>
     <string name="book_loaded">في المحرر</string>
-    <string name="book_repeat">راجع مجددًا</string>
+    <string name="book_repeat">إعادة التشغيل…</string>
     <string name="book_options">خيارات المهمة</string>
     <string name="book_history">سجل التشغيل (%1$d)</string>
     <string name="book_live_console">الطرفية متاحة</string>
@@ -121,7 +121,7 @@
     <string name="book_open_folder">فتح ملفات المشروع</string>
     <string name="book_edit_first">تعديل قبل التشغيل</string>
     <string name="book_patch">الأسطر المعدّلة</string>
-    <string name="book_inspect_patch">مراجعة الأسطر المعدّلة</string>
+    <string name="book_inspect_patch">عرض الأسطر المعدّلة…</string>
     <string name="book_edit_task">تعديل المهمة</string>
     <string name="book_open_android">فتح طرفية أندرويد</string>
     <string name="book_no_download">دون تنزيل · بأذونات التطبيق</string>

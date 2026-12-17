@@ -17,7 +17,7 @@
     <string name="conflict_same">النسخ الثلاث متطابقة.</string>
     <string name="conflict_local_same">مسوّدتك مطابقة لملف لينكس.</string>
     <string name="conflict_file_same">لم يتغيّر ملف لينكس. عُد إلى المسوّدة لحفظ تعديلاتك.</string>
-    <string name="conflict_safe">تعديلاتك ما زالت هنا. احتفظ بالنسختين لحفظ التعديلات في ملف جديد.</string>
+    <string name="conflict_safe">الاحتفاظ بالنسختين يحفظ تعديلاتك في ملف جديد. أما إعادة التحميل فتستبدل مسودتك بملف لينكس بعد التأكيد.</string>
     <string name="conflict_next">الصفحة المختلفة التالية</string>
     <string name="conflict_end">نهاية الملف</string>
     <string name="conflict_empty">ملف فارغ</string>

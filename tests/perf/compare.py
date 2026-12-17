@@ -8,6 +8,7 @@ from statistics import median
 import subprocess
 import sys
 
+STAGES = ("input", "layout", "draw", "sync", "gpu")
 ORDER = ("1-base", "2-head", "3-head", "4-base")
 COUNTS = {"new_shell": 10, "switch": 20, "ctrl_tab": 10, "hardware_key": 10, "ime_commit": 10,
           "readback": 20, "burst_120": 1}
@@ -56,6 +57,32 @@ def load(path):
     return data
 
 
+def stage_report(trials, phase):
+    """Separate optional timings. Zero work counts; missing work is not a zero."""
+    series = {k: [] for k in STAGES}
+    unavailable = {k: 0 for k in STAGES}
+    if all("frame_stages_ns" not in t for t in trials):
+        return None  # historical trials
+    for t in trials:
+        rows = t.get("frame_stages_ns", {}).get(phase)
+        if not isinstance(rows, list) or len(rows) != len(t["frames_ns"][phase]):
+            raise ValueError("Frame diagnostics do not match their trial")
+        for row in rows:
+            if not isinstance(row, list) or len(row) != len(STAGES):
+                raise ValueError("Wrong number of frame stages")
+            for key, ns in zip(STAGES, row):
+                if type(ns) is not int:
+                    raise ValueError("Non-integer frame stage")
+                if ns < 0:
+                    unavailable[key] += 1
+                else:
+                    series[key].append(ns)
+    return {k: {"n": len(v), "unavailable": unavailable[k],
+                "median_ms": round(median(v) / 1e6, 3) if v else None,
+                "p95_ms": round(sorted(v)[ceil(.95 * len(v)) - 1] / 1e6, 3) if v else None}
+            for k, v in series.items()}
+
+
 def summarize(trials):
     samples = {k: distribution([n for t in trials for n in t["samples_ns"][k]]) for k in COUNTS}
     frames = {}
@@ -77,6 +104,9 @@ def summarize(trials):
             missed_bounds_pct=[round(100 * n / len(records), 3) for n in (missed, missed + unknown)],
             lost_reports=sum(x[2] for x in records),
         )
+        diagnostics = stage_report(trials, phase)
+        if diagnostics is not None:
+            frames[phase]["stages"] = diagnostics
     return {"latency": samples, "frames": frames,
             "ctrl_tab_ime_reopens": sum(t["ctrl_tab_ime_reopens"] for t in trials)}
 
@@ -85,6 +115,8 @@ def summary(directory, base, head):
     runs = {key: load(directory / (key + ".json")) for key in ORDER}
     if len({t["refresh_hz"] for t in runs.values()}) != 1:
         raise ValueError("Refresh rate changed during the pair")
+    if len({"frame_stages_ns" in t for t in runs.values()}) != 1:
+        raise ValueError("Cannot compare trials with different frame diagnostics")
     result = {"commits": {"base": base, "head": head}, "order": ORDER,
               "refresh_hz": runs[ORDER[0]]["refresh_hz"]}
     for revision in ("base", "head"):

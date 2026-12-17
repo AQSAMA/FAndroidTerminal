@@ -96,7 +96,7 @@ internal class GuestPackages(
     val packages = catalogs.asStateFlow()
     private val logs = MutableStateFlow<Map<String, String>>(emptyMap())
     val output = logs.asStateFlow()
-    val results = MutableStateFlow<Map<String, String>>(emptyMap())
+    val results = MutableStateFlow<Map<String, EnvironmentManager.PackageResult>>(emptyMap())
     private val reviewed = MutableStateFlow<Map<String, List<String>>>(emptyMap())
     val reviews = reviewed.asStateFlow()
     private val changes = mutableMapOf<String, PackageChange>()
@@ -129,7 +129,9 @@ internal class GuestPackages(
             changes[id] = change
             reviewed.update { it + (id to selected) }
         }
-        results.update { it + (id to operationOutcome(failure)) }
+        val outcome = operationOutcome(failure)
+        val interruptedWrite = outcome == "Cancelled" && (action == change?.apply || action == "Repair")
+        results.update { it + (id to EnvironmentManager.PackageResult(outcome, interruptedWrite)) }
     }
 
     /** One runner per operation; commands share the checked instance but never Android's environment. */

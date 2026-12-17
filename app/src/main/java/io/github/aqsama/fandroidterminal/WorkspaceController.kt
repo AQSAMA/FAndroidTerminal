@@ -21,7 +21,10 @@ sealed interface Overlay {
     data class Close(val sessionId: String) : Overlay
     data class Rename(val sessionId: String) : Overlay
     /** Sessions that hold an environment's files or settings lock. */
-    data class Owners(val environmentId: String?, val fromFiles: Boolean = false, val packageQuery: String? = null) : Overlay
+    data class Owners(
+        val environmentId: String?, val fromFiles: Boolean = false, val packageQuery: String? = null,
+        val keepPackageScope: Boolean = false,
+    ) : Overlay
     /** Text waiting for confirmation before it reaches a terminal. */
     data class Send(
         val owner: TerminalSession, val text: String, val run: Boolean, val fromDraft: Boolean, val path: Boolean = false,

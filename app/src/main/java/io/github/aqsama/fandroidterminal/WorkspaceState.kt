@@ -123,7 +123,13 @@ class EditorDraft {
     // A live preview location is never an authorization for a subsequent writable file operation.
     internal var previewDirectory by mutableStateOf<String?>(null)
     var path by mutableStateOf<String?>(null)
-    var text by mutableStateOf("")
+    private var contents by mutableStateOf("")
+    var text: String
+        get() = contents
+        set(value) {
+            contents = value
+            if (files.reviewPinned && !dirty) files.reviewPinned = false
+        }
     var baseline by mutableStateOf("")
     val dirty get() = path != null && text != baseline
 

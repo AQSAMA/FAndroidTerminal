@@ -55,6 +55,7 @@ internal class GuestFilesState {
     var androidCopyFeedback by mutableStateOf<Int?>(null)
     var reviewPinned by mutableStateOf(false)
     var spot by mutableStateOf<PatchSpot?>(null)
+    var reviewedFolder by mutableStateOf<String?>(null)
     var page by mutableIntStateOf(0)
     var offset = 0
     var running by mutableStateOf<String?>(null)
@@ -141,6 +142,7 @@ internal class GuestFilesState {
         draftProof = null
         revokeLiveReview()
         browsingLiveWithDraft = false
+        reviewedFolder = null
         clearFeedback()
     }
 
@@ -208,6 +210,7 @@ internal class GuestFileWork(
     }
 
     fun navigate(path: String) {
+        state.reviewedFolder = null
         state.spot = null
         state.clearFeedback()
         draft.directory = path.trimEnd('/').ifEmpty { "/" }
@@ -276,35 +279,30 @@ internal class GuestFileWork(
         }
     }
 
-    fun openSpot(entry: Entry, spot: PatchSpot) {
+    fun openSpot(entry: Entry, spot: PatchSpot) = readSpot(spot, entry)
+
+    fun openReviewedSpot(spot: PatchSpot) = readSpot(spot, null)
+
+    private fun readSpot(spot: PatchSpot, selected: Entry?) {
         val directory = draft.directory
-        if (state.spot !== spot || !spot.matches(directory, entry) ||
+        if (state.spot !== spot || directory != spot.folder || (selected != null && !spot.matches(directory, selected)) ||
             !draft.canAcceptBookFolder(directory, service.environments.progress.value.isNotEmpty())) return
-        // Build the path from the fresh listing, never from shell text.
-        val path = childPath(directory, entry.name)
-        var verified: Pair<Int, Int>? = null
-        var source = ""
+        val original = state.editorIdentity
+        var result: PatchLanding? = null
         submit(R.string.ff_opening, completed = {
-            if (draft.path == null && state.spot === spot && draft.directory == directory &&
-                draft.recovery?.protectsGuest != true) {
+            if (state.editorIdentity === original && draft.path == null && state.spot === spot &&
+                draft.directory == directory && draft.recovery?.protectsGuest != true) {
                 state.spot = null
-                val location = verified
-                if (location == null) state.problem = app.getString(R.string.patch_changed)
+                val landing = result
+                if (landing == null) state.problem = app.getString(R.string.patch_changed)
                 else {
-                    draft.startEditor(path, path, source)
-                    state.page = location.first
-                    state.offset = location.second
+                    draft.startEditor(landing.path, landing.path, landing.source)
+                    state.page = landing.page
+                    state.offset = landing.offset
                     state.notice = app.getString(R.string.patch_position, spot.line)
                 }
             }
-        }) { guest ->
-            guest.requireRow(path, entry)
-            if (guest.canonicalPath(path) == path &&
-                Files.isRegularFile(guest.resolve(path), java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-                source = guest.read(path)
-                verified = spot.locate(source)
-            }
-        }
+        }) { result = spot.readFrom(it, selected) }
     }
 
     fun open(entry: Entry) {

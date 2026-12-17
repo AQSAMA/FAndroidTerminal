@@ -18,7 +18,7 @@ import java.security.MessageDigest
 /**
  * Advisory text, never a path, command, read grant or pending action. A hint
  * can only offer an existing direct child from a fresh Files listing. Opening
- * still takes a tap on that row, a read lease and an exact line-content check.
+ * still requires explicit file consent, a read lease and a matching source line.
  */
 internal class PatchSpot private constructor(
     val folder: String, val name: String, val line: Int, private val fingerprint: ByteArray,
@@ -28,8 +28,21 @@ internal class PatchSpot private constructor(
     fun matches(directory: String, row: GuestFiles.Entry): Boolean =
         directory == folder && row.name == name && !row.link && !row.directory
 
+    /** Called inside one exclusive Files lease. A path can only come from an
+     * observed direct child of the exact project, never from the patch itself. */
+    fun readFrom(files: GuestFiles, selected: GuestFiles.Entry? = null): PatchLanding? {
+        if (observedProjectFolder(folder, files.canonicalPath(folder)) != folder) return null
+        val row = files.list(folder).singleOrNull { matches(folder, it) } ?: return null
+        if (selected != null && selected != row) return null
+        val path = childPath(folder, row.name)
+        files.requireRow(path, row)
+        val source = files.readDraft(path, path)
+        val (page, offset) = locate(source) ?: return null
+        return PatchLanding(path, source, page, offset)
+    }
+
     /** Verify the line we will land on, including CRLF and multibyte text.
-     * A changed file stays closed rather than jumping to an unrelated edit. */
+     * We compare only the landing line; saving still performs a full conflict check. */
     fun locate(source: String): Pair<Int, Int>? {
         var start = 0
         repeat(line - 1) {
@@ -38,6 +51,11 @@ internal class PatchSpot private constructor(
             start = at + 1
         }
         val end = source.indexOf('\n', start).let { if (it == -1) source.length else it }
+        // Git counts LF; the editor also treats lone CR as a line break.
+        // Never send the reader to a different visible line from the one advertised.
+        for (i in 0 until end) {
+            if (source[i] == '\r' && source.getOrNull(i + 1) != '\n') return null
+        }
         val current = source.substring(start, end).removeSuffix("\r")
         if (!fingerprint.contentEquals(digest(current))) return null
         val pages = draftPages(source)
@@ -81,6 +99,10 @@ internal class PatchSpot private constructor(
 
         private fun Iterator<String>.nextOrNull() = if (hasNext()) next() else null
     }
+}
+
+internal class PatchLanding(val path: String, val source: String, val page: Int, val offset: Int) {
+    override fun toString() = "PatchLanding(redacted)"
 }
 
 /** Styling preserves byte-for-byte display text and its patch prefixes. */

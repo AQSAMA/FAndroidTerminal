@@ -572,7 +572,9 @@ class Screenshots {
         val patch = "diff --git a/main.kt b/main.kt\n--- a/main.kt\n+++ b/main.kt\n@@ -3 +3 @@\n-val port = 8080\n+val port = 9090"
         val result = BookResult("patch", cell, stringResource(R.string.book_success), patch, false, true, false, exitCode = 0, fileHandoff = true)
         RunbookPage(BookPage(cell, "Debian Work", result, saved = listOf(projectCell()), occupied = true,
-            heldCount = 1, keptCount = 2))
+            heldCount = 1, keptCount = 2, previous = listOf(
+                result.copy(cell = projectCell().copy(command = CHANGES_CELL), session = "stat", time = "10:10", fileHandoff = false),
+                result.copy(cell = projectCell(), session = "status", time = "10:09", fileHandoff = false))))
     }
 
     @Test fun pinnedDraft() = shot("82-waiting-for-sessions", dark = false) {
@@ -614,8 +616,9 @@ class Screenshots {
         }
         val item = PackageReviewTarget(guest.id, guest = guest, occupied = occupied,
             outcome = if (failure) "Package command exited 100" else "Complete", output = output)
-        PackageReviewPanel(plan = plan, targets = listOf(item), applying = applied, running = false,
-            canApply = !occupied && !applied && !failure, dismiss = {}, apply = {}, stop = null)
+        PackageReviewPanel(plan = plan, targets = listOf(item), applying = applied || failure, running = false,
+            canApply = !occupied && !applied && !failure, dismiss = {}, apply = {}, stop = null,
+            reviewSessions = {}, returnToCatalog = {})
     }
 
     @Test fun packageInstallReview() = shot("85-package-review") { gitReview() }
