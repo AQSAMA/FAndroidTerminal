@@ -14,6 +14,25 @@ class LinuxLaunchTest {
     private val env = work.record()
     private val binaries = listOf("libproot.so", "libproot_loader.so")
 
+    @Test fun privateProjectsExcludeBindTargetsAndChangedOrMissingFolders() {
+        val tree = GuestFiles(root)
+        val folder = root.resolve("example-project")
+        assertTrue(folder.mkdir())
+        LinuxLaunch.checkProject(tree, "/example-project")
+        LinuxLaunch.checkProject(tree, "/")
+        assertTrue(LinuxLaunch.privateFolder("/shared-tools"))
+        for (path in listOf("/proc", "/proc/self", "/sys/kernel", "/dev", "/system",
+                "/android/system/bin", "/apex", "/vendor/lib", "/shared", "/shared/foo",
+                "relative", "/root//folder", "/root/../shared")) {
+            assertFalse(path, LinuxLaunch.privateFolder(path))
+        }
+        val linked = root.resolve("alias")
+        Files.createSymbolicLink(linked.toPath(), folder.toPath().fileName)
+        assertTrue(runCatching { LinuxLaunch.checkProject(tree, "/alias") }.isFailure)
+        assertTrue(folder.delete())
+        assertTrue(runCatching { LinuxLaunch.checkProject(tree, "/example-project") }.isFailure)
+    }
+
     private fun runtime() {
         binaries.forEach { name ->
             val file = native.resolve(name).apply { writeText("fixture") }

@@ -196,7 +196,7 @@ fun TerminalApp(service: TerminalService?, workspace: WorkspaceState, preference
                                     open = {
                                         workspace.returnPoint = null
                                         navigator.push(target.screen)
-                                    }, dismiss = { workspace.returnPoint = null })
+                                    }, dismiss = { workspace.returnPoint = null }, workspace = workspace)
                             }
                         }
                     }

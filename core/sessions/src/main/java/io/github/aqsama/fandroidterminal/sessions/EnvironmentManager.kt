@@ -400,7 +400,7 @@ class EnvironmentManager(private val context: Context, private val scope: Corout
         })
     }
 
-    suspend fun launcherSpecification(launcher: CliLauncher): ShellSpec {
+    suspend fun launcherSpecification(launcher: CliLauncher, project: Boolean = false): ShellSpec {
         val approved = launcher.validated()
         val id = approved.environmentId
         val guest = environments.value.firstOrNull { it.id == id }
@@ -411,6 +411,7 @@ class EnvironmentManager(private val context: Context, private val scope: Corout
             files.requireAppAccess(setOf(id))
             val root = files.root(id)
             val tree = GuestFiles(root)
+            if (project) LinuxLaunch.checkProject(tree, approved.directory)
             check(Files.isDirectory(tree.resolve(approved.directory))) { "Launcher directory unavailable. Edit the shortcut." }
             check(EnvironmentStartup.acceptsExecutable(tree, approved.arguments.first())) {
                 "Tool unavailable. Install a compatible package in Packages, or repair its executable path."
@@ -441,13 +442,17 @@ class EnvironmentManager(private val context: Context, private val scope: Corout
         }) { tree -> directory = resolveDefaults(guest, tree).startDirectory }
     }
 
-    suspend fun specification(id: String, directory: String? = null, chroot: Boolean = false): ShellSpec {
+    suspend fun specification(id: String, directory: String? = null, chroot: Boolean = false, project: Boolean = false): ShellSpec {
         val guest = records.get(id)
         check(canLaunch(id)) { "Environment is not ready" }
         return withContext(Dispatchers.IO) {
             val mount = SharedWorkspace(context).mountFor(id)
             if (!chroot) files.requireAppAccess(setOf(id))
             val root = files.root(id)
+            if (project) {
+                check(!chroot)
+                LinuxLaunch.checkProject(GuestFiles(root), requireNotNull(directory))
+            }
             val start = directory ?: "/shared".takeIf { mount?.start == true }
             val resolved = if (start == "/shared") {
                 resolveDefaults(guest, GuestFiles(root)).copy(startDirectory = "/shared")

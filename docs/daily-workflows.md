@@ -2,23 +2,34 @@
 
 ## Make a repeatable project check
 
-On an unconfigured install, Runbook starts without a shell. Choose **Check storage**,
-then tap Play to inspect the exact command and target. Cancel does nothing.
+On an unconfigured install, Runbook starts without a shell. Choose **Review** next to **Check storage**
+to inspect the exact command and target. Cancel does nothing.
 Confirm to run under the app UID. A result is tied to that particular run;
 editing the composer does not update an old result.
 
 For a Linux project on ARM64:
 
-1. Open **Linux workspace** to set up a native environment. Install Git using
-   **Packages** if necessary. Open or create a repository in that guest.
-2. On Runbook tap the workspace name, choose that guest and enter the absolute
-   project folder, for example `/root/app`. Select **Repository status**, check
-   the command, save it with a recognizable name, then review and run.
-3. Read the exit status and text preview. Load **Summarize changes** to check
-   the diff, revisit the earlier run, or use **Files** to inspect a changed
-   file. A command that needs input can be continued in **Open terminal**.
-   The header **Terminal** opens an ordinary shell instead. For Linux this
-   starts one at the selected folder, not an unrelated tab's current directory.
+1. On first launch choose **Set up Linux**. Add a native environment. Use
+   **Packages** to install Git if needed and open or create a repository in that
+   guest. **Open in Runbook** selects its home directory, not a running shell.
+2. In **Files**, browse to the repository (for example `/root/app`) and choose
+   **Use folder in Runbook**. You can also tap the workspace name on Runbook and
+   enter an absolute folder. No task runs when you select a folder.
+3. Choose **Review** next to **Repository status**. Check the guest identity,
+   folder and command before **Run once**. **Edit before running** moves the
+   command to the composer instead; you can customize and save it there.
+4. From the result, review **Unstaged changes** to inspect `git diff --stat`.
+   **Review line changes** shows a patch in the task console; no command is
+   built from filenames that appeared in prior output.
+   This summary covers tracked files, not staged or untracked content. Tap
+   **Open project files** to inspect a file. A command requiring input can be
+   continued in **Task console**. **New shell here** opens a separate ordinary
+   shell in the selected folder rather than attaching to a task.
+5. Return to another project using **Open a project** or the workspace heading.
+   An unfinished command and its input stay behind in the original project in
+   Activity memory; tapping that project restores them. They are not durable
+   storage. If all twelve background slots are full, finish a draft or explicitly
+   replace it with a new task instead of silently losing data.
 
 Runbook uses a fresh shell for each job; it does not inherit your interactive
 shell's current directory or variables. The optional text value is one positional
@@ -31,11 +42,12 @@ terminal snippets. Loading an eligible snippet makes a new editable copy for
 this workspace; it never sends input to the active interactive shell. CLI launchers
 use a literal argument vector, not a shell script.
 
-Recent runs are temporary. For built-in Linux checks, the review offers to
+**Run history** is temporary. For built-in Linux checks, the review offers to
 keep the result in memory and release the console only once the process exits.
 Uncheck it to keep the interactive console. Truncated output, active processes,
 a full shelf or manually opening the task console prevents automatic release.
-Custom scripts never opt in automatically. Choose **Keep results and close consoles** to review
+Typed, edited and saved scripts never opt in automatically, even if their
+command is identical to a built-in check. Choose **Close finished consoles** to review
 finished tasks in that project. Confirmation discards the selected full consoles
 and retains their bounded previews only in memory. Up to twelve previews can be
 kept. Other sessions, running processes and archived consoles stay open. Exclusive

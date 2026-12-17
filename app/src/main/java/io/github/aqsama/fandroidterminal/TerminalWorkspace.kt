@@ -150,6 +150,12 @@ internal fun TerminalWorkspace(
                 manageSessions = { controller.overlay = Overlay.Owners(guest, fromFiles = true) },
                 returnToTerminal = close, editorLaunchPending = pending,
                 liveActive = controller.navigator.current == Screen.Terminal,
+                openProject = { path ->
+                    if (controller.selectedId == selected.id && controller.session(selected.id) === selected &&
+                        selected.environmentId == guest && selected.mode == ExecutionMode.PRoot) {
+                        controller.openProject(service, Screen.Terminal, guest, path)
+                    }
+                },
                 sendPath = if (current.entry.status == SessionStatus.Running && selected.mode == ExecutionMode.PRoot)
                     ({ path -> controller.offerPath(selected, guest, path) }) else null,
                 launchEditor = { launcher ->
@@ -306,7 +312,19 @@ private fun SessionBody(session: TerminalSession, controller: WorkspaceControlle
     fun pasteHere() {
         if (editorActive) controller.paste(session, selection)
     }
+    // A focused PTY editor can see hardware keys before the Activity.
+    // Keep Back on the registered AndroidX stack (including selection,
+    // overlays, and the pane), never send it as a terminal keystroke.
+    val dispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+    val backEligible by rememberUpdatedState(!imeVisible && focused && !drawerBlocksInput &&
+        controller.navigator.current == Screen.Terminal && controller.overlay == null)
+    val hardware = remember(session) { HardwareNavigation() }
     fun intercept(event: KeyEvent): Boolean {
+        if (event.key == Key.Back) {
+            val native = event.nativeKeyEvent
+            return hardware.back(native.action, native.repeatCount, native.deviceId, native.isCanceled,
+                backEligible && dispatcher?.hasEnabledCallbacks() == true) { dispatcher?.onBackPressed() }
+        }
         if (!editorActive || !controller.acceptsInput(session)) return false
         if (event.type != KeyEventType.KeyDown || !event.isCtrlPressed) return false
         if (event.key == Key.Tab) { controller.cycle(session, if (event.isShiftPressed) -1 else 1); return true }

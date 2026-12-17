@@ -15,6 +15,11 @@ verify this APK on the phone. This is a checklist, not a record of completed tes
 - On a fresh install verify no automatic PTY. Inspect and cancel a text task;
   run it, compare its result against a known answer, edit the input, rotate and
   check that the original result never passes as the edited result.
+- Start a scratch task with non-secret test input. Select a different folder via
+  **Use folder in Runbook**. Verify there is no automatic shell and neither command
+  nor input crosses projects. Return to the original project, rotate and check that
+  both values are intact. Try an oversized paste; Run/Save must stay blocked until
+  the rejected field is corrected.
 - Open an installed Linux project, run Git status, save the command, review
   changes and open Files. Switch to another guest with the same name. Verify
   target, directory, Tools scope and deletion confirmation all distinguish them.

@@ -24,9 +24,11 @@ internal data class SessionLaunch(
     val mode: ExecutionMode = if (environmentId == null) ExecutionMode.Android else ExecutionMode.PRoot,
     val directory: String? = null,
     val launcher: CliLauncher? = null,
+    val project: Boolean = false,
 ) {
     init {
         require(mode.linux == (environmentId != null))
+        require(!project || mode == ExecutionMode.PRoot && launcher == null && validProjectFolder(environmentId, directory))
         require(launcher == null || (launcher.environmentId == environmentId && mode == ExecutionMode.PRoot))
     }
 }
@@ -74,7 +76,7 @@ internal class SessionAdmission(
                 val spec = if (id == null) {
                     require(request.directory == null)
                     withContext(Dispatchers.IO) { cell.android(context.filesDir, context.cacheDir) }
-                } else owner.environments.launcherSpecification(cell.linux(id, request.directory))
+                } else owner.environments.launcherSpecification(cell.linux(id, request.directory), project = true)
                 val token = withContext(Dispatchers.Default) { cell.taskToken(id, request.directory) }
                 fun(): TerminalSession = owner.sessions.create(id, "Runbook", spec, mode, taskToken = token)
             }
@@ -84,7 +86,7 @@ internal class SessionAdmission(
                 fun(): TerminalSession = owner.sessions.create(id, launcher.name, spec, mode)
             }
             id != null -> {
-                val spec = owner.environments.specification(id, request.directory, mode == ExecutionMode.Chroot)
+                val spec = owner.environments.specification(id, request.directory, mode == ExecutionMode.Chroot, request.project)
                 fun(): TerminalSession = owner.sessions.create(id, "Terminal", spec, mode)
             }
             mode == ExecutionMode.Shizuku -> {

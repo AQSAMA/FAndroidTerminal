@@ -6,6 +6,109 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RunbookStateTest {
+    @Test fun anOldEditorCannotChangeTheRestoredDraftAndSameFrameChangesCompose() {
+        val state = RunbookState()
+        val a = BookCell("Scratch", guest = "a", directory = "/root")
+        val b = BookCell("Scratch", guest = "b", directory = "/root")
+        state.load(a)
+        val old = state.editorTicket
+        state.editField(old, a) { it.commandEdit("echo A") }
+        state.editField(old, a) { it.argumentEdit("A") }
+        assertTrue(state.switchProject(b))
+        val other = state.editorTicket
+        state.editField(other, b) { it.commandEdit("echo B") }
+        assertTrue(state.switchProject(a))
+        state.editField(other, b) { it.commandEdit("late B") }
+        state.editField(old, a) { it.commandEdit("late A") }
+        assertEquals(a.copy(command = "echo A", argument = "A"), state.cell)
+        assertTrue(state.changed)
+    }
+
+    @Test fun chainingAResultCreatesAnUnfinishedTaskBeforeTheFirstKeystroke() {
+        val state = RunbookState()
+        val item = BookCell("Count", COUNT_CELL, "temporary result", showsArgument = true)
+        assertTrue(state.choose(item, null, draft = true))
+        assertTrue(state.pending(BookCell("Other", "date")))
+        assertTrue(state.switchProject(BookCell("Guest", guest = "a", directory = "/root")))
+        assertTrue(state.switchProject(BookCell("Android")))
+        assertEquals(item, state.cell)
+        assertTrue(state.changed)
+    }
+
+    @Test fun aCopiedOrTypedCheckDoesNotGrantReceiptConsent() {
+        val item = BookCell("Status", STATUS_CELL, guest = "debian", directory = "/root/app")
+        fun request(value: BookCell, check: Boolean = false) = BookPrompt.Review(
+            value, "Linux", 1, canRetain = true, fromCheck = check).keepByDefault
+        assertTrue(request(item, check = true))
+        assertFalse(request(item))
+        assertFalse(request(item.copy(title = "Saved task")))
+        assertFalse(request(item.copy(showsArgument = true), check = true))
+        assertFalse(request(item.copy(command = PATCH_CELL), check = true))
+        assertFalse(request(item.commandEdit("test").commandEdit(STATUS_CELL)))
+    }
+
+    @Test fun reviewShortcutIsScopedAndFailsClosedOnDraftChanges() {
+        val original = BookCell("Scratch", guest = "a", directory = "/root/app")
+        val check = original.copy(title = "Patch", command = PATCH_CELL)
+        val review = BookPrompt.Review(check, "Linux", 1, source = original)
+        assertTrue(review.matches(original, false))
+        assertFalse(review.matches(original, true))
+        assertFalse(review.matches(original.copy(guest = "b"), false))
+        assertFalse(review.matches(original.copy(directory = "/root"), false))
+        assertFalse(check.canFinishAsText())
+        val untrusted = check.copy(command = "echo something")
+        assertFalse(BookPrompt.Review(untrusted, "Linux", 1, source = original).matches(original, false))
+        assertFalse(check.copy(argument = "unexpected").directCheck())
+        assertFalse(check.copy(directory = "/root/../etc").directCheck())
+        val custom = BookPrompt.Review(untrusted, "Linux", 1)
+        assertTrue(custom.matches(untrusted, true))
+        assertFalse(custom.matches(untrusted.copy(command = "echo changed"), true))
+    }
+
+    @Test fun patchStepNeverBuildsACommandFromOutput() {
+        val cell = BookCell("Diff", CHANGES_CELL, guest = "a", directory = "/root/app")
+        val stat = BookResult("job", cell, "Done", "weird filenames", false, true, false)
+        assertEquals(ProjectStep.Patch, stat.nextStep())
+        assertNull(stat.copy(output = "").nextStep())
+        assertNull(stat.copy(working = true).nextStep())
+        assertNull(stat.copy(cell = cell.copy(command = PATCH_CELL)).nextStep())
+    }
+
+    @Test fun switchProjectsNeverMovesAnUnsavedCommandOrInputAndReturnsItIntact() {
+        val state = RunbookState()
+        val local = BookCell("Task", "sha256sum", "private", showsArgument = true)
+        state.edit(local)
+        val folder = BookCell("Task", guest = "linux", directory = "/root/app")
+        assertTrue(state.switchProject(folder))
+        assertEquals(folder, state.cell)
+        assertFalse(state.changed)
+        assertTrue(state.pending(local))
+        val draft = folder.copy(command = "git status")
+        state.edit(draft)
+        assertTrue(state.switchProject(BookCell("Task")))
+        assertEquals(local, state.cell)
+        assertTrue(state.changed)
+        assertTrue(state.switchProject(folder))
+        assertEquals(draft, state.cell)
+        assertTrue(state.changed)
+        assertFalse(state.switchProject(BookCell("Task", guest = "linux", directory = "/root/../etc")))
+        assertFalse(state.switchProject(BookCell("Task", directory = "/root/app")))
+        assertEquals(draft, state.cell)
+    }
+
+    @Test fun aFullShelfDoesNotSilentlyDropWork() {
+        val state = RunbookState()
+        fun folder(index: Int) = BookCell("Task", guest = "linux", directory = "/root/project$index")
+        for (index in 0..SESSION_LIMIT) {
+            assertTrue(state.switchProject(folder(index)))
+            state.edit(folder(index).copy(command = "echo $index"))
+        }
+        assertFalse(state.switchProject(folder(99)))
+        assertEquals("echo $SESSION_LIMIT", state.cell?.command)
+        assertTrue(state.switchProject(folder(0)))
+        assertEquals("echo 0", state.cell?.command)
+    }
+
     @Test fun rejectedEditsBlockSubmissionUntilEachFieldIsCorrected() {
         val cell = BookCell("Count", COUNT_CELL, "original", showsArgument = true)
         val over = "x".repeat(4097)

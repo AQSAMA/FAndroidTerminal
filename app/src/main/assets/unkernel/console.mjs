@@ -56,8 +56,8 @@ const keys = {
   enter: '\r', slash: '/', dash: '-', home: '\x1b[H', end: '\x1b[F', 'page-up': '\x1b[5~', 'page-down': '\x1b[6~'
 };
 const term = new Terminal({
-  theme: {background: '#101518', foreground: '#eef3f7', cursor: '#99c9ff', green: '#82dabb',
-          blue: '#99c9ff', brightBlue: '#b1d5ff', selectionBackground: '#34506a'},
+  theme: {background: '#1b1b1a', foreground: '#f5f1e7', cursor: '#ffac7a', green: '#82dabb',
+          blue: '#99c9ff', brightBlue: '#b1d5ff', selectionBackground: '#684429'},
   fontSize: 14, lineHeight: 1.15, fontFamily: 'monospace', scrollback: 3000, cursorBlink: true,
   allowProposedApi: false, allowTransparency: false, windowOptions: {}, screenReaderMode: params.get('reader') === 'on'
 });

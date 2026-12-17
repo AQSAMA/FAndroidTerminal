@@ -3,6 +3,7 @@ package io.github.aqsama.fandroidterminal
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -120,17 +121,33 @@ internal fun SwitchRow(
         enabled = enabled) { Switch(checked, onCheckedChange = null, enabled = enabled) }
 }
 
+/** The normal click and accessibility disclosure actions always operate on the same owner. */
+@Composable
+private fun Modifier.disclosure(open: Boolean, update: (Boolean) -> Unit): Modifier {
+    val state = stringResource(if (open) R.string.keys_row_expanded_state else R.string.keys_row_collapsed_state)
+    return semantics {
+        stateDescription = state
+        if (open) collapse { update(false); true } else expand { update(true); true }
+    }
+}
+
+@Composable
+private fun DisclosureIcon(open: Boolean) {
+    Icon(painterResource(if (open) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down), null)
+}
+
 @Composable
 internal fun <T> ChoiceRow(title: String, icon: Int?, choices: List<Pair<T, String>>, value: T, change: (T) -> Unit) {
-    var open by remember { mutableStateOf(false) }
+    // A guest install, removal or restore can change the menu while it is showing.
+    var open by remember(choices) { mutableStateOf(false) }
+    val available = choices.isNotEmpty()
     val selectedLabel = choices.firstOrNull { it.first == value }?.second
-    val state = stringResource(if (open) R.string.keys_row_expanded_state else R.string.keys_row_collapsed_state)
+    val action = Modifier.clickable(enabled = available, role = Role.DropdownList) { open = true }
     Box {
         SettingsRow(title, summary = selectedLabel ?: stringResource(R.string.lab_unavailable), icon = icon,
-            modifier = Modifier.semantics { stateDescription = state }
-                .clickable(enabled = choices.isNotEmpty(), role = Role.DropdownList) { open = true },
-            highlight = selectedLabel != null, enabled = choices.isNotEmpty()) {
-            Icon(painterResource(if (open) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down), null)
+            modifier = if (available) action.disclosure(open) { open = it } else action,
+            highlight = selectedLabel != null, enabled = available) {
+            if (available) DisclosureIcon(open)
         }
         DropdownMenu(open, { open = false }) {
             choices.forEach { (choice, label) ->
@@ -142,40 +159,61 @@ internal fun <T> ChoiceRow(title: String, icon: Int?, choices: List<Pair<T, Stri
     }
 }
 
-/** Prefer connected buttons, but never truncate the very text needed to distinguish the options. */
+/** Choose from the actual localized labels. Selecting a different option needn't remeasure the set. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun <T> SegmentedRow(title: String, choices: List<Pair<T, String>>, value: T, change: (T) -> Unit) {
     val density = LocalDensity.current
     val measure = rememberTextMeasurer()
     val label = MaterialTheme.typography.labelLarge
-    val longest = choices.maxOfOrNull { with(density) {
-        measure.measure(it.second, style = label, softWrap = false).size.width.toDp()
-    } } ?: 0.dp
+    val cellWidth = remember(choices, density, measure, label) {
+        val longest = choices.maxOfOrNull { (_, name) ->
+            measure.measure(name, style = label, softWrap = false).size.width
+        } ?: 0
+        // Leave space for the checked icon on *any* choice, not just today's selection.
+        maxOf(48.dp, with(density) { longest.toDp() } + 48.dp)
+    }
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                if (maxWidth >= (longest + 46.dp) * choices.size) {
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        choices.forEachIndexed { index, (choice, name) ->
-                            SegmentedButton(value == choice, { change(choice) },
-                                SegmentedButtonDefaults.itemShape(index, choices.size),
-                                modifier = Modifier.heightIn(min = 48.dp)) { Text(name) }
-                        }
-                    }
-                } else {
-                    Column(Modifier.fillMaxWidth().selectableGroup()) {
-                        choices.forEach { (choice, name) ->
-                            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                .selectable(choice == value, role = Role.RadioButton) { change(choice) },
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                RadioButton(choice == value, onClick = null)
-                                Text(name, style = MaterialTheme.typography.bodyLarge)
+                when {
+                    choices.isEmpty() -> SettingsHint(stringResource(R.string.lab_unavailable))
+                    choices.size > 1 && maxWidth >= cellWidth * choices.size -> {
+                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                            choices.forEachIndexed { index, (choice, name) ->
+                                SegmentedButton(value == choice, { change(choice) },
+                                    SegmentedButtonDefaults.itemShape(index, choices.size),
+                                    modifier = Modifier.heightIn(min = 48.dp)) { Text(name, style = label) }
                             }
                         }
+                    }
+                    else -> {
+                        // Four appearance sources often fit two across on phones. Never split an odd
+                        // list into an uneven grid or ellipsize the labels at larger font scales.
+                        val paired = choices.size >= 4 && choices.size % 2 == 0 && maxWidth >= cellWidth * 2
+                        RadioChoices(choices, if (paired) 2 else 1, value, change)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> RadioChoices(choices: List<Pair<T, String>>, columns: Int, value: T, change: (T) -> Unit) {
+    Column(Modifier.fillMaxWidth().selectableGroup().focusGroup()) {
+        choices.chunked(columns).forEach { line ->
+            Row(Modifier.fillMaxWidth()) {
+                line.forEach { (choice, name) ->
+                    Row(Modifier.weight(1f).heightIn(min = 48.dp)
+                        .selectable(choice == value, role = Role.RadioButton) { change(choice) }
+                        .padding(vertical = 4.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        RadioButton(choice == value, onClick = null)
+                        Text(name, style = if (columns == 1) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.labelLarge)
                     }
                 }
             }
@@ -194,11 +232,10 @@ internal fun SettingsPanel(title: String, icon: Int, content: @Composable Column
 @Composable
 internal fun SettingsDetails(title: String, content: @Composable ColumnScope.() -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
-    val state = stringResource(if (open) R.string.keys_row_expanded_state else R.string.keys_row_collapsed_state)
-    Column(Modifier.fillMaxWidth().semantics { isTraversalGroup = true }) {
-        TextButton({ open = !open }, Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { stateDescription = state }) {
+    Column(Modifier.fillMaxWidth().focusGroup().semantics { isTraversalGroup = true }) {
+        TextButton({ open = !open }, Modifier.fillMaxWidth().heightIn(min = 48.dp).disclosure(open) { open = it }) {
             Text(title, Modifier.weight(1f))
-            Icon(painterResource(if (open) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down), null)
+            DisclosureIcon(open)
         }
         AnimatedVisibility(open) { Column(verticalArrangement = Arrangement.spacedBy(12.dp), content = content) }
     }

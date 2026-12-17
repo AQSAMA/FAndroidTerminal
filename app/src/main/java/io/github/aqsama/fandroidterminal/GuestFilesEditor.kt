@@ -17,6 +17,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -45,18 +48,22 @@ internal fun GuestFilesEditor(
     reload: (() -> Unit)? = null,
     androidCopy: ((LiveDraftCopySource) -> Unit)? = null,
     compare: (() -> Unit)? = null,
+    guest: String? = null,
 ) {
     val path = draft.path ?: return
+    val filename = remember(path) { draftDisplayPath(path.substringAfterLast('/')) }
     val state = draft.files
     val copyingToAndroid = state.androidCopy != null
     val writable = active && owners == 0 && busy == null && state.running == null && !copyingToAndroid
-    val canSaveOriginal = writable && !state.conflict && draft.dirty
+    val canReviewOwners = active && owners > 0 && !copyingToAndroid && state.running == null &&
+        state.form == null && state.details == null && state.picker == null && state.review == null
     val identity = state.editorIdentity
     var validation by remember(identity) { mutableStateOf<Int?>(null) }
     val rendered = draft.text
     fun stillShowingDraft() = state.editorIdentity === identity && draft.path == path && draft.text == rendered
-    fun saveOriginal() {
-        if (canSaveOriginal && stillShowingDraft()) save()
+    fun reviewOwners() {
+        if (canReviewOwners && stillShowingDraft() && state.androidCopy == null && state.form == null &&
+            state.running == null && !state.browsingLiveWithDraft) manage()
     }
     val canCopyToAndroid = active && !copyingToAndroid && state.running == null && state.picker == null && state.form == null
     fun requestAndroidCopy() {
@@ -69,6 +76,10 @@ internal fun GuestFilesEditor(
     }
     val ready = writable && state.form == null && state.details == null
     fun stillCurrent() = ready && stillShowingDraft() && state.review === review && state.running == null && state.form == null
+    val canSaveOriginal = ready && review == null && !state.conflict && draft.dirty
+    fun saveOriginal() {
+        if (canSaveOriginal && stillCurrent()) save()
+    }
     var confirmReload by remember(identity, rendered, ready, review) { mutableStateOf(false) }
     fun requestReload() {
         if (!stillCurrent() || reload == null) return
@@ -151,7 +162,13 @@ internal fun GuestFilesEditor(
     Column(Modifier.widthIn(max = 920.dp).fillMaxSize().imePadding().padding(horizontal = 12.dp, vertical = 4.dp)
         .onPreviewKeyEvent {
             if (it.isCtrlPressed && it.key == Key.S && it.type == KeyEventType.KeyDown) {
-                saveOriginal()
+                // A blocked shortcut opens the same review as the button. It never queues a
+                // save, stops sessions or spends a keystroke on a different editor.
+                if (it.nativeKeyEvent.repeatCount == 0 && draft.dirty) when {
+                    owners > 0 -> reviewOwners()
+                    state.conflict -> if (stillCurrent()) compare?.invoke()
+                    else -> saveOriginal()
+                }
                 true
             } else false
         }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -160,34 +177,21 @@ internal fun GuestFilesEditor(
                 Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close_label))
             }
             Column(Modifier.weight(1f)) {
-                Text(path.substringAfterLast('/'), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                Text(filename, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleSmall.copy(textDirection = TextDirection.Ltr), fontFamily = FontFamily.Monospace)
                 Text(stringResource(when {
-                    owners > 0 -> R.string.recovery_live
+                    draft.dirty -> R.string.draft_pending
                     state.conflict -> R.string.live_draft_conflict_label
-                    draft.dirty -> R.string.ff_dirty
+                    owners > 0 -> R.string.draft_unedited
                     else -> R.string.ff_clean
-                }), color = if (draft.dirty) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            when {
-                owners > 0 && androidCopy != null -> FilledTonalButton(onClick = ::requestAndroidCopy,
-                    enabled = canCopyToAndroid, contentPadding = PaddingValues(horizontal = 12.dp)) {
-                    Text(stringResource(R.string.live_draft_android_copy))
-                }
-                owners == 0 && state.conflict && compare != null -> FilledTonalButton(
-                    onClick = { if (stillCurrent()) compare() }, enabled = ready,
-                    contentPadding = PaddingValues(horizontal = 12.dp)) {
-                    Text(stringResource(R.string.conflict_compare))
-                }
-                owners == 0 -> Button(onClick = ::saveOriginal, enabled = canSaveOriginal, contentPadding = PaddingValues(horizontal = 14.dp)) {
-                    Text(stringResource(R.string.save_label))
-                }
+                }), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    color = if (draft.dirty) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Box {
                 var menu by remember { mutableStateOf(false) }
                 IconButton(onClick = { menu = true }, enabled = active && !copyingToAndroid) {
-                    Icon(painterResource(R.drawable.ic_more), stringResource(R.string.file_actions_a11y, path.substringAfterLast('/')))
+                    Icon(painterResource(R.drawable.ic_more), stringResource(R.string.file_actions_a11y, ltr(filename)))
                 }
                 DropdownMenu(menu, { menu = false }) {
                     if (owners == 0) ActionMenuItem(stringResource(R.string.ff_save_copy), R.drawable.ic_copy, ready) {
@@ -214,38 +218,53 @@ internal fun GuestFilesEditor(
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val limit = maxHeight * .42f
             Column(Modifier.fillMaxSize()) {
-                Column(Modifier.heightIn(max = limit).verticalScroll(rememberScrollState())) {
+                val actions = key(identity, owners > 0, state.conflict) { rememberScrollState() }
+                Column(Modifier.fillMaxWidth().heightIn(max = limit).verticalScroll(actions)) {
                     if (copyingToAndroid) {
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                         SettingsHint(stringResource(R.string.live_draft_android_copying))
                     } else if (owners > 0) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(if (androidCopy == null) R.string.live_draft_memory else R.string.live_draft_android_policy),
-                                Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            TextButton(onClick = manage) { Text(stringResource(R.string.ff_sessions)) }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = ::reviewOwners, enabled = canReviewOwners,
+                                contentPadding = PaddingValues(horizontal = 14.dp)) {
+                                Text(reviewSessionLabel(owners))
+                            }
+                            if (androidCopy != null) TextButton(onClick = ::requestAndroidCopy, enabled = canCopyToAndroid) {
+                                Text(stringResource(R.string.live_draft_android_copy))
+                            }
                         }
+                        SettingsHint(stringResource(if (androidCopy == null) R.string.live_draft_memory
+                            else R.string.live_draft_android_policy))
                     } else if (busy != null) {
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                         SettingsHint(busy)
-                    } else if (problem != null || state.conflict) {
-                        FileFeedback(problem ?: stringResource(R.string.conflict_detected), error = true)
+                    } else {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilledTonalButton(onClick = copy, enabled = ready) {
+                            if (state.conflict) {
+                                if (compare != null) Button(onClick = { if (stillCurrent()) compare() }, enabled = ready) {
+                                    Text(stringResource(R.string.conflict_compare))
+                                }
+                            } else Button(onClick = ::saveOriginal, enabled = canSaveOriginal) {
+                                Text(stringResource(R.string.draft_save_linux))
+                            }
+                            if (state.conflict || problem != null) FilledTonalButton(onClick = copy, enabled = ready) {
                                 Text(stringResource(if (state.conflict) R.string.conflict_keep_both else R.string.ff_save_copy))
                             }
-                            if (!state.conflict && compare != null) TextButton(onClick = { if (stillCurrent()) compare() }, enabled = ready) {
+                            if (!state.conflict && compare != null && draft.dirty) TextButton(onClick = { if (stillCurrent()) compare() }, enabled = ready) {
                                 Text(stringResource(R.string.conflict_compare))
                             }
                         }
+                        if (problem != null || state.conflict) {
+                            FileFeedback(problem ?: stringResource(R.string.conflict_detected), error = true)
+                        }
                     }
-                    if (!copyingToAndroid && busy == null) RecoveryControls(draft, active && state.running == null)
                     if (!copyingToAndroid) state.androidCopyFeedback?.let {
                         FileFeedback(stringResource(it), error = it != R.string.live_draft_android_saved,
                             action = { state.androidCopyFeedback = null })
                     }
                     if (notice != null && busy == null && owners == 0) FileFeedback(notice, action = { state.notice = null })
                     validation?.let { FileFeedback(stringResource(it), true, { validation = null }) }
+                    if (!copyingToAndroid && busy == null) RecoveryControls(draft, active && state.running == null, guest)
                 }
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     key(pageIndex) {
@@ -286,3 +305,16 @@ internal fun GuestFilesEditor(
 }
 
 private class DraftInput(var active: Boolean)
+
+/** A guest filename must not reorder a confirmation or disguise its extension. Display only;
+ * writes and ownership comparisons still use the original path byte for byte. */
+internal fun draftDisplayPath(path: String): String = buildString {
+    path.codePoints().forEachOrdered { point ->
+        when (Character.getType(point).toByte()) {
+            Character.CONTROL, Character.FORMAT, Character.LINE_SEPARATOR,
+            Character.PARAGRAPH_SEPARATOR, Character.SURROGATE ->
+                append("⟨U+").append(point.toString(16).uppercase().padStart(4, '0')).append('⟩')
+            else -> appendCodePoint(point)
+        }
+    }
+}

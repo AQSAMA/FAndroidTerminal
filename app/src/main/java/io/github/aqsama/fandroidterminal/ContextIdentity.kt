@@ -5,10 +5,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 
@@ -32,15 +32,23 @@ private fun mark(distribution: String?): ContextMark = when (distribution) {
 internal fun contextIcon(distribution: String?) = mark(distribution).glyph
 
 @Composable
-internal fun contextColor(distribution: String?): Color {
-    val identity = mark(distribution)
-    return if (MaterialTheme.colorScheme.surface.luminance() < .5f) identity.onDark else identity.onLight
+private fun ContextMark.tint(): Color {
+    // Small distribution labels and the glyph share one ink, including on wallpaper-derived colors.
+    val surface = MaterialTheme.colorScheme.surface
+    return remember(this, surface) { surface.readableInk(onDark, onLight) }
 }
 
 @Composable
+internal fun contextColor(distribution: String?): Color = mark(distribution).tint()
+
+@Composable
 internal fun ContextBadge(distribution: String?, modifier: Modifier = Modifier, small: Boolean = false) {
-    val color = contextColor(distribution)
-    Box(modifier.size(if (small) 30.dp else 42.dp).background(color.copy(alpha = .12f), MaterialTheme.shapes.medium), contentAlignment = Alignment.Center) {
-        Icon(painterResource(contextIcon(distribution)), null, Modifier.size(if (small) 18.dp else 25.dp), tint = color)
+    val identity = mark(distribution)
+    val color = identity.tint()
+    val shape = if (small) MaterialTheme.shapes.small else MaterialTheme.shapes.medium
+    Box(modifier.size(if (small) 30.dp else 42.dp).background(color.copy(alpha = .12f), shape),
+        contentAlignment = Alignment.Center) {
+        // The adjacent name already describes the host; don't add a second TalkBack stop.
+        Icon(painterResource(identity.glyph), null, Modifier.size(if (small) 18.dp else 25.dp), tint = color)
     }
 }

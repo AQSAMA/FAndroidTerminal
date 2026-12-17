@@ -61,62 +61,76 @@ internal fun Overlays(controller: WorkspaceController, workspace: WorkspaceState
                     Screen.Packages(overlay.environmentId, overlay.packageQuery)
                 else -> controller.navigator.current
             }
-            val returnTo = ToolReturn.from(origin, overlay.environmentId)
-                ?: workspace.returnPoint?.takeIf { it.id == overlay.environmentId }
+            val returnTo = remember(overlay, origin, workspace) {
+                ToolReturn.from(origin, overlay.environmentId, workspace)
+                    ?: workspace.returnPoint?.takeIf { it.id == overlay.environmentId }
+            }
+            val editor = returnTo?.draftFor(workspace)
             val entries = owned.map { key(it.id) { it.listEntry() } }
             val fileOwner = returnTo?.takeIf { it.screen is Screen.Files }?.id
             val samePreview = fileOwner != null && (controller.navigator.current == Screen.Files(fileOwner) ||
                 (overlay.fromFiles && controller.navigator.current == Screen.Terminal && selected?.environmentId == fileOwner))
             val preview = if (samePreview) workspace.draft(fileOwner).files else null
             // Confirm a snapshot, not the environment: a later session cannot accidentally be closed.
-            var closeIds by remember(overlay) { mutableStateOf<Set<String>>(emptySet()) }
+            var requested by remember(overlay) {
+                mutableStateOf<List<io.github.aqsama.fandroidterminal.sessions.TerminalSession>>(emptyList())
+            }
             fun continueReview() {
                 if (controller.overlay !== overlay) return
                 dismiss()
                 returnTo?.afterReview(overlay.fromFiles, entries.size, controller.navigator.current)?.let { destination ->
                     if (workspace.returnPoint == returnTo) workspace.returnPoint = null
-                    controller.navigator.push(destination)
+                    if (returnTo.prepareOpen(workspace)) controller.navigator.push(destination)
                 }
             }
             OwnerSheetContent(name, entries, selected?.id, returnTo, ::continueReview,
                 select = { id ->
-                    sessions.firstOrNull { it.id == id }?.let { session ->
+                    owned.firstOrNull { it.id == id && controller.session(id) === it && controller.overlay === overlay }?.let { session ->
                         if (returnTo != null) workspace.returnPoint = returnTo
                         controller.select(session)
                     }
                 },
                 action = { id, command ->
-                    owned.firstOrNull { it.id == id }?.let {
-                        if (command == "Close") closeIds = setOf(id) else sessionCommand(controller, it, command)
+                    owned.firstOrNull { it.id == id && controller.session(id) === it && controller.overlay === overlay }?.let {
+                        if (command == "Close") requested = listOf(it) else sessionCommand(controller, it, command)
                     }
                 },
                 postpone = {
-                    workspace.returnPoint = returnTo
-                    dismiss()
-                    controller.navigator.home()
+                    if (controller.overlay === overlay) {
+                        workspace.returnPoint = returnTo
+                        dismiss()
+                        controller.navigator.home()
+                    }
                 },
-                requestClose = { closeIds = entries.map { it.id }.toSet() },
-                reviewingAppEditor = preview != null && fileOwner != null && workspace.draft(fileOwner).path != null,
+                requestClose = { requested = owned },
+                reviewingAppEditor = editor != null,
+                draftName = editor?.path?.substringAfterLast('/'), dirtyDraft = editor?.dirty == true,
                 editInTerminal = if (preview?.canRequestLiveEditor == true) ({
                     if (controller.overlay === overlay && preview.requestLiveEditor()) dismiss()
                 }) else null,
                 backToFiles = if (returnTo?.screen is Screen.Files) ({
-                    dismiss()
-                    if (!overlay.fromFiles && controller.navigator.current != returnTo.screen) {
-                        controller.navigator.push(returnTo.screen)
+                    if (controller.overlay === overlay) {
+                        dismiss()
+                        if (workspace.returnPoint == returnTo) workspace.returnPoint = null
+                        if (returnTo.prepareOpen(workspace) && controller.navigator.current != returnTo.screen &&
+                            (!overlay.fromFiles || entries.isEmpty() || selected?.environmentId != fileOwner)) {
+                            controller.navigator.push(returnTo.screen)
+                        }
                     }
                 }) else null)
-            val closing = owned.filter { it.id in closeIds }
+            val closing = owned.filter { current -> requested.any { it === current } }
             if (closing.isNotEmpty()) {
                 val snapshot = closing.toList()
                 Prompt(stringResource(R.string.studio_close_selected, name), label = "",
                     message = stringResource(R.string.studio_close_consequence,
                         snapshot.joinToString(" · ") { it.title }),
                     confirm = stringResource(R.string.close_label), destructive = true,
-                    dismiss = { closeIds = emptySet() }) {
-                    if (overlay.fromFiles && returnTo?.screen is Screen.Files) workspace.returnPoint = returnTo
-                    snapshot.forEach(controller::close)
-                    closeIds = emptySet()
+                    dismiss = { requested = emptyList() }) {
+                    if (controller.overlay === overlay && snapshot.all { controller.session(it.id) === it }) {
+                        if (overlay.fromFiles && returnTo?.screen is Screen.Files) workspace.returnPoint = returnTo
+                        snapshot.forEach(controller::close)
+                    }
+                    requested = emptyList()
                 }
             }
         }

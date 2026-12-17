@@ -7,6 +7,12 @@ you run it. Results stay beside the command; return to a previous run, copy
 a text preview or open its actual console. Save a task explicitly to reuse
 it across launches. Saved startup preferences still apply.
 
+On an ARM64 phone, **Set up Linux** opens the native installer. In a ready
+workspace choose **Files → Use folder in Runbook** to work in a project.
+Switching projects keeps each unfinished command and input separate in memory.
+A reviewed Git status check can lead to **Unstaged changes**, then back to
+the project files, without keeping completed task consoles open.
+
 **Terminal** opens the ordinary shell directly. Tap it or the keyboard button for full-height input;
 choose **Focus mode** from session actions to keep that layout when the keyboard closes. Tap the session
 name to open the searchable **Sessions** list. **+** opens another ordinary shell in the same

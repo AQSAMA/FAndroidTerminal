@@ -22,13 +22,17 @@ internal class DraftRecovery(
     private val put: (RecoveryText) -> Unit,
     private val clear: () -> Unit,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val modified: () -> Long? = { null },
 ) {
     constructor(scope: CoroutineScope, vault: DraftVault, guest: String) :
-        this(scope, { vault.exists(guest) }, { vault.read(guest) }, { vault.put(guest, it) }, { vault.clear(guest) })
+        this(scope, { vault.exists(guest) }, { vault.read(guest) }, { vault.put(guest, it) }, { vault.clear(guest) },
+            modified = { vault.modifiedAt(guest) })
 
     var phase by mutableStateOf(RecoveryPhase.New)
         private set
     var offered by mutableStateOf<RecoveryText?>(null)
+        private set
+    var modifiedAt by mutableStateOf<Long?>(null)
         private set
     val protectsGuest get() = phase != RecoveryPhase.Absent
     private var authorized: Any? = null
@@ -45,7 +49,7 @@ internal class DraftRecovery(
             phase = try {
                 if (withContext(io) { exists() }) RecoveryPhase.Found else RecoveryPhase.Absent
             } catch (cancel: CancellationException) { throw cancel }
-            catch (_: Exception) { RecoveryPhase.Unreadable }
+            catch (_: Exception) { failed(RecoveryPhase.Unreadable) }
         }
     }
 
@@ -55,10 +59,19 @@ internal class DraftRecovery(
         scope.launch {
             phase = try {
                 offered = withContext(io) { read() }
+                modifiedAt = null
                 if (offered == null) RecoveryPhase.Absent else RecoveryPhase.Available
             } catch (cancel: CancellationException) { throw cancel }
-            catch (_: Exception) { RecoveryPhase.Unreadable }
+            catch (_: Exception) { failed(RecoveryPhase.Unreadable) }
         }
+    }
+
+    // Failure to read a timestamp must never look like absence or clear the deletion guard.
+    private suspend fun failed(reason: RecoveryPhase): RecoveryPhase {
+        modifiedAt = try { withContext(io) { modified() } }
+        catch (cancel: CancellationException) { throw cancel }
+        catch (_: Exception) { null }
+        return reason
     }
 
     fun restore(draft: EditorDraft) {
@@ -127,9 +140,10 @@ internal class DraftRecovery(
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             phase = try {
                 withContext(NonCancellable) { lock.withLock { withContext(io) { clear() } } }
+                modifiedAt = null
                 RecoveryPhase.Absent
             } catch (cancel: CancellationException) { throw cancel }
-            catch (_: Exception) { RecoveryPhase.RemoveFailed }
+            catch (_: Exception) { failed(RecoveryPhase.RemoveFailed) }
         }
     }
 }

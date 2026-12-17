@@ -40,6 +40,7 @@ internal fun EnvironmentsPage(
     settings: (String) -> Unit, resume: (String) -> Unit = { open(it, null) }, manageSessions: (String) -> Unit,
     vm: () -> Unit, device: () -> Unit, packages: (String) -> Unit, backups: (() -> Unit)? = null,
     hasDraft: (String) -> Boolean = { false }, launchPending: Boolean = false,
+    project: ((String) -> Unit)? = null,
 ) {
     val manager = service.environments
     val environments by manager.environments.collectAsStateWithLifecycle()
@@ -153,7 +154,7 @@ internal fun EnvironmentsPage(
         batchTargets = if (batch) targets.keys else emptySet(),
         pendingRestore = prepared != null, backups = backups,
         draftBlockedId = draftBlockedId, returnToDraft = { id -> clearIssue(); files(id) },
-        chrootOwners = chrootOwners, launchPending = launchPending,
+        chrootOwners = chrootOwners, launchPending = launchPending, project = project,
     )
     detailId?.let { id ->
         progress[id]?.let { stage ->
@@ -226,6 +227,7 @@ internal fun EnvironmentList(
     pendingRestore: Boolean = false, backups: (() -> Unit)? = null,
     draftBlockedId: String? = null, returnToDraft: (String) -> Unit = files,
     chrootOwners: Set<String> = emptySet(), launchPending: Boolean = false,
+    project: ((String) -> Unit)? = null,
 ) {
     val task = progress.entries.firstOrNull()
     val active = environments.firstOrNull { it.id == task?.key }
@@ -306,7 +308,8 @@ internal fun EnvironmentList(
                         packages = { packages(guest.id) }, archivedCount = archivedCounts?.getOrDefault(guest.id, 0),
                         launchAllowed = supported && !launchPending && "workspace-backup" !in progress && guest.id !in batchTargets,
                         supported = supported, chrootOwned = chrootOwned,
-                        displayName = bookGuestLabel(guest, environments, false))
+                        displayName = bookGuestLabel(guest, environments, false),
+                        project = if (supported && !chrootOwned && project != null) ({ project(guest.id) }) else null)
                 }
                 item(key = "tools") {
                     Column {
@@ -423,7 +426,7 @@ internal fun EnvironmentCard(
     open: () -> Unit, files: () -> Unit, settings: () -> Unit, action: (String) -> Unit, cancel: () -> Unit,
     atSessionLimit: Boolean = false, reviewSessions: () -> Unit = files, newSession: () -> Unit = open,
     packages: (() -> Unit)? = null, archivedCount: Int? = null, launchAllowed: Boolean = true, supported: Boolean = true,
-    chrootOwned: Boolean = false, displayName: String = environment.name,
+    chrootOwned: Boolean = false, displayName: String = environment.name, project: (() -> Unit)? = null,
 ) {
     var menu by remember(environment.id, managementBusy) { mutableStateOf(false) }
     var details by remember(environment.id, stage != null) { mutableStateOf(false) }
@@ -463,6 +466,9 @@ internal fun EnvironmentCard(
             }
             Spacer(Modifier.height(8.dp))
             if (environment.ready) {
+                if (project != null) Button(project, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    DistroActionLabel(R.drawable.ic_commands, stringResource(R.string.book_open_project))
+                }
                 ReadyActions(environment, displayName, count, archivedCount, open, newSession, files, packages, reviewSessions,
                     allowNew = launchAllowed && !atSessionLimit && !chrootOwned, chrootOwned = chrootOwned)
             } else {

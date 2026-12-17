@@ -188,7 +188,7 @@ class Screenshots {
         Column {
             ScreenBar("Environments", R.drawable.ic_environments, {})
             EnvironmentList(listOf(debian, ubuntu, alpine), mapOf(null to 1, "d1" to 3, "u1" to 1), 1, mapOf("a1" to "Downloading Alpine: 45%"), true,
-                dismissError = {}, install = {}, restore = {}, restoreDetails = {}, open = {}, files = {}, settings = {}, manageSessions = {}, action = { _, _ -> }, cancel = {}, archivedCounts = mapOf("d1" to 1), backups = {})
+                dismissError = {}, install = {}, restore = {}, restoreDetails = {}, open = {}, files = {}, settings = {}, manageSessions = {}, action = { _, _ -> }, cancel = {}, archivedCounts = mapOf("d1" to 1), backups = {}, project = {})
         }
     }
     @Config(sdk = [35], qualifiers = "ar-ldrtl-w411dp-h891dp-xxhdpi")
@@ -320,7 +320,7 @@ class Screenshots {
             ReadOnlyGuestFiles.Entry("README.md", false, 374),
             ReadOnlyGuestFiles.Entry("main.kt", false, 1953),
         ))
-        ReadOnlyFilesContent(debian.name, 3, "/root/app", directory, false, false, { _, _ -> }, {}, {}, {}, onNewShell = {})
+        ReadOnlyFilesContent(debian.name, 3, "/root/app", directory, false, false, { _, _ -> }, {}, {}, {}, onNewShell = {}, openProject = {})
     }
 
     @Test fun livePreview() = destination("36-live-preview", Screen.Files("d1"), dark = false) {
@@ -385,7 +385,7 @@ class Screenshots {
 
     @Test fun closedGuestFiles() = destination("49-closed-files", Screen.Files("d1")) {
         GuestFilesBrowser("/root/app", listOf(GuestFiles.Entry("src", true, false, 4096L, 1792281600000L),
-            GuestFiles.Entry("README.md", false, false, 374L, 1792281600000L)))
+            GuestFiles.Entry("README.md", false, false, 374L, 1792281600000L)), openProject = {})
     }
     @Test fun editClosedGuest() = destination("50-closed-editor", Screen.Files("d1"), dark = false) {
         GuestFilesEditor(remember { EditorDraft().apply {
@@ -405,7 +405,7 @@ class Screenshots {
     @Test fun explicitReview() = shot("52-exclusive-editor-review") {
         OwnerSheetContent(debian.name, sessions.filter { it.environmentId == "d1" }, "s2",
             ToolReturn.from(Screen.Files("d1"), "d1"), {}, {}, { _, _ -> }, {}, {}, backToFiles = {},
-            reviewingAppEditor = true)
+            reviewingAppEditor = true, draftName = "main.kt")
     }
 
     @Test fun chooseLiveFile() = shot("53-live-choose-file", dark = false) {
@@ -485,7 +485,7 @@ class Screenshots {
         RecoveryGateContent("Debian Work", "/root/app/main.kt", true, R.string.recovery_unreadable, {}, {}, {})
     }
     @Test fun recoveredFileUnavailable() = shot("69-recovery-unreadable", dark = false) {
-        RecoveryGateContent("Debian Work", null, true, R.string.recovery_unreadable, {}, {}, {})
+        RecoveryGateContent("Debian Work", null, true, R.string.recovery_unreadable, {}, {}, {}, modifiedAt = 1797451200000L)
     }
 
     @Test fun conflictReview() = shot("70-compare-local") {
@@ -539,7 +539,7 @@ class Screenshots {
     }
     @Test fun openProjects() = shot("77-continue-project", dark = false) {
         val pending = listOf(BookDraft("d1", "Debian Work", true))
-        RunbookPage(BookPage(BookCell("Scratchpad"), "Android shell", canRun = false, drafts = pending,
+        RunbookPage(BookPage(BookCell("Scratchpad"), "Android shell", canRun = false, drafts = pending, paused = setOf(BookScope("d1","/root/app")),
             projects = listOf(BookCell("Debian Work", guest = "d1", directory = "/root/app"),
                 BookCell("Ubuntu Lab", guest = "g1", directory = "/root/service"))))
     }
@@ -552,5 +552,25 @@ class Screenshots {
                     Recipe("unit", "Unit tests", "d1", "/root/app", "python3 -m unittest")),
                 listOf("ls -la", "pwd", COUNT_CELL), {}, {})
         }
+    }
+
+    @Test fun freshProjectFolder() = shot("79-open-project", dark = false) {
+        RunbookPage(BookPage(BookCell("Scratchpad", guest = "d1", directory = "/root/app"),
+            "Debian Work", canRun = false, projects = listOf(BookCell("Android shell")),
+            paused = setOf(BookScope(null))))
+    }
+
+    @Test fun newLinuxProject() = destination("80-debian-installed", Screen.Environments, dark = false) {
+        EnvironmentList(listOf(debian), emptyMap(), 0, emptyMap(), true, dismissError = {}, install = {}, restore = {},
+            restoreDetails = {}, open = {}, files = {}, settings = {}, manageSessions = {}, action = { _, _ -> },
+            cancel = {}, backups = {}, project = {})
+    }
+
+    @Test fun changedLines() = shot("81-project-patch") {
+        val cell = projectCell().copy(title = "Changed lines", command = PATCH_CELL)
+        val patch = "diff --git a/main.kt b/main.kt\n--- a/main.kt\n+++ b/main.kt\n@@ -3 +3 @@\n-val port = 8080\n+val port = 9090"
+        val result = BookResult("patch", cell, stringResource(R.string.book_success), patch, false, true, false)
+        RunbookPage(BookPage(cell, "Debian Work", result, saved = listOf(projectCell()), occupied = true,
+            heldCount = 1, keptCount = 2))
     }
 }

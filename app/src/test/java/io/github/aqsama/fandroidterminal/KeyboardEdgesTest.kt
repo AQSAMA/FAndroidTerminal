@@ -26,4 +26,25 @@ class KeyboardEdgesTest {
         assertFalse(edges.dismissed(true, false, true, 2))
         assertFalse(KeyboardEdges().dismissed(true, false, true, 2))
     }
+
+    @org.junit.Test fun onlyOneMatchingBackPairCanDispatchOnTheActiveSurface() {
+        val gate = HardwareNavigation()
+        var calls = 0
+        fun key(action: Int, device: Int = 1, enabled: Boolean = true, cancelled: Boolean = false,
+            repeat: Int = 0) = gate.back(action, repeat, device, cancelled, enabled) { calls++ }
+        org.junit.Assert.assertFalse(key(0, enabled = false))
+        org.junit.Assert.assertFalse(key(1))
+        org.junit.Assert.assertTrue(key(0))
+        org.junit.Assert.assertTrue(key(0, repeat = 1))
+        org.junit.Assert.assertFalse(key(1, device = 2))
+        org.junit.Assert.assertTrue(key(1, cancelled = true))
+        org.junit.Assert.assertEquals(0, calls)
+        key(0)
+        org.junit.Assert.assertTrue(key(1, enabled = false))
+        org.junit.Assert.assertEquals(0, calls)
+        key(0)
+        org.junit.Assert.assertTrue(key(1))
+        org.junit.Assert.assertFalse(key(1))
+        org.junit.Assert.assertEquals(1, calls)
+    }
 }

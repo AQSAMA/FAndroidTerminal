@@ -52,7 +52,8 @@ internal fun Prompt(title: String, initial: String = "", label: String = stringR
 internal fun FilesPage(
     service: TerminalService, id: String, environmentName: String, preferences: Preferences,
     draft: EditorDraft, manageSessions: () -> Unit, returnToTerminal: () -> Unit,
-    editorLaunchPending: Boolean, launchEditor: (CliLauncher) -> Unit, liveActive: Boolean = true, sendPath: ((String) -> Unit)? = null, terminal: (String, String?) -> Unit,
+    editorLaunchPending: Boolean, launchEditor: (CliLauncher) -> Unit, liveActive: Boolean = true, sendPath: ((String) -> Unit)? = null,
+    openProject: ((String) -> Unit)? = null, terminal: (String, String?) -> Unit,
 ) {
     val sessions by service.sessions.sessions.collectAsStateWithLifecycle()
     val progress by service.environments.progress.collectAsStateWithLifecycle()
@@ -85,14 +86,18 @@ internal fun FilesPage(
     if (occupied && (!editing || live && state.browsingLiveWithDraft)) {
         if (live) {
             Column(Modifier.fillMaxSize()) {
-                if (editing) TextButton(onClick = { state.browsingLiveWithDraft = false }) {
-                    Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.live_return_draft))
+                draft.path?.let { draftPath ->
+                    TextButton(onClick = { state.browsingLiveWithDraft = false }, enabled = liveActive) {
+                        Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.draft_back_named, ltr(draftDisplayPath(draftPath.substringAfterLast('/')))),
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                 }
                 ReadOnlyFilesPage(service, id, environmentName, owners, sessions, draft.previewDirectory ?: draft.directory,
                     draft, liveActive, progress.isEmpty(), manageSessions, returnToTerminal, editorLaunchPending, launchEditor,
-                    rememberDirectory = { draft.previewDirectory = it }, newShell = { terminal(id, it) }, sendPath = sendPath)
+                    rememberDirectory = { draft.previewDirectory = it }, newShell = { terminal(id, it) }, sendPath = sendPath,
+                    openProject = openProject)
             }
         } else {
             SettingsColumn {
@@ -125,32 +130,52 @@ internal fun FilesPage(
             save = { files.save() }, copy = {
                 state.clearFeedback()
                 state.form = FileForm(FileCommand.SaveCopy, requireNotNull(draft.path))
-            }, close = ::closeEditor)
+            }, close = ::closeEditor, guest = environmentName)
     } else {
         val listing = remember(files, path, state.revision) { GuestListing() }
+        DisposableEffect(listing, liveActive) {
+            listing.visible = liveActive
+            onDispose { listing.visible = false }
+        }
         LaunchedEffect(listing, busy == null) {
             if (busy != null || listing.started) return@LaunchedEffect
             listing.started = true
             var entries = emptyList<GuestFiles.Entry>()
+            var projectPath: String? = null
             fun done(failure: Exception?) {
                 if (failure == null) {
+                    listing.projectPath = projectPath
                     listing.rows = entries
                     if (draft.directory == path) preferences.visit(path)
                 } else listing.problem = failure.message ?: service.getString(R.string.boundary_failed)
             }
             try {
                 service.environments.fileOperation(id, service.sessions, service.getString(R.string.files_working),
-                    ::done) { entries = it.list(path) }
+                    ::done) {
+                    entries = it.list(path)
+                    // Bind the handoff to this exact successful listing, not user input, a
+                    // selected row, or the target of a symlink with another name.
+                    if (openProject != null) projectPath = observedProjectFolder(path, it.canonicalPath(path))
+                }
             } catch (failure: Exception) { done(failure) }
         }
         val error = listing.problem ?: state.problem
         val loading = listing.rows == null && listing.problem == null
         val stage = busy ?: if (loading) stringResource(R.string.files_working) else null
+        val folder = listing.projectPath
+        val revision = state.revision
         GuestFilesBrowser(path, listing.rows.orEmpty(), listing.rows != null, stage,
             error?.let { operationLabel(it) }, state.notice, sessions.size < SESSION_LIMIT && !editorLaunchPending,
             cancel = if (state.running != null && id in progress) ({ service.environments.cancel(id) }) else null,
             clearNotice = state::clearFeedback, navigate = files::navigate,
             open = files::open, actions = files::inspect,
+            openProject = if (openProject != null && liveActive && folder != null && stage == null && !editorLaunchPending)
+                ({ candidate ->
+                    if (listing.visible && candidate == folder && draft.directory == folder && state.revision == revision &&
+                        draft.canStartLiveDraft && state.details == null && state.usage == null &&
+                        service.sessions.sessions.value === sessions && service.environments.progress.value.isEmpty()
+                    ) openProject(folder)
+                }) else null,
             task = { task ->
                 state.clearFeedback()
                 when (task) {
@@ -194,6 +219,8 @@ internal fun FilesPage(
 
 private class GuestListing {
     var started = false
+    var visible = false
+    var projectPath: String? = null
     var rows by mutableStateOf<List<GuestFiles.Entry>?>(null)
     var problem by mutableStateOf<String?>(null)
 }
@@ -302,7 +329,12 @@ private fun FileConfirmation(files: GuestFileWork, form: FileForm, idle: Boolean
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when (command) {
                     FileCommand.Delete -> Text(stringResource(if (link) R.string.delete_link_details else R.string.file_delete_details, ltr(form.path)))
-                    FileCommand.Discard -> Text(stringResource(R.string.discard_edits_details))
+                    FileCommand.Discard -> {
+                        Text(draftDisplayPath(form.path), style = MaterialTheme.typography.bodyMedium.copy(
+                            fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr))
+                        Text(stringResource(if (files.draft.recovery?.protectsGuest == true) R.string.draft_discard_recovery
+                            else R.string.discard_edits_details))
+                    }
                     FileCommand.Import -> Text(stringResource(R.string.file_import_destination, ltr(form.path)))
                     FileCommand.SaveCopy -> Text(stringResource(if (state.conflict) R.string.conflict_copy_hint else R.string.ff_copy_hint))
                     FileCommand.Go -> Unit

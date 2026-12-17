@@ -8,7 +8,17 @@ import io.github.aqsama.fandroidterminal.sessions.TerminalService
 import io.github.aqsama.fandroidterminal.sessions.TerminalSession
 
 /** A non-null scope can deliberately mean Android (rather than inheriting the selected tab). */
-internal data class BookScope(val guest: String?, val directory: String? = null)
+internal data class BookScope(val guest: String?, val directory: String? = null) {
+    override fun toString() = "BookScope(redacted)"
+}
+
+internal fun BookCell.scopeKey() = BookScope(guest, if (guest == null) null else directory ?: "/root")
+
+/** Do not guess a replacement for an invalid project folder, including an Android
+ * request carrying a Linux path. This check is repeated at the launch boundary. */
+internal fun validProjectFolder(guest: String?, folder: String?): Boolean =
+    if (guest == null) folder == null else !guest.isBlank() && folder != null &&
+        validCellArgument(folder) && io.github.aqsama.fandroidterminal.runtime.linux.LinuxLaunch.privateFolder(folder)
 
 /** Entered names can contain directional controls or collide with other names. Keep the ID
  * visible at the point of review, and isolate the sanitized name for correct RTL layout. */
@@ -43,7 +53,7 @@ internal fun openBookShell(controller: WorkspaceController, guest: String?, dire
     val roster = controller.service?.sessions?.sessions?.value ?: return
     val shell = if (guest == null) bookShellSession(roster, null, controller.selected(roster)) else null
     if (shell != null) controller.select(shell)
-    else controller.open(guest, if (guest == null) null else directory ?: "/root")
+    else controller.open(guest, if (guest == null) null else directory ?: "/root", project = guest != null)
 }
 
 internal fun openBookFiles(

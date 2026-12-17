@@ -26,6 +26,25 @@ class DraftVaultTest {
     private val vault = reopen()
     private fun record(): Path = Files.newDirectoryStream(dir).use { it.single() }
 
+    @Test fun unreadableCopyTimeRequiresNoKeyOrSidecarAndNeverFollowsLinks() {
+        val locked = DraftVault({ base }) { throw AssertionError("A timestamp cannot require the key") }
+        assertNull(locked.modifiedAt(guest))
+        assertFalse(Files.exists(dir))
+        vault.put(guest, draft)
+        val file = record()
+        Files.write(file, byteArrayOf(1)) // Not a decryptable record.
+        Files.setLastModifiedTime(file, java.nio.file.attribute.FileTime.fromMillis(1797451200000L))
+        assertEquals(1797451200000L, locked.modifiedAt(guest))
+        assertNull(locked.modifiedAt("other"))
+        assertEquals(file, record())
+        val real = Files.move(file, base.resolve("different-record"))
+        Files.createSymbolicLink(file, real)
+        assertNull(locked.modifiedAt(guest))
+        assertTrue(locked.exists(guest))
+        assertTrue(Files.isSymbolicLink(file))
+        assertArrayEquals(byteArrayOf(1), Files.readAllBytes(real))
+    }
+
     @Test fun roundTripUsesOneOpaqueRandomizedRecordAndPreservesText() {
         assertNull(vault.read(guest))
         assertFalse(vault.exists(guest))

@@ -17,3 +17,20 @@ internal class KeyboardEdges {
         return !visible && previous == request
     }
 }
+
+/** Pair only the down and up belonging to this editor. Gestures and IME Back
+ * stay entirely with the platform and registered callbacks. No delayed pop. */
+internal class HardwareNavigation {
+    private var pressed: Int? = null
+    fun back(action: Int, repeat: Int, device: Int, cancelled: Boolean, enabled: Boolean, pop: () -> Unit): Boolean {
+        if (action == android.view.KeyEvent.ACTION_DOWN && repeat == 0) {
+            pressed = device.takeIf { enabled && !cancelled }
+        }
+        if (pressed != device) return false
+        if (action == android.view.KeyEvent.ACTION_UP) {
+            pressed = null
+            if (enabled && !cancelled) pop()
+        }
+        return true
+    }
+}

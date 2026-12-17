@@ -66,6 +66,7 @@ private fun previewBlocks(text: String): List<String> = buildList {
 
 private class LiveRequest {
     var started = false
+    var visible = false
     var loading by mutableStateOf(true)
     var snapshot by mutableStateOf<ReadOnlyGuestFiles.Snapshot?>(null)
 }
@@ -88,6 +89,7 @@ internal fun ReadOnlyFilesPage(
     rememberDirectory: (String) -> Unit,
     newShell: (String) -> Unit,
     sendPath: ((String) -> Unit)? = null,
+    openProject: ((String) -> Unit)? = null,
 ) {
     // Both layouts share the navigation hint only. Every new pane and owner roster
     // re-reads through the service; neither retaining a path nor expansion lends a lease.
@@ -134,7 +136,13 @@ internal fun ReadOnlyFilesPage(
     // The request is bound to this pane's exact lease result without retaining its bytes.
     // Disposing the pane, navigation, refreshing, or changing owner roster invalidates it.
     val proof = remember(request) { Any() }
-    DisposableEffect(state, proof) { onDispose { state.revokeLiveEditor(proof) } }
+    DisposableEffect(state, proof) {
+        request.visible = active
+        onDispose {
+            request.visible = false
+            state.revokeLiveEditor(proof)
+        }
+    }
     SideEffect { state.publishLiveEditor(location, proof, canReview) }
     LaunchedEffect(state.liveEditorRequest, canReview, proof) {
         if (canReview && state.takeLiveEditorRequest(location, proof)) showingReview = true
@@ -157,6 +165,7 @@ internal fun ReadOnlyFilesPage(
         onDispose { source?.dismiss() }
     }
     fun refresh() {
+        request.visible = false
         source?.dismiss()
         state.revokeLiveEditor(proof)
         revision++
@@ -171,9 +180,22 @@ internal fun ReadOnlyFilesPage(
         }
         source.open()
     }
+    // The native directory scan rejects every link. The path is a navigation target only;
+    // changing the preview, roster, or pane invalidates the offered handoff.
+    val projectPath = remember(folder, location) {
+        if (folder != null && !preview) observedProjectFolder(path, path) else null
+    }
     ReadOnlyFilesContent(environmentName, owners, path, request.snapshot, preview, request.loading,
         ::open, ::refresh, manageSessions, returnToTerminal, onEditInTerminal = onEdit, editBlockedReason = editorBlock,
         onEditDraft = if (source == null) null else ::editDraft, draftBlockedReason = draftBlock,
+        openProject = if (openProject != null && projectPath != null && active && idle && !editorLaunchPending)
+            ({ candidate ->
+                if (candidate == projectPath && request.visible && request.snapshot === folder && !showingReview &&
+                    state.liveLocation(id, service.sessions.generation, initialPath) == location &&
+                    service.sessions.sessions.value === sessions && service.environments.progress.value.isEmpty() &&
+                    sessions.none { it.environmentId == id && it.status.value == SessionStatus.Closing }
+                ) openProject(projectPath)
+            }) else null,
         onSendPath = if (active && idle && folder != null && sendPath != null) ({ candidate ->
             if (!showingReview && service.sessions.sessions.value === sessions &&
                 state.liveLocation(id, service.sessions.generation, initialPath) == location &&
@@ -211,6 +233,7 @@ internal fun ReadOnlyFilesContent(
     editBlockedReason: Int? = null,
     onEditDraft: (() -> Unit)? = null,
     draftBlockedReason: Int? = null,
+    openProject: ((String) -> Unit)? = null,
 ) {
     val directory = snapshot as? ReadOnlyGuestFiles.Directory
     val blocks = remember(snapshot) {
@@ -310,7 +333,7 @@ internal fun ReadOnlyFilesContent(
                         }
                     }
                     if (preview && snapshot is ReadOnlyGuestFiles.Text) {
-                        LivePreviewActions(copyFeedback ?: draftBlockedReason ?: R.string.live_draft_reason,
+                        LivePreviewActions(copyFeedback ?: draftBlockedReason ?: R.string.draft_preview_hint,
                             onEditDraft, onEditInTerminal)
                     } else Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(painterResource(R.drawable.ic_shield), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
@@ -333,6 +356,7 @@ internal fun ReadOnlyFilesContent(
                             }
                         }
                     }
+                    if (openProject != null && !loading && !preview && directory != null) ProjectFolderAction(path, openProject)
                     editBlockedReason?.let {
                         Text(if (it == R.string.live_context_session_cap) stringResource(it, SESSION_LIMIT) else stringResource(it),
                             Modifier.padding(bottom = 4.dp), style = MaterialTheme.typography.bodySmall,
@@ -429,20 +453,20 @@ internal fun ReadOnlyFilesContent(
 @Composable
 private fun LivePreviewActions(reason: Int, editDraft: (() -> Unit)?, editTerminal: (() -> Unit)?) {
     Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Icon(painterResource(R.drawable.ic_shield), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+        Icon(painterResource(R.drawable.ic_file), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
         Text(stringResource(reason), Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (editTerminal != null) FilledTonalButton(onClick = editTerminal, contentPadding = PaddingValues(horizontal = 12.dp)) {
-            Icon(painterResource(R.drawable.ic_terminal), null, Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.live_context_edit_terminal))
-        }
-        if (editDraft != null) TextButton(onClick = editDraft) {
+        if (editDraft != null) FilledTonalButton(onClick = editDraft, contentPadding = PaddingValues(horizontal = 12.dp)) {
             Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text(stringResource(R.string.live_draft_edit))
+        }
+        if (editTerminal != null) TextButton(onClick = editTerminal) {
+            Icon(painterResource(R.drawable.ic_terminal), null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(R.string.live_context_edit_terminal))
         }
     }
 }

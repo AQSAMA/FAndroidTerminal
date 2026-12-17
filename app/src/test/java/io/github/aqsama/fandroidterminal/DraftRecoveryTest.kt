@@ -75,6 +75,35 @@ class DraftRecoveryTest {
         assertEquals(0, saved)
     }
 
+    @Test fun recoveryRetryKeepsTheGuardEvenWhenTheTimestampCannotBeRead() = runBlocking(Dispatchers.Unconfined) {
+        val record = RecoveryText("/root/a", "old", "local")
+        var readable = false
+        var calls = 0
+        val recovery = DraftRecovery(this, { true }, { check(readable); record },
+            { error("never write") }, { error("never clear") }, Dispatchers.Unconfined,
+            modified = { check(++calls == 1); 1797451200000L })
+        recovery.inspect()
+        yield()
+        assertEquals(0, calls)
+        recovery.open()
+        yield()
+        assertEquals(RecoveryPhase.Unreadable, recovery.phase)
+        assertEquals(1797451200000L, recovery.modifiedAt)
+        assertNull(recovery.offered)
+        recovery.open()
+        yield()
+        assertNull(recovery.modifiedAt)
+        assertEquals(RecoveryPhase.Unreadable, recovery.phase)
+        assertTrue(recovery.protectsGuest)
+        readable = true
+        recovery.open()
+        yield()
+        assertEquals(RecoveryPhase.Available, recovery.phase)
+        assertEquals(record, recovery.offered)
+        assertNull(recovery.modifiedAt)
+        assertEquals(2, calls)
+    }
+
     @Test fun anUnreadableCopySurvivesAndDiscardMustSucceed() = runBlocking(Dispatchers.Unconfined) {
         stored = RecoveryText("/file", "saved", "modified")
         fail = true

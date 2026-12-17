@@ -43,10 +43,10 @@
     <string name="book_confirm_run">تشغيل مرة واحدة</string>
     <string name="book_save_hint">يُحفظ الأمر والموقع فقط دون المدخلات أو النتائج في مساحة التطبيق الخاصة بلا تشفير. لا تحفظ معلومات سرية.</string>
     <string name="book_run_error">تعذّر تشغيل المهمة. تحقق من مساحة العمل والمجلد وعدد الجلسات.</string>
-    <string name="book_target">اختر مكان التشغيل</string>
+    <string name="book_target">تبديل المشروع</string>
     <string name="book_arg_path">مجلد العمل</string>
     <string name="book_folder_hint">مسار مطلق مثل ⁦/root⁩</string>
-    <string name="book_choose">استخدام مساحة العمل</string>
+    <string name="book_choose">فتح المشروع</string>
     <string name="book_missing">اختر مساحة عمل متاحة</string>
     <string name="book_error">تعذر تعديل المهام المحفوظة. تحقق من العنوان والتخزين والحد الأقصى البالغ ٣٢ مهمة.</string>
     <string name="book_title">اسم المهمة</string>
@@ -63,7 +63,7 @@
     <string name="book_tools">فحص الأدوات المتوفرة</string>
     <string name="book_git">حالة المستودع</string>
     <string name="book_diff">التغييرات غير المُضافة</string>
-    <string name="book_projects">فتح مشروع</string>
+    <string name="book_projects">تبديل مساحة العمل</string>
     <string name="book_checks">فحوصات سريعة</string>
     <string name="book_failed_start">تعذر بدء التشغيل</string>
     <string name="book_truncated">ستُنسخ هذه المعاينة فقط. حُذف الناتج الأسبق.</string>
@@ -71,7 +71,7 @@
     <string name="book_theme">ورق دفتر المهام</string>
     <string name="book_load_short">إدراج</string>
     <string name="book_shell_here">طرفية هنا</string>
-    <string name="book_load_diff">إدراج التغييرات غير المُضافة</string>
+    <string name="book_load_diff">مراجعة التغييرات غير المضافة</string>
     <string name="book_find_git">البحث عن Git في الحزم</string>
     <string name="book_check_folder">التحقق من مجلد المشروع</string>
     <string name="book_occupied">راجع الجلسات المفتوحة قبل تغيير الملفات أو الحزم</string>
@@ -103,11 +103,23 @@
     <string name="book_long_script">الأمر طويل جدًا. لم يُطبّق التغيير. عدّل الأمر للمتابعة.</string>
     <string name="book_long_input">النص طويل جدًا. لم يُطبّق التغيير. عدّل النص للمتابعة.</string>
     <string name="book_long_name">عدّل الاسم ليكون ٦٠ حرفًا أو أقل. لن تُطبّق التعديلات الأطول.</string>
-    <string name="book_long_path">مسار المجلد طويل جدًا. عدّل المسار للمتابعة.</string>
+    <string name="book_long_path">اختر مجلدًا خاصًا بلينكس مثل ‎/root/app‎. لا تُقبل الروابط أو مجلدات النظام المركّبة أو ‎/shared‎.</string>
     <string name="book_duplicate">المهمة قيد التشغيل. افتح الجلسات لعرض الطرفية.</string>
-    <string name="book_loaded">تم الإدراج</string>
+    <string name="book_loaded">في المحرر</string>
     <string name="book_repeat">راجع مجددًا</string>
     <string name="book_options">خيارات المهمة</string>
     <string name="book_history">سجل التشغيل (%1$d)</string>
     <string name="book_live_console">الطرفية متاحة</string>
+    <string name="book_open_project">فتح في دفتر الأوامر</string>
+    <string name="book_paused">مهمة غير محفوظة</string>
+    <string name="book_scope_hint">بدّل بين المشاريع دون نقل الأمر أو النص. تبقى المهام غير المكتملة في الذاكرة إلى أن تغادر التطبيق.</string>
+    <string name="book_more">عرض كل المشاريع (%1$d)</string>
+    <string name="book_fewer">عرض أقل</string>
+    <string name="book_draft_limit">أكمل مهمة معلّقة أو تجاهلها قبل فتح مشروع آخر.</string>
+    <string name="book_linux_start">إعداد لينكس</string>
+    <string name="book_linux_intro">اختر دبيان أو أوبونتو أو ألباين للعمل على الملفات واستخدام Git وPython.</string>
+    <string name="book_open_folder">فتح ملفات المشروع</string>
+    <string name="book_edit_first">تعديل قبل التشغيل</string>
+    <string name="book_patch">الأسطر المعدّلة</string>
+    <string name="book_inspect_patch">مراجعة الأسطر المعدّلة</string>
 </resources>

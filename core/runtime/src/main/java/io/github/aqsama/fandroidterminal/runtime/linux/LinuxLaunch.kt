@@ -13,6 +13,26 @@ object LinuxLaunch {
         "/system:/system", "/apex:/apex", "/vendor:/vendor", "/system:/android/system",
         "/dev", "/proc", "/sys", "/dev/urandom:/dev/random",
     )
+    // Bind targets do not refer to the same files that our private-root
+    // browser sees. Reserve /shared even when sharing is temporarily off:
+    // a task may be restored after the next settings change.
+    private val aliases = bindings.map { it.substringAfterLast(':') }.toSet() + "/shared"
+
+    fun privateFolder(path: String): Boolean {
+        if (!path.startsWith('/') || path.toByteArray().size >= 4096) return false
+        if (path != "/" && path.drop(1).split('/').any { it.isEmpty() || it == "." || it == ".." }) return false
+        return aliases.none { path == it || path.startsWith("$it/") }
+    }
+
+    fun checkProject(tree: GuestFiles, folder: String) {
+        // Do not trust a previously displayed path: the root may have been
+        // restored or the folder replaced with a symlink before confirmation.
+        check(privateFolder(folder) && tree.canonicalPath(folder) == folder &&
+            Files.isDirectory(tree.resolve(folder), NOFOLLOW_LINKS)) {
+            "Choose an existing private Linux directory without links or system mounts."
+        }
+    }
+
     private val guestDefaults = listOf(
         "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
         "LANG=C.UTF-8", "LC_ALL=C.UTF-8", "TERM=xterm-256color", "COLORTERM=truecolor", "TMPDIR=/tmp",

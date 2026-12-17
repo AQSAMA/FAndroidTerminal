@@ -1,37 +1,38 @@
-:root{color-scheme:dark;--bg:#101518;--ink:#eef3f7;--faint:#aebec9;--accent:#99c9ff;--well:#232c33;--line:#34424d;font:15px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+:root{color-scheme:dark;--bg:#1b1b1a;--ink:#f5f1e7;--faint:#d2c8b8;--accent:#ffac7a;--well:#383631;--line:#524d44;font:15px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;height:100dvh;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto;overflow:hidden}
 header,.row,.key-row{display:flex;align-items:center;gap:8px}
 header{padding-block:6px;padding-inline:14px 10px;border-bottom:1px solid var(--line);justify-content:space-between}
 #vm-state{min-width:0}
 #vm-state>div{display:flex;align-items:center;gap:8px}
-#network{display:block;padding-inline-start:16px;font-size:12px;color:var(--faint)}
+#network{display:block;padding-inline-start:16px;font-size:13px;color:var(--faint)}
 #light{width:8px;height:8px;border-radius:100%;background:var(--faint);flex-shrink:0}
 body[data-phase="active"] #light{background:var(--accent)}
-#status{font-weight:600;font-size:14px;color:var(--ink)}
+#status{font-weight:650;font-size:15px;color:var(--ink)}
 #surface{grid-row:3;margin:10px 4px 0 12px;min-height:0;overflow:hidden}
 .xterm{height:100%}
 .xterm .xterm-viewport{background-color:var(--bg)}
-button,input{color:inherit;background:var(--well);font:inherit;border:0;min-height:46px;border-radius:11px;padding-inline:14px;font-weight:550;touch-action:manipulation}
+button,input{color:inherit;background:var(--well);font:inherit;border:0;min-height:48px;border-radius:14px;padding-inline:14px;font-weight:550;touch-action:manipulation}
 button{cursor:pointer}
 button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 button:disabled{opacity:.52}
-button:active,button[aria-pressed=true],.primary{background:var(--accent);color:#14283b}
-#packages{color:var(--accent);background:transparent;padding-inline:8px}
+button:active,button[aria-pressed=true],.primary{background:var(--accent);color:#321b0d}
+#packages{color:var(--accent);background:var(--well);padding-inline:14px;border-radius:24px}
+#packages:active{color:#321b0d;background:var(--accent)}
 /* Keep primary keys anchored to the bottom; reveal extras above them. The
    disclosure never moves. Enter stays one column to its left, never in the
    first slot used by Alt on the native terminal. */
 footer{grid-row:4;display:flex;flex-direction:column-reverse;gap:4px;border-top:1px solid var(--line);padding:7px 6px;min-width:0}
 .key-row{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
 .key-row[hidden]{display:none}
-.key-row button{padding:0;min-width:0;min-height:48px;font:500 14px/1 monospace}
+.key-row button{padding:0;min-width:0;min-height:48px;border-radius:9px;font:500 14px/1 monospace}
 #keys-primary button:nth-child(n+4){font-size:18px}
 #extra-keys{display:grid;place-items:center;background:transparent}
 #extra-keys:active{background:var(--well);color:var(--ink)}
 #extra-keys span{width:11px;height:11px;border-top:2px solid;border-left:2px solid;transform:translateY(3px) rotate(45deg)}
 #extra-keys[aria-expanded=true] span{transform:translateY(-3px) rotate(225deg)}
-#enter{background:#26415b;color:#d7eaff;font:650 13px/1 system-ui,sans-serif}
-#enter:active{background:var(--accent);color:#14283b}
+#enter{background:#4c301d;color:#ffceae;font:650 13px/1 system-ui,sans-serif}
+#enter:active{background:var(--accent);color:#321b0d}
 /* At 320px each primary key owns a contiguous 40×48 target. */
 @media(max-width:375px){
   footer{padding-inline:4px}
@@ -53,12 +54,12 @@ footer{grid-row:4;display:flex;flex-direction:column-reverse;gap:4px;border-top:
   footer[data-extra-keys=true] #keys-primary button:not(#extra-keys){display:none}
   footer #extra-keys{grid-column:8;grid-row:1}
 }
-dialog{width:min(94vw,450px);max-height:92dvh;color:inherit;border:1px solid var(--line);padding:18px;background:#181f23;border-radius:21px}
-dialog::backdrop{background:#020609b8}
+dialog{width:min(94vw,450px);max-height:92dvh;color:inherit;border:1px solid var(--line);padding:18px;background:#232321;border-radius:24px}
+dialog::backdrop{background:#080703b8}
 dialog .row{margin-block:12px;flex-wrap:wrap}
 dialog .row:first-child{margin-top:0;justify-content:space-between}
-h2{font-size:20px;line-height:1.2;margin:0}
-#close{min-width:44px;font-size:20px}
+h2{font:700 24px/1.2 Georgia,serif;margin:0}
+#close{min-width:48px;font-size:20px}
 #about{color:var(--faint);margin-bottom:20px}
 input{min-width:0;flex:1 1 110px;border:1px solid var(--line)}
 #package-result{margin-block-start:16px;padding:12px 14px 4px;background:var(--well);border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere}

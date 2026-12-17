@@ -67,8 +67,9 @@ private fun keyboardTransition(emulator: TerminalEmulator): Boolean {
 /**
  * On a quick tap after Back, Android can already report hidden while the old
  * keyboard is still moving down. A new show() in that interval can be swallowed.
- * Gate only explicit requests starting during a hide; no fixed delay on open,
- * no retries once visible, and never manipulate a different focused editor.
+ * Re-arm repeated explicit requests after dismissal even on devices that
+ * send a zero inset before the editor observes the hidden edge. No initial
+ * delay, timers that reopen the keyboard, or global input-method calls.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -78,7 +79,9 @@ private fun mayShowKeyboard(want: Boolean, request: Int): Boolean {
     val ime = WindowInsets.ime
     val visible = WindowInsets.isImeVisible
     var pending by remember(request, ime, density) {
-        mutableStateOf(!visible && ime.getBottom(density) > 0)
+        // The editor starts its show effect on a false -> true transition.
+        // A new tap can arrive before the old true value has left composition.
+        mutableStateOf(!visible && (ime.getBottom(density) > 0 || request > 1))
     }
     if (pending) {
         LaunchedEffect(request, ime, density) {

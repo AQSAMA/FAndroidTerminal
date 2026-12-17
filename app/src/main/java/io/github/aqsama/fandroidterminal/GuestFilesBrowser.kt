@@ -31,6 +31,21 @@ import java.util.Date
 
 internal enum class FolderTask { NewFolder, NewText, Import, External, Storage, GoTo, Path, Refresh, Terminal }
 
+/** A project is the exact displayed folder. Never tidy an ambiguous path into a different project. */
+internal fun observedProjectFolder(path: String, canonical: String): String? = path.takeIf {
+    path == canonical && path.startsWith('/') && validCellArgument(path) && path.toByteArray().size < 4096 &&
+        (path == "/" || path.drop(1).split('/').all(::validGuestName))
+}
+
+@Composable
+internal fun ProjectFolderAction(path: String, openProject: (String) -> Unit) {
+    TextButton(onClick = { openProject(path) }) {
+        Icon(painterResource(R.drawable.ic_play_book), null, Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(stringResource(R.string.draft_project_folder))
+    }
+}
+
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
 internal fun GuestFilesBrowser(
@@ -47,6 +62,7 @@ internal fun GuestFilesBrowser(
     task: (FolderTask) -> Unit = {},
     open: (Entry) -> Unit = {},
     actions: (Entry) -> Unit = {},
+    openProject: ((String) -> Unit)? = null,
 ) {
     var query by rememberSaveable(path) { mutableStateOf("") }
     var hidden by rememberSaveable { mutableStateOf(false) }
@@ -101,6 +117,7 @@ internal fun GuestFilesBrowser(
                                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (hidden) InputChip(true, onClick = { hidden = false }, label = { Text(stringResource(R.string.files_hidden_on)) })
                             if (newest) InputChip(true, onClick = { newest = false }, label = { Text(stringResource(R.string.sort_file_date)) })
+                            if (openProject != null && ready) ProjectFolderAction(path, openProject)
                         }
                     }
                     if (busy != null) {

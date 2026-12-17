@@ -31,6 +31,7 @@ import io.github.aqsama.fandroidterminal.sessions.TerminalService
 internal fun Destination(screen: Screen, controller: WorkspaceController, service: TerminalService, workspace: WorkspaceState, preferences: Preferences, display: DeviceWindowControls) {
     val navigator = controller.navigator
     val environments by service.environments.environments.collectAsStateWithLifecycle()
+    fun project(id: String, folder: String) = controller.openProject(service, screen, id, folder)
     val environment = (screen as? Screen.Environment)?.id ?: (screen as? Screen.Files)?.id
     val guest = environments.firstOrNull { it.id == environment }
     val title = when (screen) {
@@ -64,7 +65,8 @@ internal fun Destination(screen: Screen, controller: WorkspaceController, servic
                     manageSessions = { controller.overlay = Overlay.Owners(it) },
                     vm = { navigator.push(Screen.Unkernel) }, device = { navigator.push(Screen.Device) },
                     packages = { navigator.push(Screen.Packages(it)) }, backups = { navigator.push(Screen.Backup) }, hasDraft = workspace::hasDirtyDraft,
-                    launchPending = workspace.launchSlot.busy || workspace.launchSlot.result != null)
+                    launchPending = workspace.launchSlot.busy || workspace.launchSlot.result != null,
+                    project = { project(it, "/root") })
                 is Screen.Environment -> if (guest != null) GuestSettingsPage(service, guest.id, packages = { navigator.push(Screen.Packages(guest.id)) },
                     files = { navigator.push(Screen.Files(guest.id)) }, drafts = workspace.guestSettingsDrafts) {
                     controller.overlay = Overlay.Owners(guest.id)
@@ -72,7 +74,7 @@ internal fun Destination(screen: Screen, controller: WorkspaceController, servic
                 is Screen.Files -> if (guest != null) FilesPage(service, guest.id, guest.name, preferences, workspace.draft(guest.id),
                     { controller.overlay = Overlay.Owners(guest.id) }, { controller.returnFromFiles(guest.id) },
                     editorLaunchPending = workspace.launchSlot.busy || workspace.launchSlot.result != null,
-                    liveActive = navigator.current == screen,
+                    liveActive = navigator.current == screen, openProject = { path -> project(guest.id, path) },
                     launchEditor = { launcher ->
                         if (navigator.current == screen) controller.launch(launcher)
                     }) { id, dir -> controller.open(id, dir) }

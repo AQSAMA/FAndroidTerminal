@@ -52,6 +52,15 @@ internal class DraftVault(private val noBackup: () -> Path, private val key: (cr
         if (hasRecord(file)) decrypt(file, guest, key(false)) else null
     }
 
+    /** A clue for an unreadable copy, never evidence of its contents or permission to delete.
+     * No sidecar, decryption or traversal of a link (including a link to a real record). */
+    fun modifiedAt(guest: String): Long? = synchronized(vaultLock) {
+        val file = slot(guest, create = false) ?: return@synchronized null
+        if (Files.notExists(file, NOFOLLOW_LINKS)) return@synchronized null
+        val attrs = Files.readAttributes(file, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+        if (attrs.isRegularFile) attrs.lastModifiedTime().toMillis().takeIf { it > 0 } else null
+    }
+
     fun put(guest: String, item: RecoveryText) {
         synchronized(vaultLock) {
             val payload = encode(item)

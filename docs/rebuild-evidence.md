@@ -25,6 +25,30 @@ This is a source migration ledger, not a percentage-complete report. Additions s
 the virtual machine, service operation coordinator, read-only browser and Android tools
 are tracked by Git alongside the baseline mapping.
 
+**Whole-tree status:** this is **not** a clean reimplementation of every first-party
+file. In particular, the legacy optional provider interface and lifecycle
+(`IRemoteTerminal.aidl`, `RemoteTerminal.kt`), root-only compatibility entry
+(`RootChroot.kt`, `chroot.c`), and parts of the terminal renderer adapter
+(`TerminalSurface.kt`) still carry implementation from the baseline. Work on the
+app-permission shell, project notebooks and isolated VM does not depend on granting
+any of these additional authorities. The release workflows have not been rewritten.
+
+### Project boundaries
+
+- A folder handoff from Files to Runbook requires a currently observed directory,
+  the same foreground owner and a ready Linux workspace. It changes the destination;
+  it does not open a shell, send input, close a session or launch a task.
+- Switching workspaces keeps incomplete tasks in Activity memory, separated by guest
+  ID and working folder. They do not enter backups or saved instance state. A full
+  draft shelf must refuse a new destination rather than evict another edit.
+- Only an explicitly reviewed built-in Linux check can keep a temporary text-only
+  receipt and release its own console. A timed-out reader, missing EOF, truncated
+  output, selected or archived console, changed owner, or full shelf blocks this.
+  Android commands and arbitrary scripts require a separate release decision.
+- An editor return shortcut identifies an editor instance, not just a filename.
+  Returning is not authorization to write. Recheck exclusive ownership and file
+  contents at save. Recovery-copy dates are file metadata, not decrypted text.
+
 ## Host measurements, not Android device results
 
 Identical values were checked in both implementations. Each row reports a different

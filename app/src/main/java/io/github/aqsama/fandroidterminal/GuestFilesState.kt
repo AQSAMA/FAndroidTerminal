@@ -249,7 +249,7 @@ internal class GuestFileWork(
         val message = when {
             keepBoth -> R.string.conflict_saved_both
             copy != null -> R.string.ff_copied
-            else -> R.string.ff_saved
+            else -> null
         }
         submit(R.string.ff_saving, reload = true, success = message,
             completed = {
@@ -258,6 +258,10 @@ internal class GuestFileWork(
                     if (keepBoth) source.finishKeepBoth(draft, copy, resolved)
                 } else if (source.matches(draft)) {
                     draft.baseline = source.local
+                    // An earlier export may still say "Linux unchanged". Announce only this
+                    // exact editor's successful Linux write, never a different pending draft.
+                    state.androidCopyFeedback = null
+                    state.notice = app.getString(R.string.draft_saved_linux)
                     draft.recovery?.forget()
                 }
             }, originalDraft = copy == null) { guest ->

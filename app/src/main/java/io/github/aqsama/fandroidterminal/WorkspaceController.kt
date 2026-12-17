@@ -71,6 +71,24 @@ class WorkspaceController(
 
     fun session(id: String?) = sessionList.firstOrNull { it.id == id }
 
+    /** A directory handoff selects the notebook scope only. No shell, command
+     * or document is opened, and no command is transferred across projects. */
+    internal fun openProject(owner: TerminalService, origin: Screen, guest: String, folder: String) {
+        if (navigator.current != origin || service !== owner || overlay != null ||
+            !state.ownsGeneration(owner.sessions.generation)) return
+        val ready = owner.environments.environments.value.any { it.id == guest && it.ready }
+        if (!ready || !validProjectFolder(guest, folder)) {
+            error = resources.getString(if (ready) R.string.book_long_path else R.string.book_missing)
+            return
+        }
+        val target = BookCell(resources.getString(R.string.book_new_title), guest = guest, directory = folder)
+        if (!state.runbook.switchProject(target)) {
+            error = resources.getString(R.string.book_draft_limit)
+            return
+        }
+        navigator.push(Screen.Runbook)
+    }
+
     /** Only an explicit selection can activate a privileged session. After a removal
      * prefer a running peer in the same ordinary scope. Otherwise show the picker. */
     fun selected(sessions: List<TerminalSession>): TerminalSession? {
@@ -117,14 +135,14 @@ class WorkspaceController(
     }
 
     /** Shortcut opens a sandboxed session. Elevated modes require an explicit chooser action. */
-    fun open(environmentId: String?, directory: String? = null, mode: ExecutionMode? = null) {
+    fun open(environmentId: String?, directory: String? = null, mode: ExecutionMode? = null, project: Boolean = false) {
         if (environmentId != null && (mode == null || mode == ExecutionMode.PRoot) &&
             sessionList.any { it.environmentId == environmentId && it.mode == ExecutionMode.Chroot }) {
             overlay = Overlay.Owners(environmentId)
             return
         }
-        val request = if (mode == null) SessionLaunch(environmentId, directory = directory)
-            else SessionLaunch(environmentId, mode, directory)
+        val request = if (mode == null) SessionLaunch(environmentId, directory = directory, project = project)
+            else SessionLaunch(environmentId, mode, directory, project = project)
         submit(request)
     }
 

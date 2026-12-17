@@ -85,10 +85,14 @@ internal suspend fun runNotebookCell(
     directory: String?,
     command: String,
     argument: String = "",
+    onCreated: (TerminalSession) -> Unit,
     stillBound: () -> Boolean,
 ): TerminalSession {
     val admission = SessionAdmission(context, owner, stillBound)
     return withContext(Dispatchers.Main.immediate) {
+        // Publish ownership on the same dispatcher before returning to a
+        // composition that may already be disappearing during rotation.
         admission.create(SessionLaunch(guest, directory = directory), NotebookCellCommand(command, argument))
+            .also(onCreated)
     }
 }

@@ -51,7 +51,7 @@ internal fun BookPaperDialog(
         }, confirmButton = { TextButton(dismiss) { Text(stringResource(R.string.cancel_label)) } })
         return
     }
-    var keepOnlyText by remember(modal) { mutableStateOf(modal is BookPrompt.Review && modal.canRetain) }
+    var keepOnlyText by remember(modal) { mutableStateOf(modal is BookPrompt.Review && modal.keepByDefault) }
     var name by remember(modal) { mutableStateOf(cell.title) }
     var pathRejected by remember(modal) { mutableStateOf(false) }
     var nameRejected by remember(modal) { mutableStateOf(false) }
@@ -84,7 +84,9 @@ internal fun BookPaperDialog(
                             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                 TextButton({ revisit(receipt) }, Modifier.weight(1f)) {
                                     Column(Modifier.fillMaxWidth()) {
-                                        Text(item.title)
+                                        Text(item.title + " · " + ltr("#" + receipt.session.take(8)))
+                                        Text(ltr(item.command), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
                                         Text(listOfNotNull(receipt.time, receipt.state,
                                             stringResource(if (receipt.released) R.string.book_kept else R.string.book_live_console))
                                             .joinToString(" · "), style = MaterialTheme.typography.bodySmall)
@@ -118,6 +120,10 @@ internal fun BookPaperDialog(
                         Text(BookRecipeTarget(modal.task.cell.guest, modal.task.cell.directory, guests),
                             style = MaterialTheme.typography.bodySmall)
                         BookCode(modal.task.cell.command)
+                        if (modal.task.cell.argument.isNotEmpty()) {
+                            Text(stringResource(R.string.book_input), style = MaterialTheme.typography.labelMedium)
+                            BookCode(modal.task.cell.argument)
+                        }
                         Text(stringResource(R.string.book_discard_held_info))
                     }
                     is BookPrompt.Review -> {
@@ -128,6 +134,9 @@ internal fun BookPaperDialog(
                         }
                         Text(stringResource(R.string.book_command), style = MaterialTheme.typography.labelLarge)
                         BookCode(modal.value.command)
+                        if (modal.source != modal.value) TextButton({ pick(modal.value) }) {
+                            Text(stringResource(R.string.book_edit_first))
+                        }
                         if (modal.canRetain) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                 Checkbox(keepOnlyText, { keepOnlyText = it })
@@ -137,7 +146,11 @@ internal fun BookPaperDialog(
                         }
                         Text(stringResource(R.string.book_privacy), style = MaterialTheme.typography.bodySmall)
                     }
-                    is BookPrompt.Replace -> Text(stringResource(R.string.book_discard_hint))
+                    is BookPrompt.Replace -> {
+                        Text(BookRecipeTarget(modal.value.guest, modal.value.directory, guests),
+                            style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.book_discard_hint))
+                    }
                     is BookPrompt.Remove -> {
                         Text(modal.item.title, style = MaterialTheme.typography.titleMedium)
                         Text(BookRecipeTarget(modal.item.guest, modal.item.directory, guests))
@@ -163,6 +176,7 @@ internal fun BookPaperDialog(
                         }
                     }
                     BookPrompt.Target -> {
+                        Text(stringResource(R.string.book_scope_hint), style = MaterialTheme.typography.bodyMedium)
                         @Composable fun choice(key: String?, label: String) {
                             val select: () -> Unit = {
                                 if (key != id) { id = key; path = "/root"; pathRejected = false }
@@ -178,7 +192,9 @@ internal fun BookPaperDialog(
                             Modifier.fillMaxWidth(), singleLine = true,
                             textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
                             label = { Text(stringResource(R.string.book_arg_path)) },
-                            isError = pathRejected, supportingText = { Text(stringResource(if (pathRejected) R.string.book_long_path else R.string.book_folder_hint)) })
+                            isError = pathRejected || !validProjectFolder(id, path),
+                            supportingText = { Text(stringResource(if (pathRejected || !validProjectFolder(id, path))
+                                R.string.book_long_path else R.string.book_folder_hint)) })
                         HorizontalDivider()
                         TextButton({ event(BookEvent.Linux) }) { Text(stringResource(R.string.book_workspace)) }
                         TextButton({ event(BookEvent.Vm) }) { Text(stringResource(R.string.book_vm)) }
@@ -205,8 +221,7 @@ internal fun BookPaperDialog(
                     Text(stringResource(R.string.save_label))
                 }
                 BookPrompt.Target -> Button({ target(id, if (id == null) null else path) },
-                    enabled = id == null || !pathRejected && guests.any { it.id == id && it.ready } && path.startsWith('/') &&
-                        validCellArgument(path) && path.split('/').none { it == "." || it == ".." }) {
+                    enabled = id == null || !pathRejected && guests.any { it.id == id && it.ready } && validProjectFolder(id, path)) {
                     Text(stringResource(R.string.book_choose))
                 }
                 else -> Unit

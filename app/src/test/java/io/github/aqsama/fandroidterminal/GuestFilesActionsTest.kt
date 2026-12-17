@@ -12,6 +12,27 @@ import org.junit.rules.TemporaryFolder
 class GuestFilesActionsTest {
     @get:Rule val temp = TemporaryFolder()
 
+    @Test fun guestPathsCannotHideAConfirmationOrReverseAnExtension() {
+        assertEquals("/ملف/😀.txt", draftDisplayPath("/ملف/😀.txt"))
+        assertEquals("name⟨U+202E⟩xt.no⟨U+2069⟩", draftDisplayPath("name\u202Ext.no\u2069"))
+        assertEquals("one⟨U+000A⟩two", draftDisplayPath("one\ntwo"))
+    }
+
+    @Test fun projectHandoffKeepsTheObservedFolderLiteralWithoutFollowingAliasesOrFallbacks() {
+        val files = GuestFiles(temp.root)
+        val path = "/مشروع 'a'; echo not-a-command"
+        temp.newFolder(path.drop(1))
+        Files.createSymbolicLink(temp.root.toPath().resolve("alias"), Paths.get(path.drop(1)))
+        assertTrue(files.list("/alias").isEmpty())
+        assertNull(observedProjectFolder("/alias", files.canonicalPath("/alias")))
+        assertEquals(path, observedProjectFolder(path, files.canonicalPath(path)))
+        assertEquals("/", observedProjectFolder("/", files.canonicalPath("/")))
+        for (bad in listOf("relative", "", "/a//b", "/./b", "/a/..", "/a/", "/a\nb", "/a\u202Eb",
+                "/a\u200Fb", "/b\uD800", "/" + "é".repeat(128), ("/" + "a".repeat(255)).repeat(16))) {
+            assertNull(observedProjectFolder(bad, bad))
+        }
+    }
+
     @Test fun conflictAndMissingOriginalNeverEraseEditsOnDisk() {
         val files = GuestFiles(temp.root)
         val target = temp.newFile("draft")
