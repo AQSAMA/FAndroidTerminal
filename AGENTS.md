@@ -2,15 +2,7 @@
 
 ## Execution
 
-**I want to fucking ship. Don't be afraid to boil the ocean.**
-
-Be ambitious about the outcome and ruthless about wasted effort.
-
-- Think broadly for broad requests: find missing capabilities and complete workflows. Refactor boldly when needed. Implementation steps organize the full objective; they never shrink it.
-- Deliver real behavior across UI, state, persistence and runtime. Make routine decisions within authorization; preserve user data, explicit boundaries and approved choices.
-- Ship useful software that works. Absolute perfection is not the goal; chasing it until nothing ships is failure. Accept reasonable imperfections and finish.
-- Defer low-impact defects with limited reach and a practical workaround. Block delivery for material failures in core workflows, data integrity, or security.
-- Work within my $20 subscription. Spend effort on user value, not endless polish, speculative hardening, review scores or repeated investigations. When progress stalls, change approach instead of looping. Continue until completion or a real limit.
+Ship complete, real behavior across UI, state, persistence and runtime. For a broad request, find the missing capabilities and finish the workflow; refactor boldly when the foundation is weak. Preserve user data and approved choices. Fix material failures in core workflows, data integrity and security before delivery, and list low-impact defects that have a workaround. When progress stalls, change approach.
 
 ## Product and delivery
 - Build a fast native Android terminal and manager for multiple downloadable Linux
@@ -19,8 +11,8 @@ Be ambitious about the outcome and ruthless about wasted effort.
   Kotlin installation/session management. See `docs/decisions/0002-linux-environments.md`.
   Embedding the whole proot-distro CLI or a host Python runtime is not required.
   A Termux-style native package environment and existing-Termux connections can come later.
-- Before changes, read `docs/architecture.md`, `docs/reuse-map.md`, the relevant decision,
-  and existing code in the affected area.
+- For context, use `docs/architecture.md`, `docs/reuse-map.md` and the relevant decision,
+  alongside the existing code in the affected area.
 - Work from current main on a feature branch and deliver a pull request. Never push to
   main, merge, publish Production, or change existing signing identities unless requested.
 
@@ -51,29 +43,9 @@ Be ambitious about the outcome and ruthless about wasted effort.
 - Application code is GPL-3.0-only. Preserve upstream provenance and notices. Never copy
   Haven's AGPL code or Yetty-owned BSL code without a new explicit licensing decision.
 
-## Skills: load what this task needs
-Discover skills from the current session's catalog; read the selected SKILL.md before
-applying it. Skill names below were available when these instructions were written.
-Use the closest available equivalent if a named skill is missing; do not install skills
-or stop a routine task just to recreate this list.
+## Skills and design guidance
 
-| Task | Skills to select |
-| --- | --- |
-| New or substantially changed mobile screens | `mobile-app-ui-design` for flows; `ui-ux-pro-max` for interaction, accessibility and Compose guidance |
-| Visual direction or component styling | `frontend-design`, constrained to this native app and its existing design system |
-| Resizing, keyboard, tablets or foldables | `adaptive`, using only the relevant guidance for the requested devices |
-| A real interface or ownership design problem | `codebase-design`; `domain-modeling` when terminology or an ADR needs clarification |
-| Broken behavior or performance regression | `diagnosing-bugs` |
-| Uncertain or changed library/API behavior | the available `read-docs` skill and official documentation |
-| Editing agent instructions | `writing-for-agents` |
-| Opening a pull request | `file-pr` and `pr` |
-| Explicit code review, test-first work or PR monitoring | `code-review`, `tdd` or `babysit-pr`, respectively, when requested |
-
-Apply skills proportionately. Native Compose conventions and this product's requirements
-win over generic web styles, CSS measurements, decorative effects or example technology
-stacks. A skill suggestion alone is not a reason for a navigation migration, a new design
-system, screenshot-test infrastructure, a prototype, parallel reviews or extra planning
-artifacts. Never launch a local emulator to satisfy a skill.
+Native Compose conventions, this app's design system and the product requirements win over generic web styles, CSS measurements and example stacks from any skill. `ui-hillclimb` is for a requested large redesign; its platform notes include an Android section. Check official documentation when a library or API may have changed.
 
 ## Keep implementation lean
 - Deliver complete requested workflows through coherent implementation steps. Use existing
@@ -137,7 +109,6 @@ artifacts. Never launch a local emulator to satisfy a skill.
 - Before opening a PR, review the diff against its base for scope and accidental files.
   Report what changed, exactly which checks passed/failed/skipped, and any external setup
   still missing. Distinguish implemented, CI-verified and phone-verified behavior.
-- Continuation prompts and requested handoffs are in English, accessible to the next
-  session, and preserve the full objective, completed work, remaining scope and constraints.
+- Requested handoffs preserve the full objective, completed work, remaining scope and constraints.
 - Communicate concisely in the user's language. In Arabic replies, put English project
   names, commands and paths on separate lines when mixed direction would impair reading.
