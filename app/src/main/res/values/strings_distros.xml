@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="distro_sessions_locked">Close this environment’s sessions, including archived ones, before cloning, exporting or deleting it.</string>
+    <string name="distro_restore">Restore Linux</string>
+    <string name="distro_restore_summary">Create a new copy from a .fatbackup file.</string>
+    <string name="distro_export_warning">Export all files in %1$s, including private files and saved logins, without encryption? For password protection, use Backup &amp; restore instead.</string>
+    <string name="distro_import_help">Choose a trusted .fatbackup file. This creates a separate environment without changing existing files. For a .fatworkspace file, use Backup &amp; restore.</string>
+    <string name="distro_pending">A workspace backup is ready to review in Backup &amp; restore.</string>
+    <string name="distro_other">Other ways to work</string>
+    <string name="distro_vm_summary">Alpine Linux with a separate kernel and disk. Offline by default. Workspace backups exclude the VM.</string>
+    <string name="distro_recovery">Backups</string>
+    <string name="distro_workspace_summary">Save or restore settings and environments together (.fatworkspace).</string>
+    <string name="distro_cancelling">Cancelling…</string>
+    <string name="distro_settings">Settings for %1$s</string>
+    <string name="distro_packages_incomplete">Linux is ready. Open Packages to finish setting up your tools.</string>
+    <string name="distro_delete_incomplete">Deletion incomplete</string>
+    <string name="distro_fallback">Linux for this device</string>
+    <string name="distro_tools">Manage project files, packages and backups in the app. Linux shares the Android kernel and runs with app permissions by default.</string>
+    <string name="distro_arm_only">Installing Linux directly requires an ARM64 device.</string>
+    <string name="distro_choose">Choose a distribution</string>
+    <string name="distro_native">Each installation keeps its own files and packages. PRoot uses the Android kernel. It is not a VM and does not grant device root.</string>
+    <string name="distro_name_rule">Use a name of 1–60 characters.</string>
+    <string name="distro_base_only">Start with the base system. Add tools later in Packages.</string>
+    <string name="distro_debian">Recommended for most projects</string>
+    <string name="distro_ubuntu">For projects that target Ubuntu LTS</string>
+    <string name="distro_alpine">Smallest image · musl instead of glibc</string>
+    <string name="distro_image_size">%1$s · %2$d MiB download</string>
+    <string name="distro_delete_draft">Save or discard your unsaved file edits in %1$s before deleting this environment. Nothing has been deleted.</string>
+    <string name="distro_resume_chroot">Resume root-chroot terminal</string>
+    <string name="distro_chroot_locked">Close all root-chroot sessions here before opening a regular terminal.</string>
+</resources>

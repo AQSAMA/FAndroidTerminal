@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lab_scope">تطبيق الإعدادات على</string>
+    <string name="lab_scope_note">تُثبّت الحزم في البيئات الجديدة فقط. ويسري اختيار الصدفة والمجلد أيضًا على الجلسات الجديدة في البيئات التي تستخدم هذه الإعدادات.</string>
+    <string name="lab_defaults_failed">تعذّر الحفظ. تحقّق من مساحة التخزين وأعد المحاولة.</string>
+    <string name="lab_default_paths">لا تُستخدم إلا برامج الصدفة المثبّتة والمجلدات الموجودة.</string>
+    <string name="lab_package_names">أسماء الحزم</string>
+    <string name="lab_package_error">أدخل أسماء ١٠٠ حزمة كحد أقصى، وافصل بينها بمسافات أو فواصل إنجليزية.</string>
+    <string name="lab_package_empty">لا توجد حزم إضافية. اختر مجموعة جاهزة أو أدخل أسماء الحزم.</string>
+    <string name="lab_package_count">عدد الحزم: %1$d. تُضاف المجموعات الجاهزة إلى هذه القائمة.</string>
+    <string name="lab_common_plan">تضيف مجموعة التطوير أدوات Git وcurl وPython. اختر توزيعة لإضافة أدوات البناء الخاصة بها.</string>
+    <string name="lab_image_shell">اتركه فارغًا لاستخدام صدفة كل توزيعة.</string>
+    <string name="lab_blank_path">إذا تُرك فارغًا: %1$s</string>
+    <string name="lab_unavailable">غير متاح. اختر بديلًا.</string>
+    <string name="lab_no_results">لا توجد إعدادات مطابقة</string>
+    <string name="lab_reset_note">هل تريد إعادة ألوان الطرفية والخط وحجم النص ومظهر التطبيق إلى الإعدادات الأصلية؟</string>
+    <string name="lab_home_copied">نُسخ مسار المجلد الرئيسي</string>
+    <string name="lab_home_copy">نسخ مسار المجلد الرئيسي</string>
+    <string name="lab_changed_command">تغيّر هذا الأمر. أعد فتحه قبل التعديل.</string>
+    <string name="lab_build">الإصدار %1$s</string>
+    <string name="lab_more_commands">عرض أوامر إضافية (المتبقي: %1$d)</string>
+</resources>

@@ -1,47 +1,52 @@
 # Preview and Production
 
-## Pull requests
+## Pull-request checks and artifacts
 
-Android CI builds the exact PR head, not a synthetic merge commit. Branch protection requires
-an up-to-date branch; update it when main advances. New PRs and updated commits build unless
-only documentation/reference pins changed. workflow_dispatch can force an APK or run device
-tests. A maintainer can also add the `device-tests` PR label to request emulator
-verification before merging the bootstrap PR; remove it once that verification is complete. Earlier runs on the same PR are cancelled. Main pushes run the lightweight Foundation
-check without republishing or repeating the Android build.
+Android CI checks out the exact PR head, not the generated merge commit. Foundation
+runs on main and PR changes; the Android build/check job runs for applicable PR
+and manually dispatched changes. Docs-only changes can skip the Android job. If
+a base commit cannot be verified, the planner runs the full checks. A maintainer
+can request the existing device job with `device-tests` or workflow dispatch.
+This runs Android instrumentation in CI; it is not physical-phone testing.
 
-The APK artifact contains unsigned Preview, temporary-key Debug, and run/source/checksum
-metadata. It uses one CI workflow's run number for Preview's versionCode. Debug uses .debug;
-Preview .preview; Production the base ID. Same signing key plus nondecreasing versionCode is
-required for an in-place Android update. CI debug keys are not a persistent signing identity.
+Download `android-build` from the passing CI run. It contains
+`bootstrap-debug.apk` (temporary Dev signing), `unsigned-preview.apk` and
+`build.json`. Check the built source, run and checksums rather than assuming that
+any successful run covers the latest commit. Artifacts expire in 14 days.
 
-After bootstrap is merged, a separate workflow_run publisher executes only trusted-main code.
-It accepts same-repository successful current-PR runs, validates run/PR/head identity, checks
-fixed archive entries and digests, inspects the package ID/version, and signs without Gradle
-or executing anything from the PR artifact. Cross-host artifact redirects strip GitHub auth.
-The preview environment owns the Preview key; Production keys are not visible to PR builds.
-Forks get build artifacts but are not automatically signed with the maintainer key.
+## Signed Preview
 
-A preview-pr-N pre-release and a single bot PR comment link to the current signed APK. Stale
-head builds are rejected, and same-head older run numbers cannot downgrade the published APK.
-Closing/merging the PR removes only its generated preview release/tag through a
-trusted-default-branch pull_request_target cleanup workflow that checks out no code. No recursive release
-workflow is triggered by these tags. Artifacts expire after 14 days.
+If enabled with channel secrets, the trusted main-branch publisher accepts a
+successful, current, same-repository open PR run. It does not build or execute
+PR-supplied code. It verifies archive entries, run metadata and SHA-256, checks
+the APK identity and signs with the Preview key. Cross-host download redirects
+do not carry the GitHub authorization header. Fork artifacts are not signed
+automatically.
 
-## Bootstrap limitation
+A signed APK is published on `preview-pr-N` and linked from a bot comment.
+The publisher checks the current source again and confirms the new asset before
+changing the tag or removing the previous build. A stale attempt cannot replace
+a newer one. An interrupted upload should not remove an already published
+asset. Closing a same-repository PR triggers the checkout-free, default-branch
+cleanup job for that PR's generated Preview release/tag. Missing channel
+secrets leave the CI artifact as the available result. In the original bootstrap
+PR, only the Dev artifact was available until the publisher reached main.
 
-workflow_run publisher code must exist on main. The bootstrap PR therefore provides the Dev
-APK as an Actions artifact. Stable Preview signing/direct links begin after that PR is merged
-and the preview environment secrets are configured. Missing secrets are reported as pending
-setup; they do not silently produce a different Preview signature.
+The three channels use distinct application IDs: base (Production), `.preview`,
+and `.debug`. Android updates in place only for a matching application ID and
+signing identity with an acceptable version code. Repeated CI runs have a
+temporary Debug key; don't uninstall to fix key mismatch unless you intend
+to erase that channel's data.
 
 ## Production
 
-The Production release workflow is manual and accepts main only. Supply version_name and a
-new version_code. By default it produces a signed artifact only; explicitly enable publish
-to create a public release. Build/check jobs have no signing secrets. The signing job is in
-the production environment, checks artifact identity and uses the distinct Production key.
-Publication refuses existing versions and non-increasing recorded Production version codes.
-Do not rotate either channel's key to repair an ordinary CI failure. Preserve local backups.
+Production is a manual main-branch workflow. Provide a version name and an
+increasing version code. The default produces a signed workflow artifact only.
+Select **publish** only when intentionally making a public release. The signing
+job uses the separate Production identity and verifies the version, source,
+run and APK checksum. Publication verifies the draft's upload before making
+it public, refuses an existing version or draft with the same tag, and requires
+a version code higher than prior published Production entries. If publishing
+stops with a draft, inspect it as a maintainer; do not rotate keys or rerun blindly.
 
-See github-setup.md for one-time administration and signing setup. No personal access token
-is needed by normal builds or publishers; they use narrowly scoped GITHUB_TOKEN permissions.
+See [one-time administration](github-setup.md) for channel signing and permissions.

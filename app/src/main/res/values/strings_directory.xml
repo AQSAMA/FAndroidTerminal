@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="directory_new">New</string>
+    <string name="directory_choose">Choose an environment for a new session</string>
+    <string name="directory_empty">No sessions yet. Choose New to start a shell.</string>
+    <string name="directory_no_match">No matching sessions</string>
+    <string name="directory_unavailable">Unavailable Linux environment</string>
+    <string name="directory_running">%1$d running</string>
+    <string name="directory_chroot">chroot · device root</string>
+    <string name="directory_search">Find sessions</string>
+</resources>

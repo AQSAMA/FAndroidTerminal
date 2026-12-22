@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<resources>
+    <string name="settings_find">البحث في الإعدادات</string>
+    <string name="jump_shortcut">التنقل السريع</string>
+    <string name="studio_terminal">الطرفية</string>
+    <string name="studio_system">لينكس والجهاز</string>
+    <string name="studio_other_modes">أوضاع تشغيل أخرى</string>
+    <string name="studio_session_modes">ابدأ جلسة جديدة</string>
+    <string name="remove_saved_command">إزالة الأمر المحفوظ؟</string>
+    <string name="studio_vm_summary">ألباين · unkernel · قرص خاص</string>
+    <string name="studio_backup_failed">تعذّرت العملية. تحقق من مساحة التخزين ثم أعد المحاولة.</string>
+    <string name="studio_backup_interrupted">أُعيد تشغيل التطبيق قبل اختيار الملف. اختر الملف مرة أخرى.</string>
+    <string name="studio_backup_partial">استُعيدت نسخ البيئات، لكن تعذّر حفظ الإعدادات. لإعادة محاولة الإعدادات فقط، افتح النسخة وألغِ تحديد جميع البيئات.</string>
+    <string name="studio_no_custom_settings">تُنسخ الإعدادات المعدّلة فقط. أنت تستخدم الإعدادات الافتراضية.</string>
+    <string name="studio_empty_restore">لا توجد إعدادات مخصّصة أو بيئات لينكس محفوظة في هذا الملف.</string>
+    <string name="studio_installed">البيئات المثبّتة</string>
+    <string name="studio_installed_summary">عرض الحزم المثبّتة والتحديثات</string>
+    <string name="studio_inherit_folder">استخدم المجلد الافتراضي</string>
+    <string name="studio_inherit_shell">استخدم سطر الأوامر الافتراضي</string>
+    <string name="studio_simulated">‏PRoot · جذر محاكى</string>
+    <string name="studio_show_tabs">إظهار علامات تبويب الجلسات</string>
+    <string name="studio_simulated_short">جذر محاكى</string>
+    <string name="studio_restricted_files">%1$s · عرض دون تعديل</string>
+    <string name="studio_restricted_packages">%1$s · تصفح فقط ما دامت الجلسات مفتوحة</string>
+    <string name="studio_saved_hint">استخدمها في الجلسة الجارية من «الجلسات» ثم «الأدوات» ثم «الأوامر المحفوظة». يمكنك تعديل الأمر قبل إرساله.</string>
+    <string name="studio_open_commands">مراجعة وتشغيل في هذه الطرفية</string>
+    <string name="studio_open_launchers">تشغيل في جلسة لينكس جديدة</string>
+    <string name="studio_settings_omitted">حُفظت النسخة دون بعض الإعدادات غير الصالحة. لم تتغير إعداداتك الحالية.</string>
+    <string name="studio_all_schemes">كل ألوان الطرفية</string>
+    <string name="studio_fewer_schemes">عرض أقل</string>
+    <string name="studio_open_shell">فتح الطرفية</string>
+    <string name="studio_run_tool">تشغيل %1$s</string>
+    <string name="studio_close_selected">إيقاف الجلسات في %1$s؟</string>
+    <string name="studio_close_consequence">هل تريد إيقاف هذه الجلسات والمهام المرتبطة بها؟ سيُحذف سجل الطرفية وتبقى ملفات البيئة.\n\n%1$s</string>
+    <string name="studio_keep_running">متابعة العمل والعودة لاحقًا</string>
+    <string name="studio_pending_work">%1$s · عملية قيد التنفيذ</string>
+    <string name="studio_ready">جاهز للفتح</string>
+    <string name="studio_open_destination">مثبّت · %2$s في %1$s</string>
+    <string name="studio_return">مثبّت · %1$s</string>
+    <string name="studio_clear_return">إخفاء اختصار العودة</string>
+</resources>

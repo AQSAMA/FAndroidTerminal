@@ -1,4 +1,13 @@
 [versions]
+ndk = "28.2.13676358"
+cmake = "3.22.1"
+compileSdk = "37"
+minSdk = "29"
+materialKolor = "4.1.1"
+shizuku = "13.1.5"
+xz = "1.10"
+appcompat = "1.8.0"
+materialViews = "1.14.0"
 agp = "9.4.1"
 kotlin = "2.4.20"
 composeBom = "2026.09.00"
@@ -14,6 +23,12 @@ robolectric = "4.18.1"
 roborazzi = "1.79.0"
 
 [libraries]
+material-kolor = { module = "com.materialkolor:material-kolor", version.ref = "materialKolor" }
+shizuku-api = { module = "dev.rikka.shizuku:api", version.ref = "shizuku" }
+shizuku-provider = { module = "dev.rikka.shizuku:provider", version.ref = "shizuku" }
+compression-xz = { module = "org.tukaani:xz", version.ref = "xz" }
+androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
+material-views = { module = "com.google.android.material:material", version.ref = "materialViews" }
 androidx-core = { module = "androidx.core:core-ktx", version.ref = "core" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
 androidx-lifecycle-runtime = { module = "androidx.lifecycle:lifecycle-runtime-ktx", version.ref = "lifecycle" }

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<resources>
+    <string name="settings_find">Find a setting</string>
+    <string name="jump_shortcut">Quick switcher</string>
+    <string name="studio_terminal">Terminal</string>
+    <string name="studio_system">Linux &amp; device</string>
+    <string name="studio_other_modes">Other execution modes</string>
+    <string name="studio_session_modes">Start a new session</string>
+    <string name="remove_saved_command">Remove saved command?</string>
+    <string name="studio_vm_summary">Alpine · unkernel · private disk</string>
+    <string name="studio_backup_failed">Backup operation failed. Check available storage and try again.</string>
+    <string name="studio_backup_interrupted">The app restarted before the file was selected. Choose the file again.</string>
+    <string name="studio_backup_partial">The environment copies were restored, but settings could not be saved. To retry settings only, reopen the backup and deselect every environment.</string>
+    <string name="studio_no_custom_settings">Only changed settings are backed up. You are using the defaults.</string>
+    <string name="studio_empty_restore">No saved custom settings or Linux environments in this file.</string>
+    <string name="studio_installed">Current environments</string>
+    <string name="studio_installed_summary">See installed packages and updates</string>
+    <string name="studio_inherit_folder">Use the default folder</string>
+    <string name="studio_inherit_shell">Use the default shell</string>
+    <string name="studio_simulated">PRoot · simulated root</string>
+    <string name="studio_show_tabs">Restore session tabs</string>
+    <string name="studio_simulated_short">Simulated root</string>
+    <string name="studio_restricted_files">%1$s · View without editing</string>
+    <string name="studio_restricted_packages">%1$s · Browse only while in use</string>
+    <string name="studio_saved_hint">Use these in a running session from Sessions → Tools → Saved commands. You can edit before sending.</string>
+    <string name="studio_open_commands">Review and run in this terminal</string>
+    <string name="studio_open_launchers">Run in a new Linux session</string>
+    <string name="studio_settings_omitted">Backup saved. Some invalid settings could not be included. Your current settings were not changed.</string>
+    <string name="studio_all_schemes">All color schemes</string>
+    <string name="studio_fewer_schemes">Show fewer</string>
+    <string name="studio_open_shell">Open shell</string>
+    <string name="studio_run_tool">Run %1$s</string>
+    <string name="studio_close_selected">Stop sessions in %1$s?</string>
+    <string name="studio_close_consequence">Stop these sessions and their running jobs? Terminal history will be lost. Environment files stay on disk.\n\n%1$s</string>
+    <string name="studio_keep_running">Keep working and return later</string>
+    <string name="studio_pending_work">%1$s · Operation in progress</string>
+    <string name="studio_ready">Ready to open</string>
+    <string name="studio_open_destination">Pinned · %2$s in %1$s</string>
+    <string name="studio_return">Pinned · %1$s</string>
+    <string name="studio_clear_return">Dismiss return shortcut</string>
+</resources>

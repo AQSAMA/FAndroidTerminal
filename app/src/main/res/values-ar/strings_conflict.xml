@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conflict_copy_hint">اختر مسارًا غير مستخدم لتعديلاتك. ستتابع تحرير النسخة الجديدة وسيبقى الملف الأصلي دون تغيير.</string>
+    <string name="conflict_name_taken">اختر مسارًا آخر. هذا الاسم مستخدم أو يشير إلى الملف الأصلي.</string>
+    <string name="conflict_unavailable">الملف الأصلي مفقود أو يشير إلى موقع آخر. مسوّدتك محفوظة في المحرّر. احفظها باسم جديد.</string>
+    <string name="conflict_detected">تغيّر الملف الأصلي. قارن النسخ أو احفظ تعديلاتك باسم جديد.</string>
+    <string name="conflict_changed_again">تغيّر الملف مجددًا. راجع المقارنة المحدّثة. تعديلاتك ما زالت هنا.</string>
+    <string name="conflict_saved_both">حُفظت النسخة. أنت الآن تحرّر الملف الجديد.</string>
+    <string name="conflict_confirm_reload">هل تريد تجاهل المسوّدة ونسخة الاسترداد؟ سيحمّل المحرّر نسخة لينكس المعروضة هنا فقط إذا لم تتغيّر.</string>
+    <string name="conflict_compare">مقارنة</string>
+    <string name="conflict_title">مقارنة النسخ</string>
+    <string name="conflict_keep_both">الاحتفاظ بالنسختين</string>
+    <string name="conflict_check">إعادة فحص الملف</string>
+    <string name="conflict_local">مسوّدتك</string>
+    <string name="conflict_file">ملف لينكس عند آخر فحص</string>
+    <string name="conflict_same">النسخ الثلاث متطابقة.</string>
+    <string name="conflict_local_same">مسوّدتك مطابقة لملف لينكس.</string>
+    <string name="conflict_file_same">لم يتغيّر ملف لينكس. عُد إلى المسوّدة لحفظ تعديلاتك.</string>
+    <string name="conflict_safe">الاحتفاظ بالنسختين يحفظ تعديلاتك في ملف جديد. أما إعادة التحميل فتستبدل مسودتك بملف لينكس بعد التأكيد.</string>
+    <string name="conflict_next">الصفحة المختلفة التالية</string>
+    <string name="conflict_end">نهاية الملف</string>
+    <string name="conflict_empty">ملف فارغ</string>
+    <string name="conflict_bytes">%1$d بايت</string>
+    <string name="conflict_last_checked">آخر فحص للملف: %1$s</string>
+    <string name="conflict_reload_name">إعادة تحميل %1$s…</string>
+</resources>

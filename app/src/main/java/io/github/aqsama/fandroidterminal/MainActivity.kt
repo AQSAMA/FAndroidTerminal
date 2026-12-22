@@ -1,63 +1,115 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.aqsama.fandroidterminal
 
-import android.Manifest
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.ViewModelProvider
 import io.github.aqsama.fandroidterminal.designsystem.TerminalTheme
 import io.github.aqsama.fandroidterminal.sessions.TerminalService
+import io.github.aqsama.fandroidterminal.terminal.TerminalSchemes
 
+/** Only the window owns this binding. Drafts and session identity outlast the window. */
 class MainActivity : ComponentActivity() {
-    private var service by mutableStateOf<TerminalService?>(null)
-    private var bound = false
-    private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    private val connection = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName, binder: IBinder) {
-            service = (binder as TerminalService.LocalBinder).service
-        }
-        override fun onServiceDisconnected(name: ComponentName) { service = null }
-        override fun onBindingDied(name: ComponentName) { service = null }
-    }
+    private lateinit var workspace: WorkspaceState
+    private var attached by mutableStateOf<TerminalService?>(null)
+    private var unavailable by mutableStateOf(false)
+    private val handler = Handler(Looper.getMainLooper())
+    private val link = WorkspaceLink<TerminalService, ServiceConnection>(
+        register = ::register,
+        unbind = ::unbindService,
+        schedule = { callback ->
+            val timer = Runnable(callback)
+            handler.postDelayed(timer, 12_000L)
+            val cancel: () -> Unit = { handler.removeCallbacks(timer) }
+            cancel
+        },
+        state = { service, failed ->
+            service?.sessions?.let { sessions ->
+                workspace.bindServiceGeneration(sessions.generation, sessions.sessions.value.mapTo(hashSetOf()) { it.id })
+            }
+            attached = service
+            unavailable = failed
+        },
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val workspace = androidx.lifecycle.ViewModelProvider(this)[WorkspaceState::class.java]
+        workspace = ViewModelProvider(this)[WorkspaceState::class.java]
         val preferences = workspace.preferences(this)
+        // No system prompt on the path to a usable shell. Notification permission is
+        // opt-in under Device; the service still posts the required FGS notification.
         setContent {
-            val dark = when (preferences.appTheme) { AppTheme.Dark -> true; AppTheme.Light -> false; AppTheme.System -> androidx.compose.foundation.isSystemInDarkTheme() }
-            // "Follow terminal" seeds the app palette from the scheme's blue, so chrome and terminal read as one surface.
-            val seed = if (preferences.accentSource == AccentSource.Terminal) androidx.compose.ui.graphics.Color(io.github.aqsama.fandroidterminal.terminal.TerminalSchemes.get(preferences.palette).ansi[4]) else null
-            TerminalTheme(dark, preferences.accentHue, preferences.accentChroma, preferences.trueBlack, preferences.accentSource == AccentSource.Wallpaper,
-                if (seed != null) "TonalSpot" else preferences.paletteStyle, seed) { TerminalApp(service, workspace, preferences) }
+            WorkspaceTheme(preferences) {
+                TerminalApp(attached, workspace, preferences, if (unavailable) link::retry else null)
+            }
         }
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    private fun register(ticket: WorkspaceLink.Ticket<TerminalService>): WorkspaceLink.Registration<ServiceConnection> {
+        val callback = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+                val owner = (binder as? TerminalService.LocalBinder)?.service
+                if (owner == null) ticket.failed(false) else ticket.ready(owner)
+            }
+            override fun onServiceDisconnected(name: ComponentName) = ticket.detached()
+            override fun onBindingDied(name: ComponentName) = ticket.failed(true)
+            override fun onNullBinding(name: ComponentName) = ticket.failed(false)
         }
+        val bound = try {
+            bindService(Intent(this, TerminalService::class.java), callback, Context.BIND_AUTO_CREATE)
+        } catch (_: SecurityException) {
+            false
+        } catch (_: IllegalStateException) {
+            false
+        }
+        return WorkspaceLink.Registration(callback, bound)
     }
 
     override fun onStart() {
         super.onStart()
-        TerminalService.ensureStarted(this)
-        bound = bindService(Intent(this, TerminalService::class.java), connection, Context.BIND_AUTO_CREATE)
+        link.foreground()
     }
 
     override fun onStop() {
-        // Keep borrowed UI state while a SAF chooser temporarily stops this Activity.
-        if (bound) { unbindService(connection); bound = false }
+        workspace.flushDraftRecovery()
+        // A document picker can stop but not destroy us. Keep the binding so its
+        // result is delivered to the original operation rather than a replacement.
+        link.background()
         super.onStop()
     }
+
+    override fun onDestroy() {
+        link.close()
+        super.onDestroy()
+    }
+}
+
+@Composable
+private fun WorkspaceTheme(preferences: Preferences, content: @Composable () -> Unit) {
+    val dark = when (preferences.appTheme) {
+        AppTheme.Dark -> true
+        AppTheme.Light -> false
+        AppTheme.System -> isSystemInDarkTheme()
+    }
+    val terminal = preferences.accentSource == AccentSource.Terminal
+    val seed = if (terminal) Color(TerminalSchemes.get(preferences.palette).ansi[4]) else null
+    TerminalTheme(dark, preferences.accentHue, preferences.accentChroma,
+        preferences.trueBlack, preferences.accentSource == AccentSource.Wallpaper,
+        if (terminal) "TonalSpot" else preferences.paletteStyle, seed, preferences.accentSource == AccentSource.Paper, content)
 }

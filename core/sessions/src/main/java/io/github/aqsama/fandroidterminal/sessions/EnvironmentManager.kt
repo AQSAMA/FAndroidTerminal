@@ -1,491 +1,467 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.aqsama.fandroidterminal.sessions
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import android.content.Context
 import android.os.Build
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import io.github.aqsama.fandroidterminal.runtime.SharedWorkspace
+import io.github.aqsama.fandroidterminal.runtime.ShellSpec
 import io.github.aqsama.fandroidterminal.runtime.linux.*
 import java.io.File
-import java.security.KeyStore
-import java.util.Base64
+import java.io.InputStream
+import java.io.OutputStream
+import java.nio.file.Files
 import java.util.UUID
-import java.util.concurrent.TimeUnit
-import javax.net.ssl.TrustManagerFactory
-import javax.net.ssl.X509TrustManager
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /** Field identity survives asynchronous filesystem validation without parsing diagnostic text. */
 class GuestSettingsFailure(val field: Field, message: String) : IllegalArgumentException(message) {
     enum class Field { StartingFolder, ShellProgram }
 }
 
-/** Service-owned installer. Its jobs outlive Activity recreation and stop cooperatively. */
+/** Service-owned coordinator. Entry points use Main; EnvironmentTask workers use IO. */
 class EnvironmentManager(private val context: Context, private val scope: CoroutineScope) {
+    data class PackageSnapshot(val packages: List<GuestPackage>, val readAt: Long, val refreshedAt: Long? = null)
+
     val defaults = GuestDefaults(context)
-    val workspaceRestore = MutableStateFlow<WorkspaceBackup.PreparedRestore?>(null)
-    val operationResults = MutableStateFlow<Map<String, String>>(emptyMap())
     val files = EnvironmentFiles(File(context.filesDir, "environments"))
-    private val mutableEnvironments = MutableStateFlow<List<LinuxEnvironment>>(emptyList())
-    val environments = mutableEnvironments.asStateFlow()
-    private val mutableProgress = MutableStateFlow<Map<String, String>>(emptyMap())
-    val progress = mutableProgress.asStateFlow()
+    // A package without extracted native libraries can still use the Android shell, VM,
+    // backups and settings. Resolve and validate the runtime path only at a Linux launch.
+    private val nativeDir: File get() = File(checkNotNull(context.applicationInfo.nativeLibraryDir) {
+        "The native Linux runtime isn't available in this installation"
+    }).also { check(it.isAbsolute) { "Invalid native runtime path" } }
+    private val records = EnvironmentRecords(files)
+    private val operations = EnvironmentOperations(scope) { TerminalService.ensureStarted(context) }
+    private val catalogs = GuestPackages(files) { nativeDir }
     private val mutableError = MutableStateFlow<String?>(null)
+
+    val environments = records.environments
+    val progress = operations.progress
+    val packageBatchRunning = operations.batchRunning
+    val packageBatchOutcomes = operations.batchOutcomes
+    val packages = catalogs.packages
+    val packageReview = catalogs.reviews
+    val packageOutput = catalogs.output
+    data class PackageResult(val outcome: String, val interruptedWrite: Boolean)
+
+    val packageResults = catalogs.results
+    val operationResults = MutableStateFlow<Map<String, String>>(emptyMap())
+    val workspaceRestore = MutableStateFlow<WorkspaceBackup.PreparedRestore?>(null)
     val error = mutableError.asStateFlow()
-    fun closePreparedRestore() {
-        val prepared = workspaceRestore.value
-        workspaceRestore.value = null
-        if (prepared != null) scope.launch(NonCancellable + Dispatchers.IO) { prepared.close() }
-    }
-    fun reportError(message: String) { mutableError.value = message }
-    fun dismissError() { mutableError.value = null }
-    var isLoaded by androidx.compose.runtime.mutableStateOf(false); private set
-    private var loaded = false
-    private var job: Job? = null
-    private var batchJob: Job? = null
-    private var batchAdvancing = false
-    val packageBatchRunning = MutableStateFlow(false)
-    val packageBatchOutcomes = MutableStateFlow<Map<String, String>>(emptyMap())
-    private var installingId: String? = null
     val supported: Boolean get() = Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a"
+    var isLoaded by mutableStateOf(false)
+        private set
 
     init {
         scope.launch {
             try {
-                mutableEnvironments.value = withContext(Dispatchers.IO) {
-                    context.cacheDir.listFiles().orEmpty().filter { (it.name.startsWith("clone-") || it.name.startsWith("backup-bundle-")) && it.name.endsWith(".partial") }.forEach { java.nio.file.Files.deleteIfExists(it.toPath()) }
-                    files.recoverRestores()
-                    files.load().map { environment ->
-                        if ((environment.state == "Installing" || environment.state.startsWith("Interrupted")) &&
-                            File(files.root(environment.id), ".fandroid-ready").isFile) environment.copy(state = "Ready") else environment
-                    }
-                }
-                loaded = true; isLoaded = true
-            } catch (error: Exception) { mutableError.value = "Cannot read environments: ${error.message}. Restart after checking storage." }
-        }
-    }
-    // Main-thread admission/state publication; durable metadata operations run on IO.
-    private fun publish(environment: LinuxEnvironment) {
-        mutableEnvironments.value = mutableEnvironments.value.filterNot { it.id == environment.id } + environment
-    }
-    private suspend fun update(environment: LinuxEnvironment) = withContext(NonCancellable) {
-        withContext(Dispatchers.IO) { files.save(environment) }
-        publish(environment)
-    }
-    private fun admit(targets: Set<String> = emptySet()) {
-        files.requireAppAccess(targets)
-        check(!packageBatchRunning.value || batchAdvancing) { "Wait for the current operation to finish" }
-        check(loaded) { "Environments are still loading. Try again shortly." }
-        check(job?.isActive != true && progress.value.isEmpty()) { "Wait for the current operation to finish" }
-        mutableError.value = null
-    }
-    fun create(name: String, distribution: String = "debian") {
-        admit()
-        check(supported) { "Linux requires an ARM64 Android device" }
-        check(environments.value.size < 20) { "Environment limit reached (20)" }
-        val image = LinuxImages.get(distribution)
-        val environment = LinuxEnvironment(UUID.randomUUID().toString(), EnvironmentFiles.validateName(name), shell = image.shell, distribution = distribution, release = image.version, packagePlan = defaults.profile(distribution), inheritShell = true, inheritDirectory = true)
-        publish(environment)
-        install(environment.id)
-    }
-    fun rename(id: String, name: String) {
-        admit(setOf(id))
-        val environment = environments.value.first { it.id == id }
-        val renamed = environment.copy(name = EnvironmentFiles.validateName(name))
-        mutableProgress.value = mapOf(id to "Saving name…")
-        job = scope.launch {
-            try { update(renamed) }
-            catch (error: Exception) { mutableError.value = "Could not save name: ${error.message}. Check storage and retry." }
-            finally { mutableProgress.value = emptyMap() }
-        }
-    }
-    fun install(id: String) {
-        admit(setOf(id))
-        check(supported) { "Linux requires an ARM64 Android device" }
-        val environment = environments.value.first { it.id == id }
-        check(!environment.ready) { "Environment is already installed" }
-        TerminalService.ensureStarted(context)
-        installingId = id
-        publish(environment.copy(state = "Installing"))
-        mutableProgress.value = mapOf(id to "Preparing installation…")
-        job = scope.launch {
-            try {
-                update(environment.copy(state = "Installing"))
-                withContext(Dispatchers.IO) {
-                    val worker = currentCoroutineContext()
-                    LinuxInstaller(files, { worker.ensureActive() }, { message -> mutableProgress.value = mapOf(id to message) })
-                        .install(environment, { configure(it, environment) }, { probe(it, environment) { worker.ensureActive() } })
-                }
-                update(environment.copy(state = "Ready", provisioning = if (environment.packagePlan.isBlank()) "" else "Pending"))
-                if (environment.packagePlan.isNotBlank()) { val worker = currentCoroutineContext(); provision(environment.copy(state = "Ready"), { worker.ensureActive() }) }
-                else applyDefaults(environment.copy(state = "Ready"))
-
-            } catch (error: Exception) {
-                recoverInstallation(environment, error, files, ::update) { result, saveError ->
-                    publish(result)
-                    mutableError.value = "Cannot save environment status: ${saveError.message}. Files are preserved; check storage and reopen the app."
-                }
-            } finally {
-                installingId = null
-                mutableProgress.value = emptyMap()
+                withContext(Dispatchers.IO) { records.open(context.cacheDir) }
+                isLoaded = true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                reportError("Cannot read environments: ${failure.message}. Restart after checking storage.")
             }
         }
     }
-    fun cancel(id: String) {
-        if (id in progress.value) { batchJob?.cancel(); job?.cancel() }
+
+    fun closePreparedRestore() {
+        val prepared = workspaceRestore.value ?: return
+        if (workspaceRestore.compareAndSet(prepared, null)) {
+            scope.launch(NonCancellable + Dispatchers.IO) { prepared.close() }
+        }
     }
+
+    fun reportError(message: String) { mutableError.value = message }
+    fun dismissError() { mutableError.value = null }
+
+    /** Called on main before and after building a launch spec across I/O. */
+    fun canLaunch(id: String): Boolean {
+        val queued = if (packageBatchRunning.value) packageBatchOutcomes.value.keys else emptySet()
+        return canStartGuest(id, progress.value.keys, queued, environments.value.any { it.id == id && it.ready })
+    }
+
+    private fun admit(targets: Set<String>) {
+        operations.requireIdle()
+        check(isLoaded) { "Environments are still loading. Try again shortly." }
+        files.requireAppAccess(targets)
+        dismissError()
+    }
+
+    private fun requireSpace() {
+        check(environments.value.size < 20) { "Environment limit reached (20)" }
+    }
+
+    private fun SessionManager.requireClosed(id: String, message: String) {
+        check(sessions.value.none { it.environmentId == id }) { message }
+    }
+
+    fun create(name: String, distribution: String = "debian") {
+        requireSpace()
+        val image = LinuxImages.get(distribution)
+        startInstall(LinuxEnvironment(
+            id = UUID.randomUUID().toString(),
+            name = EnvironmentFiles.validateName(name),
+            shell = image.shell,
+            distribution = distribution,
+            release = image.version,
+            packagePlan = defaults.profile(distribution),
+            inheritShell = true,
+            inheritDirectory = true,
+        ))
+    }
+
+    fun rename(id: String, name: String) {
+        admit(setOf(id))
+        val renamed = records.get(id).copy(name = EnvironmentFiles.validateName(name))
+        operations.submit(id, EnvironmentTask("Saving name…", completed = { failure ->
+            if (failure != null) reportError("Could not save name: ${operationOutcome(failure)}. Check storage and retry.")
+        }) { _, _ -> records.save(renamed) }, foreground = false)
+    }
+
+    fun install(id: String) = startInstall(records.get(id))
+
+    private fun startInstall(guest: LinuxEnvironment) {
+        val id = guest.id
+        admit(setOf(id))
+        check(supported) { "Linux requires an ARM64 Android device" }
+        check(!guest.ready) { "Environment is already installed" }
+        check(!guest.state.startsWith("Delet")) { "Retry deletion first" }
+        operations.submit(id, task(id, "Preparing installation…") { cancel, report ->
+            val ready = guest.copy(state = "Ready", provisioning = if (guest.packagePlan.isBlank()) "" else "Pending")
+            try {
+                records.save(guest.copy(state = "Installing"))
+                GuestBootstrap(files, nativeDir, ::tools).install(guest, cancel, report)
+                records.save(if (guest.packagePlan.isBlank()) resolveDefaults(ready) else ready)
+            } catch (failure: Exception) {
+                val latest = environments.value.firstOrNull { it.id == id } ?: guest
+                recoverInstallation(latest, failure, files, records::save) { result, saveError ->
+                    records.publish(result)
+                    reportError("Cannot save environment status: ${saveError.message}. Files are preserved; check storage and reopen the app.")
+                }
+                throw failure
+            }
+            // Once promotion is committed, package errors never demote the guest.
+            if (guest.packagePlan.isNotBlank()) provision(ready, cancel, report)
+        })
+    }
+
+    fun cancel(id: String) = operations.cancel(id)
+
     fun delete(id: String, sessions: SessionManager) {
         admit(setOf(id))
-        check(sessions.sessions.value.none { it.environmentId == id }) { "Close all sessions for this environment before deleting it" }
-        val environment = environments.value.first { it.id == id }
-        TerminalService.ensureStarted(context)
-        publish(environment.copy(state = "Deleting"))
-        mutableProgress.value = mapOf(id to "Deleting environment files…")
-        job = scope.launch {
+        sessions.requireClosed(id, "Close all sessions for this environment before deleting it")
+        val guest = records.get(id)
+        operations.submit(id, EnvironmentTask("Deleting environment files…", completed = { failure ->
+            if (failure == null) {
+                operationResults.update { it - id }
+                catalogs.invalidate(id, dropCatalog = true)
+            } else reportError("Deletion incomplete: ${operationOutcome(failure)}. Check storage and retry deletion.")
+        }) { cancel, _ -> records.delete(guest, cancel) })
+    }
+
+    private fun task(
+        id: String,
+        label: String,
+        accepted: () -> Unit = {},
+        completed: (Exception?) -> Unit = {},
+        work: suspend (() -> Unit, (String) -> Unit) -> Unit,
+    ) = EnvironmentTask(label, accepted, { failure ->
+        if (failure != null && mutableError.value == null) {
+            reportError(if (failure is CancellationException)
+                "Operation cancelled. Completed deletions cannot be undone; partial exports can be discarded."
+            else "${operationOutcome(failure)}. Check storage and retry.")
+        }
+        operationResults.update { it + (id to operationOutcome(failure)) }
+        try {
+            completed(failure)
+        } finally {
+            // onDestroy can race the final transfer of a freshly prepared review to Main.
+            if (id == "workspace-backup" && !scope.isActive) closePreparedRestore()
+        }
+    }, work)
+
+    /** Arbitrary storage operations can change the registry, even on partial failure. */
+    fun operation(
+        id: String,
+        label: String,
+        completed: (Exception?) -> Unit = {},
+        targets: Set<String>? = null,
+        onAccepted: () -> Unit = {},
+        work: suspend (EnvironmentFiles, () -> Unit, (String) -> Unit) -> Unit,
+    ) {
+        admit(targets ?: when (id) {
+            "workspace-backup" -> environments.value.mapTo(mutableSetOf()) { it.id }
+            "restore" -> emptySet()
+            else -> setOf(id)
+        })
+        operations.submit(id, task(id, label, onAccepted, completed) { cancel, report ->
             try {
-                update(environment.copy(state = "Deleting"))
-                withContext(Dispatchers.IO) { files.deleteInstance(id) }
-                mutableEnvironments.value = environments.value.filterNot { it.id == id }
+                work(files, cancel, report)
+            } finally {
+                // Synchronous on the same IO worker, even if the original job was cancelled.
+                try {
+                    records.reload()
+                } catch (_: Exception) {
+                    reportError("Could not refresh environments. Reopen before retrying.")
+                }
+            }
+        })
+    }
+
+    fun fileOperation(
+        id: String,
+        sessions: SessionManager,
+        label: String,
+        completed: (Exception?) -> Unit = {},
+        work: (GuestFiles) -> Unit,
+    ) {
+        sessions.requireClosed(id, "Close this environment’s sessions before using Files to prevent concurrent path changes. Nothing will be terminated automatically.")
+        admit(setOf(id))
+        check(records.get(id).ready) { "Environment is not ready" }
+        // Confined GuestFiles never changes an instance record. A directory listing or
+        // SAF request should not deserialize every other guest's settings.
+        operations.submit(id, task(id, label, completed = completed) { cancel, _ ->
+            work(GuestFiles(files.root(id), cancel))
+        })
+    }
+
+    /**
+     * Live PRoot browsing lends the UI a single immutable snapshot, never a guest
+     * file handle or arbitrary worker. A changed session roster invalidates the
+     * result, even if a transient elevated owner has already closed again.
+     */
+    fun browseLive(
+        id: String,
+        sessions: SessionManager,
+        label: String,
+        path: String,
+        preview: Boolean,
+        completed: (Result<ReadOnlyGuestFiles.Snapshot>) -> Unit,
+    ) {
+        operations.requireIdle()
+        val owners = sessions.sessions.value
+        val target = setOf(id)
+        fun checkOwners() {
+            check(sessions.sessions.value === owners && records.get(id).ready &&
+                owners.none { it.environmentId == id && it.status.value == SessionStatus.Closing } &&
+                canBrowseLive(id, owners.map { it.environmentId to it.mode })) {
+                "Environment is busy or unavailable"
+            }
+        }
+        check(isLoaded) { "Environments are still loading. Try again shortly." }
+        checkOwners()
+        var snapshot: ReadOnlyGuestFiles.Snapshot? = null
+        operations.submit(id, EnvironmentTask(label, completed = { failure ->
+            val result = try {
+                if (failure != null) throw failure
+                checkOwners()
+                Result.success(checkNotNull(snapshot))
             } catch (error: Exception) {
-                val result = environment.copy(state = "Deletion incomplete: ${error.message}. Retry delete.")
-                try { update(result) }
-                catch (saveError: Exception) {
-                    publish(result)
-                    mutableError.value = "Cannot save deletion status: ${saveError.message}. Check storage and retry deletion."
-                }
-            } finally { mutableProgress.value = emptyMap() }
-        }
+                Result.failure(error)
+            }
+            completed(result)
+        }) { cancel, _ ->
+            checkOwners()
+            files.requireAppAccess(target)
+            snapshot = ReadOnlyGuestFiles.inspect(files, id, path, preview)
+            cancel()
+            files.requireAppAccess(target)
+            checkOwners()
+        }, foreground = false)
     }
-    fun operation(id: String, label: String, completed: (Exception?) -> Unit = {}, targets: Set<String>? = null, work: suspend (EnvironmentFiles, () -> Unit, (String) -> Unit) -> Unit) {
-        admit(targets ?: if (id == "workspace-backup") environments.value.map { it.id }.toSet() else if (id == "restore") emptySet() else setOf(id))
-        TerminalService.ensureStarted(context)
-        mutableProgress.value = mapOf(id to label)
-        job = scope.launch {
-            var failure: Exception? = null
-            try {
-                withContext(Dispatchers.IO) {
-                    val worker = currentCoroutineContext()
-                    work(files, { worker.ensureActive() }, { mutableProgress.value = mapOf(id to it) })
-                }
-                mutableEnvironments.value = withContext(Dispatchers.IO) { files.load() }
-            } catch (e: Exception) {
-                failure = e
-                mutableError.value = if (e is CancellationException) "Operation cancelled. Completed deletions cannot be undone; partial exports can be discarded." else "${e.message}. Check storage and retry."
-            } finally { withContext(NonCancellable) { operationResults.value = operationResults.value + (id to (failure?.message ?: "Complete")); mutableProgress.value = emptyMap(); completed(failure) } }
-        }
-    }
-    fun fileOperation(id: String, sessions: SessionManager, label: String, completed: (Exception?) -> Unit = {}, work: (GuestFiles) -> Unit) {
-        check(sessions.sessions.value.none { it.environmentId == id }) { "Close this environment’s sessions before using Files to prevent concurrent path changes. Nothing will be terminated automatically." }
-        operation(id, label, completed) { files, cancel, _ -> work(GuestFiles(files.root(id), cancel)) }
-    }
+
     fun saveSettings(environment: LinuxEnvironment, sessions: SessionManager, completed: (Exception?) -> Unit = {}) {
         environment.validated()
-        check(sessions.sessions.value.none { it.environmentId == environment.id }) { "Close this environment's sessions before changing guest settings. New sessions use these values." }
-        operation(environment.id, "Saving settings…", completed) { files, _, _ ->
-            val guest = GuestFiles(files.root(environment.id))
-            if (!java.nio.file.Files.isDirectory(guest.resolve(environment.startDirectory))) throw GuestSettingsFailure(GuestSettingsFailure.Field.StartingFolder, "Starting directory does not exist")
-            if (!java.nio.file.Files.isExecutable(guest.resolve(environment.shell))) throw GuestSettingsFailure(GuestSettingsFailure.Field.ShellProgram, "Guest shell is not executable")
-            guest.write("/etc/resolv.conf", "nameserver ${environment.dns}\n".byteInputStream(), true)
+        sessions.requireClosed(environment.id, "Close this environment's sessions before changing guest settings. New sessions use these values.")
+        check(records.get(environment.id).ready) { "Environment is not ready" }
+        operation(environment.id, "Saving settings…", completed) { files, cancel, _ ->
+            val tree = GuestFiles(files.root(environment.id), cancel)
+            if (!Files.isDirectory(tree.resolve(environment.startDirectory))) {
+                throw GuestSettingsFailure(GuestSettingsFailure.Field.StartingFolder, "Starting directory does not exist")
+            }
+            if (!EnvironmentStartup.acceptsExecutable(tree, environment.shell)) {
+                throw GuestSettingsFailure(GuestSettingsFailure.Field.ShellProgram, "Guest shell is not executable")
+            }
+            tree.write("/etc/resolv.conf", "nameserver ${environment.dns}\n".byteInputStream(), true)
             files.save(environment)
         }
     }
-    fun snapshot(id: String, sessions: SessionManager, output: (() -> java.io.OutputStream)? = null) {
-        val environment = environments.value.first { it.id == id }
+
+    fun snapshot(id: String, sessions: SessionManager, output: (() -> OutputStream)? = null) {
+        val guest = records.get(id)
         check(!File(files.instance(id), "root-access.pending").exists()) { "Recover root ownership in Working mode first" }
-        check(environment.ready)
-        if (output == null) check(environments.value.size < 20) { "Environment limit reached (20)" }
-        check(sessions.sessions.value.none { it.environmentId == id }) { "Close all sessions for this environment for a consistent snapshot. Nothing will be terminated automatically." }
-        operation(id, if (output == null) "Cloning…" else "Exporting backup…") { files, cancelled, progress ->
-            val backup = EnvironmentBackup(files, cancelled, progress)
-            if (output != null) output().use { backup.export(environment, it) }
-            else {
+        check(guest.ready)
+        if (output == null) requireSpace()
+        sessions.requireClosed(id, "Close all sessions for this environment for a consistent snapshot. Nothing will be terminated automatically.")
+        operation(id, if (output == null) "Cloning…" else "Exporting backup…") { files, cancel, report ->
+            val backup = EnvironmentBackup(files, cancel, report)
+            if (output != null) {
+                output().use { backup.export(guest, it) }
+            } else {
                 val archive = File.createTempFile("clone-", ".partial", context.cacheDir)
                 try {
-                    archive.outputStream().use { backup.export(environment, it) }
-                    archive.inputStream().use { backup.restore(it, environment.name.take(50) + " copy") }
-                } finally { archive.delete() }
-            }
-        }
-    }
-    fun restore(input: () -> java.io.InputStream) {
-        check(environments.value.size < 20) { "Environment limit reached (20)" }
-        operation("restore", "Restoring backup…") { files, cancelled, progress ->
-            input().use { EnvironmentBackup(files, cancelled, progress).restore(it) }
-        }
-    }
-
-
-    private suspend fun provision(environment: LinuxEnvironment, cancel: () -> Unit) {
-        try {
-            mutablePackageOutput.value = mutablePackageOutput.value + (environment.id to "")
-            update(environment.copy(provisioning = "Installing packages"))
-            withContext(Dispatchers.IO) {
-                fun run(argv: List<String>) {
-                    val result = GuestCommand.run(LinuxLaunch.specification(File(context.applicationInfo.nativeLibraryDir),
-                        files.root(environment.id), File(files.instance(environment.id), "runtime-tmp"),
-                        environment.copy(startDirectory = "/root"), argv), cancel) {
-                        mutableProgress.value = mapOf(environment.id to "Provisioning packages…")
-                        mutablePackageOutput.value = mutablePackageOutput.value + (environment.id to (mutablePackageOutput.value[environment.id].orEmpty() + it).takeLast(12000))
-                    }
-                    check(result.exitCode == 0) { "Package manager exited ${result.exitCode}; retry in Packages" }
+                    archive.outputStream().use { backup.export(guest, it) }
+                    cancel()
+                    archive.inputStream().use { backup.restore(it, guest.name.take(50) + " copy") }
+                } finally {
+                    archive.delete()
                 }
-                val alpine = environment.distribution == "alpine"
-                run(if (alpine) listOf("apk", "update") else listOf("apt-get", "update", "-o", "APT::Update::Error-Mode=any"))
-                run((if (alpine) listOf("apk", "add") else listOf("/usr/bin/env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "-y", "install", "--")) + PackageMetadata.names(environment.packagePlan))
             }
-            applyDefaults(environment.copy(provisioning = "Complete"))
-        } catch (failure: Exception) {
-            withContext(NonCancellable) { applyDefaults(environment.copy(provisioning = if (failure is CancellationException) "Cancelled; rootfs ready. Retry or skip packages." else "Failed; rootfs ready. Retry or edit packages.")) }
         }
     }
-    private suspend fun applyDefaults(environment: LinuxEnvironment) {
-        val configured = withContext(Dispatchers.IO) {
-            val guest = GuestFiles(files.root(environment.id))
-            val preferred = defaults.shell(environment.distribution)
-            val directory = defaults.directory(environment.distribution)
-            environment.copy(shell = preferred?.takeIf { runCatching { java.nio.file.Files.isExecutable(guest.resolve(it)) }.getOrDefault(false) } ?: environment.shell,
-                startDirectory = directory.takeIf { runCatching { java.nio.file.Files.isDirectory(guest.resolve(it)) }.getOrDefault(false) } ?: environment.startDirectory)
+
+    fun restore(input: () -> InputStream) {
+        requireSpace()
+        operation("restore", "Restoring backup…") { files, cancel, report ->
+            input().use { EnvironmentBackup(files, cancel, report).restore(it) }
         }
-        update(configured)
     }
+
+    private fun provision(guest: LinuxEnvironment, cancel: () -> Unit, report: (String) -> Unit) {
+        report("Provisioning packages…")
+        records.provision(guest, { resolveDefaults(it) }) {
+            val names = PackageMetadata.names(guest.packagePlan)
+            catalogs.Worker(guest, cancel).provision(names)
+        }
+    }
+
     fun retryProvision(id: String, sessions: SessionManager, plan: String?) {
-        check(sessions.sessions.value.none { it.environmentId == id }) { "Close this environment’s sessions first" }
-        val environment = environments.value.first { it.id == id && it.ready }
+        sessions.requireClosed(id, "Close this environment’s sessions first")
+        val guest = records.get(id)
+        check(guest.ready)
         plan?.let { PackageMetadata.names(it) }
-        operation(id, "Provisioning packages…") { _, cancel, _ ->
-            withContext(Dispatchers.Main) {
-                if (plan == null || plan.isBlank()) applyDefaults(environment.copy(packagePlan = plan ?: environment.packagePlan, provisioning = "Skipped"))
-                else provision(environment.copy(packagePlan = plan), cancel)
+        admit(setOf(id))
+        operations.submit(id, task(id, "Provisioning packages…", accepted = {
+            // Partial installations invalidate both the catalog and any earlier simulation.
+            if (!plan.isNullOrBlank()) catalogs.invalidate(id, dropCatalog = true)
+        }) { cancel, report ->
+            if (plan.isNullOrBlank()) {
+                records.save(guest.copy(packagePlan = plan ?: guest.packagePlan, provisioning = "Skipped"))
+            } else {
+                provision(guest.copy(packagePlan = plan), cancel, report)
             }
-        }
-    }
-    data class PackageSnapshot(val packages: List<GuestPackage>, val readAt: Long, val refreshedAt: Long? = null)
-    private val mutablePackages = MutableStateFlow<Map<String, PackageSnapshot>>(emptyMap())
-    val packages = mutablePackages.asStateFlow()
-    private val mutablePackageOutput = MutableStateFlow<Map<String, String>>(emptyMap())
-    val packageOutput = mutablePackageOutput.asStateFlow()
-    val packageReview = MutableStateFlow<Map<String, List<String>>>(emptyMap())
-    private val packageReviewActions = java.util.concurrent.ConcurrentHashMap<String, String>()
-    fun batchPackages(plans: Map<String, List<String>>, sessions: SessionManager, action: String) {
-        admit(plans.keys)
-        require(plans.isNotEmpty() && plans.size <= 20)
-        require(action in listOf("Review", "Review upgrades", "Review removal", "Install", "Upgrade", "Remove"))
-        packageBatchRunning.value = true
-        packageBatchOutcomes.value = plans.mapValues { "Pending" }
-        batchJob = scope.launch {
-            try {
-                for ((id, names) in plans) {
-                    ensureActive()
-                    try {
-                        batchAdvancing = true
-                        try { packageAction(id, sessions, action, names) } finally { batchAdvancing = false }
-                        job?.join()
-                        packageBatchOutcomes.value = packageBatchOutcomes.value + (id to operationResults.value[id].orEmpty())
-                    } catch (failure: CancellationException) { throw failure }
-                    catch (failure: Exception) { packageBatchOutcomes.value = packageBatchOutcomes.value + (id to (failure.message ?: "Failed")) }
-                }
-            } finally {
-                packageBatchOutcomes.value = packageBatchOutcomes.value.mapValues { if (it.value == "Pending") "Cancelled" else it.value }
-                packageBatchRunning.value = false
-            }
-        }
-    }
-    fun packageAction(id: String, sessions: SessionManager, action: String, names: List<String> = emptyList()) {
-        check(sessions.sessions.value.none { it.environmentId == id }) { "Close this environment’s sessions before package operations. No sessions are terminated automatically." }
-        val environment = environments.value.first { it.id == id }
-        check(!File(files.instance(id), "root-access.pending").exists()) { "Recover root ownership in Working mode first" }
-        check(environment.ready)
-        require(action in listOf("Read", "Refresh", "Review", "Install", "Upgrade", "Repair", "Review upgrades", "Details", "Review removal", "Remove"))
-        val selected = PackageMetadata.names(names.joinToString(" "))
-        require(action !in listOf("Review", "Install", "Review removal", "Remove") || selected.isNotEmpty())
-        if (action in listOf("Install", "Upgrade", "Remove")) {
-            val expected = when (action) { "Remove" -> "Review removal"; "Upgrade" -> "Review upgrades"; else -> "Review" }
-            check(packageReview.value[id] == selected && packageReviewActions[id] == expected) { "Review this operation first" }
-        }
-        packageReviewActions.remove(id)
-        packageReview.value = packageReview.value - id
-        val alpine = environment.distribution == "alpine"
-        operation(id, "Packages: $action") { _, cancel, report ->
-            fun run(argv: List<String>, visible: Boolean = true): String {
-                val spec = LinuxLaunch.specification(File(context.applicationInfo.nativeLibraryDir), files.root(id),
-                    File(files.instance(id), "runtime-tmp"), environment.copy(startDirectory = "/root"), argv)
-                val result = GuestCommand.run(spec, cancel) { output ->
-                    if (visible) mutablePackageOutput.value = mutablePackageOutput.value + (id to ((mutablePackageOutput.value[id].orEmpty() + output).takeLast(12000)))
-                }
-                if (visible) mutablePackageOutput.value = mutablePackageOutput.value + (id to result.output.takeLast(12000))
-                check(result.exitCode == 0) { "Package command exited ${result.exitCode}. Review package output. Locks are never removed; wait for other managers, then retry. Interrupted dpkg operations may need Repair." }
-                return result.output
-            }
-            if (action == "Details") {
-                require(selected.size == 1)
-                val old = mutablePackages.value[id] ?: error("Read packages first")
-                val name = selected.single().substringBefore(':'); val arch = selected.single().substringAfter(':', "")
-                if (!alpine) {
-                    val text = run(listOf("apt-cache", "show", "--no-all-versions", selected.single()), false)
-                    mutablePackages.value = mutablePackages.value + (id to old.copy(packages = old.packages.map { row ->
-                        if (row.name == name && (arch.isEmpty() || row.architecture == arch)) PackageMetadata.aptDetails(row, text) else row
-                    }))
-                }
-                return@operation
-            }
-            when (action) {
-                "Refresh" -> run(if (alpine) listOf("apk", "update") else listOf("apt-get", "update", "-o", "APT::Update::Error-Mode=any"))
-                "Review" -> { run(if (alpine) listOf("apk", "add", "--simulate") + selected else listOf("apt-get", "--simulate", "install", "--") + selected); packageReviewActions[id] = action; packageReview.value = packageReview.value + (id to selected); return@operation }
-                "Review removal" -> { run(if (alpine) listOf("apk", "del", "--simulate") + selected else listOf("apt-get", "--simulate", "remove", "--") + selected); packageReviewActions[id] = action; packageReview.value = packageReview.value + (id to selected); return@operation }
-                "Review upgrades" -> {
-                    run(if (alpine) listOf("apk", "upgrade", "--simulate") + selected else if (selected.isEmpty()) listOf("apt-get", "--simulate", "upgrade") else listOf("apt-get", "--simulate", "install", "--only-upgrade", "--") + selected)
-                    packageReviewActions[id] = action; packageReview.value = packageReview.value + (id to selected); return@operation
-                }
-                "Install" -> run(if (alpine) listOf("apk", "add") + selected else listOf("/usr/bin/env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "-y", "install", "--") + selected)
-                "Upgrade" -> run(if (alpine) listOf("apk", "upgrade") + selected else if (selected.isEmpty()) listOf("/usr/bin/env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "-y", "upgrade") else listOf("/usr/bin/env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "-y", "install", "--only-upgrade", "--") + selected)
-                "Remove" -> run(if (alpine) listOf("apk", "del") + selected else listOf("/usr/bin/env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "-y", "remove", "--") + selected)
-                "Repair" -> run(if (alpine) listOf("apk", "fix") else listOf("/usr/bin/env", "DEBIAN_FRONTEND=noninteractive", "dpkg", "--configure", "-a"))
-            }
-            report("Reading package metadata…")
-            val available = run(if (alpine) listOf("apk", "search", "-v") else listOf("apt", "list"), false)
-            val installed = run(if (alpine) listOf("apk", "info", "-v") else listOf("apt", "list", "--installed"), false)
-            val rows = if (alpine) PackageMetadata.apk(available, installed, run(listOf("apk", "--print-arch"), false), run(listOf("apk", "version", "-l", "<"), false), run(listOf("cat", "/lib/apk/db/installed"), false)) else PackageMetadata.apt(available, installed,
-                run(listOf("apt-cache", "search", "."), false),
-                run(listOf("dpkg-query", "-W", "-f=" + "\${Package}\t\${Architecture}\t\${Installed-Size}\n"), false))
-            val old = mutablePackages.value[id]
-            mutablePackages.value = mutablePackages.value + (id to PackageSnapshot(rows, System.currentTimeMillis(), if (action == "Refresh") System.currentTimeMillis() else old?.refreshedAt))
-        }
-    }
-    fun installOpenCode(id: String, sessions: SessionManager, saveLauncher: suspend (CliLauncher) -> Unit) {
-        val environment = environments.value.first { it.id == id && it.ready }
-        check(environment.distribution in listOf("debian", "ubuntu")) { "This OpenCode build requires ARM64 glibc; choose Debian or Ubuntu." }
-        check(sessions.sessions.value.none { it.environmentId == id }) { "Close this environment’s sessions first" }
-        val prerequisites = listOf("ca-certificates", "curl", "tar")
-        check(packageReview.value[id] == prerequisites) { "Review this operation first" }
-        operation(id, "Installing OpenCode…") { _, cancel, _ ->
-            fun run(argv: List<String>) {
-                val result = GuestCommand.run(LinuxLaunch.specification(File(context.applicationInfo.nativeLibraryDir), files.root(id),
-                    File(files.instance(id), "runtime-tmp"), environment.copy(startDirectory = "/root"), argv), cancel) { output ->
-                    mutablePackageOutput.value = mutablePackageOutput.value + (id to (mutablePackageOutput.value[id].orEmpty() + output).takeLast(12000))
-                }
-                check(result.exitCode == 0) { "Package command exited ${result.exitCode}. Review package output and retry." }
-            }
-            packageReview.value = packageReview.value - id
-            run(listOf("/usr/bin/env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "-y", "install", "--") + prerequisites)
-            val installer = context.assets.open("fandroid-tools").bufferedReader().use { it.readText() }
-            run(listOf("/bin/sh", "-c", installer, "fandroid-tools", "opencode"))
-            val launcher = CliLauncher(UUID.randomUUID().toString(), "OpenCode", id, environment.startDirectory, listOf("/usr/local/bin/opencode"))
-            withContext(Dispatchers.Main) { saveLauncher(launcher) }
-        }
-    }
-    suspend fun launcherSpecification(launcher: CliLauncher): io.github.aqsama.fandroidterminal.runtime.ShellSpec {
-        launcher.validated()
-        check(!File(files.instance(launcher.environmentId), "root-access.pending").exists()) { "Recover root ownership in Working mode first" }
-        val environment = environments.value.firstOrNull { it.id == launcher.environmentId } ?: error("Launcher environment unavailable. Edit the shortcut.")
-        check(environment.ready && environment.id !in progress.value && "workspace-backup" !in progress.value) { "Environment is busy or unavailable" }
-        return withContext(Dispatchers.IO) {
-            val guest = GuestFiles(files.root(environment.id))
-            check(java.nio.file.Files.isDirectory(guest.resolve(launcher.directory))) { "Launcher directory unavailable. Edit the shortcut." }
-            check(java.nio.file.Files.isExecutable(guest.resolve(launcher.arguments.first()))) { "Tool unavailable. Install a compatible package in Packages, or repair its executable path." }
-            LinuxLaunch.specification(File(context.applicationInfo.nativeLibraryDir), files.root(environment.id),
-                File(files.instance(environment.id), "runtime-tmp"), environment.copy(startDirectory = launcher.directory), launcher.arguments, shared = io.github.aqsama.fandroidterminal.runtime.SharedWorkspace(context).folderFor(environment.id))
-        }
-    }
-    fun readStartingDirectory(id: String, sessions: SessionManager, completed: (Result<String>) -> Unit) {
-        val environment = environments.value.first { it.id == id }
-        var directory = environment.startDirectory
-        fileOperation(id, sessions, "Resolving starting directory…", { error ->
-            completed(if (error == null) Result.success(directory) else Result.failure(error))
-        }) { guest ->
-            directory = EnvironmentStartup.resolve(environment, guest,
-                if (environment.inheritShell) defaults.shell(environment.distribution) else null,
-                if (environment.inheritDirectory) defaults.directory(environment.distribution) else null).startDirectory
-        }
-    }
-    suspend fun specification(id: String, directory: String? = null, chroot: Boolean = false): io.github.aqsama.fandroidterminal.runtime.ShellSpec {
-        val environment = environments.value.first { it.id == id }
-        check(chroot || !File(files.instance(id), "root-access.pending").exists()) { "Recover root ownership in Working mode first" }
-        check(environment.ready && id !in progress.value && "workspace-backup" !in progress.value) { "Environment is not ready" }
-        return withContext(Dispatchers.IO) {
-            val guest = GuestFiles(files.root(id))
-            val preferredShell = if (environment.inheritShell) defaults.shell(environment.distribution) else null
-            val preferredDirectory = if (environment.inheritDirectory) defaults.directory(environment.distribution) else null
-            val workspace = io.github.aqsama.fandroidterminal.runtime.SharedWorkspace(context)
-            val shared = workspace.folderFor(id)
-            val start = if (shared != null && workspace.grant(id).start && directory == null) "/shared" else directory
-            val resolved = EnvironmentStartup.resolve(environment, guest, preferredShell, preferredDirectory, if (start == "/shared") null else start).let { if (start == "/shared") it.copy(startDirectory = "/shared") else it }
-            if (chroot) return@withContext ExecutionAccess(context).chrootSpec(files.root(id), resolved, shared)
-            LinuxLaunch.specification(File(context.applicationInfo.nativeLibraryDir), files.root(id),
-                File(files.instance(id), "runtime-tmp"), resolved, shared = shared)
-        }
-    }
-    private fun configure(root: File, environment: LinuxEnvironment) {
-        fun write(path: String, text: String) {
-            val target = File(root, path)
-            check(target.canonicalFile.toPath().startsWith(root.canonicalFile.toPath())) { "Unsafe guest configuration path" }
-            check(target.parentFile!!.isDirectory || target.parentFile!!.mkdirs())
-            target.writeText(text)
-        }
-        listOf("tmp", "var/tmp", "root", "dev", "proc", "sys").forEach { path ->
-            val directory = File(root, path)
-            check(directory.canonicalFile.toPath().startsWith(root.canonicalFile.toPath()))
-            check(directory.isDirectory || directory.mkdirs())
-        }
-        write("etc/resolv.conf", "nameserver ${EnvironmentFiles.validateDns(environment.dns)}\n")
-        write("usr/local/bin/fandroid-tools", context.assets.open("fandroid-tools").bufferedReader().use { it.readText() })
-        File(root, "usr/local/bin/fandroid-tools").setExecutable(true, false)
-        write("etc/hosts", "127.0.0.1 localhost\n::1 localhost\n")
-        if (environment.distribution != "alpine") {
-        // Rootless dpkg cannot chown to apt's sandbox user. Run downloads as guest root.
-        write("etc/apt/apt.conf.d/99fandroid", "APT::Sandbox::User \"root\";\n")
-        write("usr/sbin/policy-rc.d", "#!/bin/sh\nexit 101\n")
-        File(root, "usr/sbin/policy-rc.d").setExecutable(true, false)
-        }
-        // Bootstrap HTTPS until Debian's ca-certificates package is installed. Android's
-        // accepted roots are used; TLS verification is never disabled.
-        val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
-        factory.init(null as KeyStore?)
-        val certificates = factory.trustManagers.filterIsInstance<X509TrustManager>().flatMap { it.acceptedIssuers.toList() }
-        check(certificates.isNotEmpty()) { "Android trust store has no certificates" }
-        val encoder = Base64.getMimeEncoder(64, byteArrayOf(10))
-        write("etc/ssl/certs/ca-certificates.crt", certificates.joinToString("") {
-            "-----BEGIN CERTIFICATE-----\n${encoder.encodeToString(it.encoded)}\n-----END CERTIFICATE-----\n"
         })
     }
-    private fun probe(root: File, environment: LinuxEnvironment, cancelled: () -> Unit) {
-        val spec = LinuxLaunch.specification(File(context.applicationInfo.nativeLibraryDir), root,
-            File(files.instance(environment.id), "runtime-tmp"), environment,
-            listOf("/bin/sh", "-ec", (if (environment.distribution == "alpine")
-                "test \"\$(apk --print-arch)\" = aarch64; test -x /sbin/apk; " else
-                "test \"\$(dpkg --print-architecture)\" = arm64; test -x /usr/bin/apt-get; ") +
-                "test -s /etc/ssl/certs/ca-certificates.crt; test -s /etc/resolv.conf; touch /root/.fandroid-probe /tmp/.fandroid-probe; rm /root/.fandroid-probe /tmp/.fandroid-probe"))
-        val output = File(files.instance(environment.id), "probe.txt")
-        val builder = ProcessBuilder(spec.arguments).directory(File(spec.cwd)).redirectErrorStream(true).redirectOutput(output)
-        builder.environment().clear(); builder.environment().putAll(spec.environment)
-        val process = builder.start()
-        try {
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(45)
-            while (!process.waitFor(100, TimeUnit.MILLISECONDS)) {
-                cancelled()
-                check(System.nanoTime() < deadline && output.length() < 65536) { "Guest probe timed out. This phone may restrict PRoot tracing" }
-            }
-            check(process.exitValue() == 0) { "Guest probe failed (${process.exitValue()}): ${output.readText().take(2000)}" }
-        } finally {
-            process.destroy()
-            if (!process.waitFor(500, TimeUnit.MILLISECONDS)) process.destroyForcibly()
-            output.delete()
+
+    fun batchPackages(plans: Map<String, List<String>>, sessions: SessionManager, action: String) {
+        require(plans.isNotEmpty() && plans.size <= 20)
+        require(PackageChange.forAction(action) != null)
+        val targets = plans.mapValues { (_, names) -> names.toList() }
+        admit(targets.keys)
+        operations.batch(targets.keys) { id ->
+            files.requireAppAccess(setOf(id))
+            packageTask(id, sessions, action, targets.getValue(id))
         }
     }
-}
 
-/** Recovery must publish even when its calling install job has already been cancelled. */
-internal suspend fun recoverInstallation(
-    environment: LinuxEnvironment,
-    failure: Exception,
-    files: EnvironmentFiles,
-    save: suspend (LinuxEnvironment) -> Unit,
-    saveFailed: (LinuxEnvironment, Exception) -> Unit,
-) = withContext(NonCancellable) {
-    val ready = withContext(Dispatchers.IO) { File(files.root(environment.id), ".fandroid-ready").isFile }
-    val result = environment.copy(state = if (ready) "Ready" else if (failure is CancellationException)
-        "Cancelled — retry when ready" else "${failure.message ?: "Installation failed"}. Check storage/network and retry.")
-    try { save(result) }
-    catch (error: Exception) { saveFailed(result, error) }
+    fun packageAction(id: String, sessions: SessionManager, action: String, names: List<String> = emptyList()) {
+        admit(setOf(id))
+        operations.submit(id, packageTask(id, sessions, action, names))
+    }
+
+    private fun packageTask(id: String, sessions: SessionManager, action: String, names: List<String>): EnvironmentTask {
+        sessions.requireClosed(id, "Close this environment’s sessions before package operations. No sessions are terminated automatically.")
+        val guest = records.get(id)
+        check(!File(files.instance(id), "root-access.pending").exists()) { "Recover root ownership in Working mode first" }
+        check(guest.ready)
+        val selected = PackageMetadata.names(names.joinToString(" "))
+        catalogs.verify(id, action, selected)
+        return task(id, "Packages: $action",
+            accepted = { catalogs.invalidate(id) },
+            completed = { failure -> catalogs.completed(id, action, selected, failure) },
+        ) { cancel, report ->
+            catalogs.Worker(guest, cancel).perform(action, selected, report)
+        }
+    }
+
+    private fun tools(): String = context.assets.open("fandroid-tools").bufferedReader().use { it.readText() }
+
+    fun installOpenCode(id: String, sessions: SessionManager, saveLauncher: suspend (CliLauncher) -> Unit) {
+        val guest = records.get(id)
+        check(guest.ready)
+        check(guest.distribution in listOf("debian", "ubuntu")) {
+            "This OpenCode build requires ARM64 glibc; choose Debian or Ubuntu."
+        }
+        sessions.requireClosed(id, "Close this environment’s sessions first")
+        val prerequisites = listOf("ca-certificates", "curl", "tar")
+        catalogs.verify(id, "Install", prerequisites)
+        admit(setOf(id))
+        operations.submit(id, task(id, "Installing OpenCode…",
+            accepted = { catalogs.invalidate(id, dropCatalog = true) },
+        ) { cancel, _ ->
+            catalogs.Worker(guest, cancel).installTool(prerequisites, ::tools)
+            val launcher = CliLauncher(UUID.randomUUID().toString(), "OpenCode", id,
+                guest.startDirectory, listOf("/usr/local/bin/opencode"))
+            withContext(Dispatchers.Main) { saveLauncher(launcher) }
+        })
+    }
+
+    suspend fun launcherSpecification(launcher: CliLauncher, project: Boolean = false): ShellSpec {
+        val approved = launcher.validated()
+        val id = approved.environmentId
+        val guest = environments.value.firstOrNull { it.id == id }
+            ?: error("Launcher environment unavailable. Edit the shortcut.")
+        check(canLaunch(id)) { "Environment is busy or unavailable" }
+        return withContext(Dispatchers.IO) {
+            val shared = SharedWorkspace(context).mountFor(id)?.folder
+            files.requireAppAccess(setOf(id))
+            val root = files.root(id)
+            val tree = GuestFiles(root)
+            if (project) LinuxLaunch.checkProject(tree, approved.directory)
+            check(Files.isDirectory(tree.resolve(approved.directory))) { "Launcher directory unavailable. Edit the shortcut." }
+            check(EnvironmentStartup.acceptsExecutable(tree, approved.arguments.first())) {
+                "Tool unavailable. Install a compatible package in Packages, or repair its executable path."
+            }
+            LinuxLaunch.specification(nativeDir, root, File(files.instance(id), "runtime-tmp"),
+                guest.copy(startDirectory = approved.directory), approved.arguments,
+                shared = shared)
+        }
+    }
+
+    private fun resolveDefaults(
+        guest: LinuxEnvironment,
+        tree: GuestFiles = GuestFiles(files.root(guest.id)),
+        directory: String? = null,
+    ): LinuxEnvironment {
+        val preferences = defaults.resolve(guest.distribution)
+        return EnvironmentStartup.resolve(guest, tree,
+            preferences.shell.takeIf { guest.inheritShell },
+            preferences.directory.takeIf { guest.inheritDirectory },
+            directory)
+    }
+
+    fun readStartingDirectory(id: String, sessions: SessionManager, completed: (Result<String>) -> Unit) {
+        val guest = records.get(id)
+        var directory = guest.startDirectory
+        fileOperation(id, sessions, "Resolving starting directory…", { failure ->
+            completed(if (failure == null) Result.success(directory) else Result.failure(failure))
+        }) { tree -> directory = resolveDefaults(guest, tree).startDirectory }
+    }
+
+    suspend fun specification(id: String, directory: String? = null, chroot: Boolean = false, project: Boolean = false): ShellSpec {
+        val guest = records.get(id)
+        check(canLaunch(id)) { "Environment is not ready" }
+        return withContext(Dispatchers.IO) {
+            val mount = SharedWorkspace(context).mountFor(id)
+            if (!chroot) files.requireAppAccess(setOf(id))
+            val root = files.root(id)
+            if (project) {
+                check(!chroot)
+                LinuxLaunch.checkProject(GuestFiles(root), requireNotNull(directory))
+            }
+            val start = directory ?: "/shared".takeIf { mount?.start == true }
+            val resolved = if (start == "/shared") {
+                resolveDefaults(guest, GuestFiles(root)).copy(startDirectory = "/shared")
+            } else resolveDefaults(guest, GuestFiles(root), start)
+            if (chroot) ExecutionAccess(context).chrootSpec(root, resolved, mount?.folder)
+            else LinuxLaunch.specification(nativeDir, root, File(files.instance(id), "runtime-tmp"),
+                resolved, shared = mount?.folder)
+        }
+    }
 }

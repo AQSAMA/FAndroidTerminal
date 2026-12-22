@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<resources>
+    <string name="readback_action">التحقق من ملف لينكس</string>
+    <string name="readback_checking">جارٍ التحقق من ملف لينكس…</string>
+    <string name="readback_matches_draft">طابق ملف لينكس مسودتك عند التحقق. ما زالت مسودة التطبيق معلّقة.</string>
+    <string name="readback_matches_original">طابق ملف لينكس النسخة الأصلية عند التحقق ولم يتضمّن تعديلات مسودتك.</string>
+    <string name="readback_differs">اختلف ملف لينكس عن النسختين. لم تتغيّر مسودتك. بعد إغلاق جلسات هذه البيئة، اختر «مقارنة» لمراجعة الاختلافات.</string>
+    <string name="readback_unverified">تعذّر التحقق من ملف لينكس. لم تتغيّر مسودتك.</string>
+</resources>

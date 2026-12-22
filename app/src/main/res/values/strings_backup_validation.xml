@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_validation_commands_too_large">Saved commands exceed the backup limit. Shorten them or leave out Input settings.</string>
+    <string name="backup_validation_launchers_too_large">Saved launchers exceed the backup limit. Shorten them or leave out Startup settings.</string>
+    <string name="backup_validation_settings_too_large">These settings exceed the backup limit. Select fewer groups and try again.</string>
+</resources>

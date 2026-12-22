@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="launch_failed_generic">تعذّر بدء الجلسة. أعد المحاولة.</string>
+    <string name="clipboard_plain_only">انسخ نصًا عاديًا للصقه هنا.</string>
+    <string name="clipboard_hidden">أزل محارف التحكم أو الاتجاه المخفية قبل الإرسال.</string>
+    <string name="review_link">مراجعة الرابط</string>
+    <string name="review_invalid_link">عنوان الويب غير صالح.</string>
+</resources>

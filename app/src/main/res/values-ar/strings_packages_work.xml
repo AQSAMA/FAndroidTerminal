@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pkg_cached">يمكنك البحث في هذه النسخة أثناء عمل الجلسات. لتعديل الحزم أو جلب بيانات جديدة، أغلق جلسات هذه البيئة أولًا.</string>
+    <string name="pkg_locked">لا توجد قائمة محفوظة بعد. لقراءة الحزم، أغلق جلسات هذه البيئة أولًا.</string>
+    <string name="pkg_local">قراءة القائمة المحلية</string>
+    <string name="pkg_download">تنزيل الفهارس</string>
+    <string name="pkg_local_help">اقرأ القائمة المحلية كما هي، أو نزّل أحدث فهارس المستودعات. لن يثبّت أيّ من الخيارين حزمًا.</string>
+    <string name="pkg_refreshed">آخر تحديث للفهارس: %1$s</string>
+    <string name="pkg_profile">إعداد الحزم</string>
+    <string name="pkg_profile_help">يؤدي التثبيت إلى تحديث الفهارس وتثبيت هذه الحزم فورًا. التخطي لا يزيل الحزم المثبّتة.</string>
+    <string name="pkg_invalid_names">أدخل ما يصل إلى 100 اسم حزمة وافصل بينها بمسافات أو فواصل. في بيئة Alpine، اكتب الأسماء دون لاحقة المعمارية.</string>
+    <string name="pkg_import_hint">ألصق أسماء الحزم أو قائمة منسوخة. ستُستخدم الأسماء فقط. راجع خطة التثبيت قبل تنفيذها.</string>
+    <string name="pkg_review_install">مراجعة التثبيت</string>
+    <string name="pkg_review_update">مراجعة التحديث</string>
+    <string name="pkg_update_count">مراجعة التحديثات (%1$d)</string>
+    <string name="pkg_remove_count">مراجعة الإزالة (%1$d)</string>
+    <string name="pkg_selection">مراجعة التحديد (%1$d)</string>
+    <string name="pkg_limit">بلغت حدّ التحديد (100 حزمة). ألغِ تحديد حزمة لإضافة أخرى.</string>
+    <string name="pkg_missing">لم يعد التحديد يطابق القائمة. ألغِ تحديد العناصر غير المتاحة أو أعد قراءة القائمة المحلية.</string>
+    <string name="pkg_remove_item">إلغاء تحديد %1$s</string>
+    <string name="pkg_omitted">عدد الحزم المستبعدة من هذه العملية: %1$d. يقتصر الطلب على الأسماء المذكورة أدناه.</string>
+    <string name="pkg_need_review">لا يمكن تنفيذ هذه الخطة. أغلق المعاينة وراجع العملية مجددًا.</string>
+    <string name="pkg_stop_preview">إيقاف المحاكاة</string>
+    <string name="pkg_stop_batch">إيقاف عملية الحزم</string>
+    <string name="pkg_working">إغلاق هذه النافذة لا يوقف العملية.</string>
+    <string name="pkg_output_tail">المخرجات · آخر 12,000 حرف</string>
+    <string name="pkg_update_scope">جميع التحديثات المتاحة، بما فيها حزم لا تظهر في نتائج البحث الحالية.</string>
+    <string name="pkg_no_description">لا يوجد وصف متاح.</string>
+    <string name="pkg_results">نتائج عملية الحزم</string>
+    <string name="pkg_sort">الترتيب والعرض</string>
+    <string name="pkg_manager">إجراءات الحزم · %1$s</string>
+    <string name="pkg_no_updates">لا تظهر تحديثات في هذه القائمة. نزّل الفهارس للتحقّق من المستودعات.</string>
+    <string name="pkg_clear_filters">مسح البحث والفلاتر</string>
+    <string name="pkg_apk_repos">مستودعات apk المُعدّة</string>
+    <string name="pkg_install_preview">معاينة التثبيت</string>
+    <string name="pkg_removal_preview">معاينة الإزالة</string>
+    <string name="pkg_update_preview">معاينة التحديث</string>
+    <string name="pkg_current_size">الحجم المثبّت حاليًا</string>
+    <string name="pkg_choose">تحديد %1$s</string>
+</resources>

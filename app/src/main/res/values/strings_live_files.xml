@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_read_only">PRoot · Read only</string>
+    <string name="live_reading">Reading guest files…</string>
+    <string name="live_snapshot">Snapshot only. Refresh to see changes from the terminal.</string>
+    <string name="live_guest_root">Go to guest root /</string>
+    <string name="live_unavailable">Preview unavailable</string>
+    <string name="live_text_error">Only regular UTF-8 text files up to 64 KiB can be previewed. The file may have changed. Try refreshing or open it in the terminal.</string>
+    <string name="live_folder_error">This folder changed or could not be checked safely. Try the parent folder or use the terminal. Links and mounts are unavailable here.</string>
+    <string name="live_empty_text">This text file is empty.</string>
+    <string name="live_no_results">No matching files available for preview.</string>
+    <string name="live_omitted">Some entries are hidden, including links, mounts and special files.</string>
+    <string name="live_limited">Showing eligible items from the first 4,096 entries. Use the terminal for the full list.</string>
+    <string name="live_too_large">Larger than the 64 KiB preview limit</string>
+    <string name="files_wait_for_close">Wait for the terminal to finish closing before opening Files.</string>
+    <string name="live_elevated">Live previews pause while any root, Shizuku or root-chroot session is open, including archived sessions. You can still browse from the terminal.</string>
+    <string name="live_browse">Browse without closing this draft</string>
+    <string name="live_return_draft">Back to draft</string>
+</resources>

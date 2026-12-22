@@ -1,39 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.aqsama.fandroidterminal
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.draw.drawBehind
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.*
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,11 +49,25 @@ internal class WorkspaceActions(
     val dismissHint: () -> Unit,
 )
 
+@Stable
+private class TerminalKeyboard {
+    var requested by mutableStateOf(false)
+        private set
+    var sequence by mutableIntStateOf(0)
+        private set
+
+    fun show() { requested = true; sequence++ }
+    fun toggle(visible: Boolean) { requested = !visible; sequence++ }
+    fun clear() { requested = false }
+}
+
+/** A single native surface survives opening the workbench, switching tools and hiding the keyboard. */
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 internal fun TerminalWorkspace(
     controller: WorkspaceController, service: TerminalService, workspace: WorkspaceState,
-    selected: TerminalSession?, sessions: List<TerminalSession>, environments: List<LinuxEnvironment>, wide: Boolean,
-    openDrawer: () -> Unit, drawerBlocksInput: Boolean, terminalBounds: (Rect) -> Unit,
+    selected: TerminalSession?, sessions: List<TerminalSession>, environments: List<LinuxEnvironment>,
+    openDrawer: () -> Unit, drawerBlocksInput: Boolean,
     onSelection: (org.connectbot.terminal.SelectionController?) -> Unit,
 ) {
     val preferences = controller.preferences
@@ -76,211 +78,238 @@ internal fun TerminalWorkspace(
             WorkspaceTab(session.listEntry(), controller.environmentName(session), environment?.distribution, session.executionIdentity)
         }
     }
-    val actions = remember(controller) {
-        WorkspaceActions(openDrawer = openDrawer,
-            newSession = { id, mode -> controller.open(id, mode = mode) },
-            select = { id -> controller.session(id)?.let(controller::select) },
-            sessionCommand = { id, command -> controller.session(id)?.let { sessionCommand(controller, it, command) } },
-            navigate = controller.navigator::push,
-            dismissHint = preferences::dismissLinuxHint)
+    val current = tabs.firstOrNull { it.entry.id == selected?.id }
+    val chrootOwners = sessions.filter { it.mode == ExecutionMode.Chroot }.mapNotNull { it.environmentId }.toSet()
+    val ready = environments.filter { it.ready && it.id !in progress && "workspace-backup" !in progress }
+    val regular = ready.filterNot { it.id in chrootOwners }
+    val guest = selected?.environmentId
+    val scheme = TerminalSchemes.get(preferences.palette)
+    val keyboard = remember { TerminalKeyboard() }
+    var choose by remember { mutableStateOf(false) }
+    var directoryRequested by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf<String?>(null) }
+    val actions = WorkspaceActions(openDrawer = openDrawer,
+        newSession = { id, mode -> controller.open(id, mode = mode) },
+        select = { id -> controller.session(id)?.takeUnless { it.archived }?.let(controller::select) },
+        sessionCommand = { id, command -> controller.session(id)?.let { sessionCommand(controller, it, command) } },
+        navigate = controller.navigator::push,
+        dismissHint = preferences::dismissLinuxHint)
+    if (current == null || selected == null) {
+        EmptyWorkspace(sessions.any { it.archived }, sessions.size < SESSION_LIMIT, actions)
+        return
     }
-    WorkspaceChrome(
-        current = tabs.firstOrNull { it.entry.id == selected?.id }, tabs = tabs, wide = wide,
-        canOpen = sessions.size < SESSION_LIMIT,
-        readyEnvironments = environments.filter { it.ready && it.id !in progress },
-        showLinuxHint = environments.isEmpty() && !preferences.linuxHintDismissed,
+    val pending = workspace.launchSlot.busy || workspace.launchSlot.result != null
+    val fileDraft = guest?.let(workspace::draft)
+    val commandActions = StudioActions(
+        select = actions.select,
+        newSession = { id -> actions.newSession(id, null) },
+        chooseSession = { choose = true }, directoryShown = { directoryRequested = false },
+        commands = { controller.overlay = Overlay.Commands(selected.id) },
+        draft = { controller.overlay = Overlay.ComposeCommand(selected.id) },
+        keyboard = keyboard::show, more = { menu = selected.id },
+        navigate = actions.navigate, dismissHint = actions.dismissHint,
+        openFiles = { actions.navigate(guest?.let { Screen.Files(it) } ?: Screen.Environments) },
+        preferFocus = preferences::rememberFocus,
+    )
+    val model = StudioModel(
+        current = current, tabs = tabs, recent = workspace.recentSessionIds,
         progress = progress.values.firstOrNull()?.let { operationLabel(it) },
-        actions = actions,
-    ) {
-        if (selected != null) SessionBody(selected, controller, workspace, drawerBlocksInput, terminalBounds, onSelection)
-        else EmptyWorkspace(sessions.isNotEmpty(), sessions.size < SESSION_LIMIT, actions)
-    }
-}
-
-/** Top bar, session tabs and banners around the terminal content. */
-@Composable
-internal fun WorkspaceChrome(
-    current: WorkspaceTab?, tabs: List<WorkspaceTab>, wide: Boolean, canOpen: Boolean,
-    readyEnvironments: List<LinuxEnvironment>, showLinuxHint: Boolean, progress: String?,
-    actions: WorkspaceActions, content: @Composable () -> Unit,
-) {
-    Column(Modifier.fillMaxSize()) {
-        WorkspaceTopBar(current, tabs, wide, canOpen, readyEnvironments, actions)
-        AnimatedVisibility(showLinuxHint) { LinuxHint(actions) }
-        if (progress != null) Surface(color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
-            Row(Modifier.fillMaxWidth().clickable { actions.navigate(Screen.Environments) }.padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                Text(progress, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
-                Icon(painterResource(R.drawable.ic_chevron), stringResource(R.string.view_operation), Modifier.size(18.dp))
-            }
-        }
-        Box(Modifier.weight(1f).fillMaxWidth()) { content() }
-    }
-}
-
-@Composable
-private fun WorkspaceTopBar(current: WorkspaceTab?, tabs: List<WorkspaceTab>, wide: Boolean, canOpen: Boolean, ready: List<LinuxEnvironment>, actions: WorkspaceActions) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (!wide) IconButton(onClick = actions.openDrawer) { Icon(painterResource(R.drawable.ic_menu), stringResource(R.string.open_sidebar)) }
-        // Several sessions: the tabs are the title (one bar, more terminal rows).
-        if (tabs.size > 1) Box(Modifier.weight(1f)) { SessionTabs(tabs, current?.entry?.id, actions) }
-        else Row(Modifier.weight(1f).clip(MaterialTheme.shapes.medium).clickable(enabled = !wide, onClick = actions.openDrawer).padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            ContextBadge(current?.distribution, small = true)
-            Column(Modifier.padding(start = 10.dp)) {
-                if (current != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(current.entry.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        if (current.entry.status != SessionStatus.Running) {
-                            Spacer(Modifier.width(8.dp)); SessionStatusMark(current.entry.status)
-                        }
+        canOpen = sessions.size < SESSION_LIMIT && !pending,
+        typing = keyboard.requested && WindowInsets.isImeVisible,
+        directory = fileDraft?.let { it.previewDirectory ?: it.directory }, draftName = fileDraft?.takeIf { it.dirty }?.path?.substringAfterLast('/'),
+        firstRun = environments.isEmpty() && !preferences.linuxHintDismissed,
+        canvas = Color(scheme.background), ink = Color(scheme.foreground), preferFocus = preferences.preferFocus,
+        showDirectory = directoryRequested, supportsIntegrated = service.environments.supported,
+        sessionCount = sessions.size,
+        blockedShell = guest != null && regular.none { it.id == guest },
+    )
+    FolioWorkspace(model, commandActions, directory = { tools, close ->
+        WorkspaceSidebar(
+            Screen.Terminal, progress.keys, sessions, environments, selected.id,
+            navigate = { screen -> close?.invoke(); actions.navigate(screen) },
+            select = { target ->
+                if (controller.session(target.id) === target) { close?.invoke(); controller.select(target) }
+            },
+            action = { target, command ->
+                if (controller.session(target.id) === target) sessionCommand(controller, target, command)
+            },
+            newSession = { id -> close?.invoke(); controller.open(id) },
+            launchers = preferences.launchers,
+            launchTool = { launcher -> close?.invoke(); controller.launch(launcher) },
+            commands = { close?.invoke(); commandActions.commands() },
+            recent = workspace.recentSessionIds, chooseEnvironment = { close?.invoke(); choose = true },
+            compact = true, canOpen = model.canOpen, close = close, toolsInitiallyOpen = tools,
+        )
+    }, files = { close ->
+        if (guest != null && fileDraft != null) key(guest) {
+            FilesPage(service, guest, current.environmentName, preferences, fileDraft,
+                manageSessions = { controller.overlay = Overlay.Owners(guest, fromFiles = true) },
+                returnToTerminal = close, editorLaunchPending = pending,
+                liveActive = controller.navigator.current == Screen.Terminal,
+                pin = if (workspace.canPinDraft(guest)) ({ editor ->
+                    if (controller.navigator.current == Screen.Terminal && controller.service === service &&
+                        controller.overlay == null && controller.selectedId == selected.id &&
+                        workspace.pinDraft(guest, editor)) close()
+                }) else null,
+                openProject = { path ->
+                    if (controller.selectedId == selected.id && controller.session(selected.id) === selected &&
+                        selected.environmentId == guest && selected.mode == ExecutionMode.PRoot) {
+                        controller.openProject(service, Screen.Terminal, guest, path)
                     }
-                    Text(ltr(current.identity.ifBlank { current.environmentName }), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                } else Text(stringResource(R.string.terminal_label), style = MaterialTheme.typography.titleMedium)
-            }
-        }
-        val environmentId = current?.entry?.environmentId
-        NewSessionButton(environmentId, canOpen, ready, actions)
-        Box {
-            var menu by remember { mutableStateOf(false) }
-            IconButton(onClick = { menu = true }, Modifier.size(44.dp)) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.session_actions)) }
-            DropdownMenu(menu, { menu = false }) {
-                if (current != null) {
-                    SessionMenuItems(current.entry.archived) { command -> menu = false; actions.sessionCommand(current.entry.id, command) }
-                    if (environmentId != null) {
-                        HorizontalDivider()
-                        ActionMenuItem(stringResource(R.string.packages_title), R.drawable.ic_download) { menu = false; actions.navigate(Screen.Packages(environmentId)) }
-                        ActionMenuItem(stringResource(R.string.environment_files), R.drawable.ic_files) { menu = false; actions.navigate(Screen.Files(environmentId)) }
-                        ActionMenuItem(stringResource(R.string.guest_settings_title), R.drawable.ic_environments) { menu = false; actions.navigate(Screen.Environment(environmentId)) }
+                },
+                sendPath = if (current.entry.status == SessionStatus.Running && selected.mode == ExecutionMode.PRoot)
+                    ({ path -> controller.offerPath(selected, guest, path) }) else null,
+                activeOwner = {
+                    controller.navigator.current == Screen.Terminal && controller.service === service &&
+                        workspace.ownsGeneration(service.sessions.generation) && controller.overlay == null &&
+                        controller.selectedId == selected.id && controller.session(selected.id) === selected &&
+                        selected.environmentId == guest && selected.mode == ExecutionMode.PRoot
+                },
+                launchEditor = { launcher, transfer ->
+                    if (controller.navigator.current == Screen.Terminal && controller.service === service &&
+                        workspace.ownsGeneration(service.sessions.generation) && controller.overlay == null &&
+                        controller.selectedId == selected.id && controller.session(selected.id) === selected &&
+                        selected.environmentId == guest && selected.mode == ExecutionMode.PRoot &&
+                        launcher.environmentId == guest && (transfer == null ||
+                            transfer.matches(fileDraft) && launcher.arguments.lastOrNull() == transfer.path &&
+                                workspace.pinDraft(guest, fileDraft.files.editorIdentity))) {
+                        close()
+                        controller.launch(launcher)
                     }
-                    HorizontalDivider()
+                }, terminal = { id, dir -> close(); controller.open(id, dir) })
+        }
+    }) { showKeys, browserOwnsInput ->
+        SessionBody(selected, current.entry.status, controller, workspace, drawerBlocksInput || browserOwnsInput || choose || menu != null || controller.overlay != null,
+            onSelection, keyboard, showKeys, { directoryRequested = true })
+    }
+    if (choose) SessionChooser(regular, ready, actions) { choose = false }
+    if (menu != null && menu != selected.id) LaunchedEffect(menu, selected.id) { menu = null }
+    if (menu == selected.id) {
+        val dismiss = { menu = null }
+        ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                SheetHeader(controller.identity(selected), dismiss)
+                CommandAuthority(selected.executionIdentity)
+                fun open(screen: Screen) { dismiss(); actions.navigate(screen) }
+                ActionMenuItem(stringResource(R.string.sessions_label), R.drawable.ic_list, modifier = Modifier.testTag("manage-session-list")) { dismiss(); directoryRequested = true }
+                if (current.entry.status == SessionStatus.Running) {
+                    ActionMenuItem(stringResource(R.string.write_command), R.drawable.ic_edit) { dismiss(); commandActions.draft() }
+                    ActionMenuItem(stringResource(R.string.commands_title), R.drawable.ic_commands) { dismiss(); commandActions.commands() }
                 }
-                ActionMenuItem(stringResource(R.string.settings_label), R.drawable.ic_settings) { menu = false; actions.navigate(Screen.Settings) }
+                ActionMenuItem(stringResource(if (model.preferFocus) R.string.folio_restore_header else R.string.folio_collapse_header),
+                    if (model.preferFocus) R.drawable.ic_workspace else R.drawable.ic_focus) {
+                    dismiss(); commandActions.preferFocus(!model.preferFocus)
+                }
+                ActionMenuItem(stringResource(R.string.execution_choose), R.drawable.ic_add, enabled = model.canOpen) {
+                    dismiss(); choose = true
+                }
+                if (guest != null) {
+                    ActionMenuItem(stringResource(R.string.packages_title), R.drawable.ic_download) { open(Screen.Packages(guest)) }
+                    ActionMenuItem(stringResource(R.string.guest_settings_title), R.drawable.ic_settings) { open(Screen.Environment(guest)) }
+                }
+                ActionMenuItem(stringResource(R.string.unkernel_title), R.drawable.ic_guest_vm) { open(Screen.Unkernel) }
+                ActionMenuItem(stringResource(R.string.device_tools_title), R.drawable.ic_phone_control) { open(Screen.Device) }
+                ActionMenuItem(stringResource(R.string.settings_label), R.drawable.ic_settings) { open(Screen.Settings) }
+                HorizontalDivider()
+                SessionMenuItems(selected.archived, if (guest != null) ({ open(Screen.Files(guest)) }) else null) { action ->
+                    dismiss(); actions.sessionCommand(selected.id, action)
+                }
             }
         }
     }
 }
 
-/** Tap keeps the current context; the chevron (or a long press) chooses authority and environment. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun NewSessionButton(environmentId: String?, canOpen: Boolean, ready: List<LinuxEnvironment>, actions: WorkspaceActions) {
-    var chooser by remember { mutableStateOf(false) }
-    val haptic = LocalHapticFeedback.current
-    Box {
-        Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier.padding(horizontal = 2.dp).height(38.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.width(38.dp).fillMaxHeight().combinedClickable(enabled = canOpen, onClickLabel = stringResource(R.string.new_session), onLongClickLabel = stringResource(R.string.execution_choose),
-                    onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); chooser = true }, onClick = { actions.newSession(environmentId, null) }), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_add), stringResource(R.string.new_session), Modifier.size(20.dp))
-                }
-                VerticalDivider(Modifier.height(18.dp), color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .25f))
-                Box(Modifier.width(24.dp).fillMaxHeight().clickable(enabled = canOpen) { chooser = true }, contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_chevron_down), stringResource(R.string.execution_choose), Modifier.size(16.dp))
-                }
+private fun SessionChooser(ready: List<LinuxEnvironment>, eligible: List<LinuxEnvironment>, actions: WorkspaceActions, dismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        SessionChooserContent(ready, actions, eligible, dismiss)
+    }
+}
+
+@Composable
+internal fun SessionChooserContent(ready: List<LinuxEnvironment>, actions: WorkspaceActions, eligible: List<LinuxEnvironment> = ready, dismiss: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+        SheetHeader(stringResource(R.string.folio_new_project), dismiss)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            StudioAction(R.drawable.ic_android, stringResource(R.string.folio_instant),
+                detail = stringResource(R.string.folio_sandbox), tint = contextColor(null)) {
+                dismiss(); actions.newSession(null, ExecutionMode.Android)
             }
-        }
-        DropdownMenu(chooser, { chooser = false }) {
-            Text(stringResource(R.string.android_shell), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-            listOf(ExecutionMode.Android, ExecutionMode.Shizuku, ExecutionMode.Root).forEach { mode ->
-                DropdownMenuItem(text = { Text(mode.identity) }, leadingIcon = { Icon(painterResource(R.drawable.ic_android), null, Modifier.size(20.dp)) },
-                    onClick = { chooser = false; actions.newSession(null, mode) })
-            }
+            if (ready.isNotEmpty()) StudioHeading(stringResource(R.string.routes_integrated_linux))
             ready.forEach { guest ->
-                HorizontalDivider()
-                Text(guest.name, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                listOf(ExecutionMode.PRoot, ExecutionMode.Chroot).forEach { mode ->
-                    DropdownMenuItem(text = { Text(mode.identity) }, leadingIcon = { Icon(painterResource(contextIcon(guest.distribution)), null, Modifier.size(20.dp)) },
-                        onClick = { chooser = false; actions.newSession(guest.id, mode) })
+                StudioAction(contextIcon(guest.distribution), guest.name, detail = ExecutionMode.PRoot.identity,
+                    tint = contextColor(guest.distribution)) {
+                    dismiss(); actions.newSession(guest.id, ExecutionMode.PRoot)
                 }
             }
-        }
-    }
-}
-
-/** All open sessions, across Android and every environment. The active tab can be closed directly. */
-@Composable
-private fun SessionTabs(tabs: List<WorkspaceTab>, selectedId: String?, actions: WorkspaceActions) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        tabs.forEach { tab ->
-            key(tab.entry.id) {
-                val active = tab.entry.id == selectedId
-                val requester = remember { BringIntoViewRequester() }
-                LaunchedEffect(active) { if (active) requester.bringIntoView() }
-                var menu by remember { mutableStateOf(false) }
-                val label = stringResource(R.string.session_tab_a11y, tab.entry.title, tab.environmentName)
-                Box(Modifier.bringIntoViewRequester(requester)) {
-                    Surface(shape = RoundedCornerShape(12.dp), color = if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant) {
-                        Row(Modifier.heightIn(min = 38.dp).widthIn(max = 176.dp)
-                            .combinedClickable(role = Role.Tab, onClick = { actions.select(tab.entry.id) }, onLongClickLabel = stringResource(R.string.session_options), onLongClick = { menu = true })
-                            .semantics { contentDescription = label; this.selected = active }.padding(start = 10.dp, end = if (active) 2.dp else 10.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Icon(painterResource(contextIcon(tab.distribution)), null, Modifier.size(15.dp), tint = contextColor(tab.distribution))
-                            Text(tab.entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f, fill = false))
-                            modeBadge(tab.entry.mode)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary) }
-                            if (tab.entry.status != SessionStatus.Running) SessionStatusMark(tab.entry.status)
-                            if (active) IconButton({ actions.sessionCommand(tab.entry.id, "Close") }, Modifier.size(32.dp)) {
-                                Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close_named_session, tab.entry.title, tab.environmentName), Modifier.size(15.dp))
-                            }
-                        }
+            HorizontalDivider(Modifier.padding(vertical = 12.dp))
+            StudioAction(R.drawable.ic_guest_vm, stringResource(R.string.folio_vm),
+                detail = stringResource(R.string.folio_vm_description)) {
+                dismiss(); actions.navigate(Screen.Unkernel)
+            }
+            StudioAction(R.drawable.ic_environments, stringResource(if (ready.isEmpty()) R.string.folio_build else R.string.manage_environments),
+                detail = stringResource(R.string.pick_manage)) {
+                dismiss(); actions.navigate(Screen.Environments)
+            }
+            var expanded by remember { mutableStateOf(false) }
+            TextButton(onClick = { expanded = !expanded }, Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.studio_other_modes))
+                Icon(painterResource(if (expanded) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down), null)
+            }
+            if (expanded) {
+                listOf(ExecutionMode.Shizuku, ExecutionMode.Root).forEach { mode ->
+                    StudioAction(R.drawable.ic_shield, mode.identity) { dismiss(); actions.newSession(null, mode) }
+                }
+                eligible.forEach { guest ->
+                    StudioAction(R.drawable.ic_shield, guest.name, detail = ExecutionMode.Chroot.identity) {
+                        dismiss(); actions.newSession(guest.id, ExecutionMode.Chroot)
                     }
-                    SessionActionMenu(menu, { menu = false }, tab.entry.archived) { command -> menu = false; actions.sessionCommand(tab.entry.id, command) }
                 }
             }
-        }
-    }
-}
-
-/** Short marker for a non-default authority, shown on tabs. */
-internal fun modeBadge(mode: ExecutionMode): String? = when (mode) {
-    ExecutionMode.Shizuku -> "Shizuku"; ExecutionMode.Root -> "root"; ExecutionMode.Chroot -> "chroot"; else -> null
-}
-
-@Composable
-private fun LinuxHint(actions: WorkspaceActions) {
-    Surface(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer) {
-        Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            ContextBadge("debian", small = true)
-            Text(stringResource(R.string.linux_first_use_compact), Modifier.weight(1f).padding(horizontal = 8.dp), style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = { actions.navigate(Screen.Environments) }) { Text(stringResource(R.string.install_linux)) }
-            IconButton(onClick = actions.dismissHint) { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.dismiss_linux_hint)) }
         }
     }
 }
 
 @Composable
 private fun EmptyWorkspace(hasArchived: Boolean, canOpen: Boolean, actions: WorkspaceActions) {
-    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
         Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.primaryContainer) {
             Icon(painterResource(R.drawable.ic_terminal), null, Modifier.padding(20.dp).size(40.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
         }
         Text(stringResource(if (hasArchived) R.string.archived_terminal_empty else R.string.open_terminal_hint), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Button(onClick = { actions.newSession(null, null) }, enabled = canOpen) { Icon(painterResource(R.drawable.ic_add), null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.new_android_shell)) }
         OutlinedButton(onClick = { actions.navigate(Screen.Environments) }) { Icon(painterResource(R.drawable.ic_environments), null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.manage_environments)) }
-        if (hasArchived) TextButton(onClick = actions.openDrawer) { Text(stringResource(R.string.view_archived_sessions)) }
+        FilledTonalButton(onClick = { actions.navigate(Screen.Unkernel) }) { Icon(painterResource(R.drawable.ic_guest_vm), null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.unkernel_title)) }
+        TextButton(onClick = actions.openDrawer) { Text(stringResource(if (hasArchived) R.string.view_archived_sessions else R.string.sessions_label)) }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SessionBody(session: TerminalSession, controller: WorkspaceController, workspace: WorkspaceState, drawerBlocksInput: Boolean,
-    terminalBounds: (Rect) -> Unit, onSelection: (org.connectbot.terminal.SelectionController?) -> Unit) {
+private fun SessionBody(session: TerminalSession, status: SessionStatus, controller: WorkspaceController, workspace: WorkspaceState, drawerBlocksInput: Boolean,
+    onSelection: (org.connectbot.terminal.SelectionController?) -> Unit,
+    keyboard: TerminalKeyboard, showKeys: Boolean, showSessions: () -> Unit) {
     val preferences = controller.preferences
-    val status by session.status.collectAsStateWithLifecycle()
     val running = status == SessionStatus.Running
-    val inputEnabled = !drawerBlocksInput
+    val inputEnabled = !drawerBlocksInput && (running || status == SessionStatus.Starting)
     val modifiers = remember(session.id) { TerminalModifiers() }
     val focus = remember(session.id) { FocusRequester() }
     var selection by remember(session.id) { mutableStateOf<org.connectbot.terminal.SelectionController?>(null) }
+    val activeSelection by remember(session.id) {
+        derivedStateOf(structuralEqualityPolicy()) { selection?.takeIf { it.isSelectionActive } }
+    }
+    DisposableEffect(session.id) { onDispose { onSelection(null) } }
     // Input intent belongs to the work surface, so switching sessions keeps the IME state.
-    var showKeyboard by remember { mutableStateOf(false) }
-    var keyboardRequest by remember { mutableIntStateOf(0) }
     var textSize by remember { mutableStateOf(false) }
     val imeVisible = WindowInsets.isImeVisible
-    LaunchedEffect(inputEnabled) { if (!inputEnabled) showKeyboard = false }
+    // Back can report hidden while its animation is still running. Consume that
+    // edge on this commit, not in a delayed coroutine that can erase a newer tap.
+    val observer = remember(session) { KeyboardEdges() }
+    val focused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    SideEffect {
+        if (observer.dismissed(inputEnabled, imeVisible, focused, keyboard.sequence)) keyboard.clear()
+    }
     val scheme = TerminalSchemes.get(preferences.palette)
     val flash = remember { Animatable(0f) }
     val haptic = LocalHapticFeedback.current
@@ -295,14 +324,32 @@ private fun SessionBody(session: TerminalSession, controller: WorkspaceControlle
             }
         } finally { flash.snapTo(0f) }
     }
+    val editorActive by rememberUpdatedState(inputEnabled && running)
+    fun pasteHere() {
+        if (editorActive) controller.paste(session, selection)
+    }
+    // A focused PTY editor can see hardware keys before the Activity.
+    // Keep Back on the registered AndroidX stack (including selection,
+    // overlays, and the pane), never send it as a terminal keystroke.
+    val dispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+    val backEligible by rememberUpdatedState(!imeVisible && focused && !drawerBlocksInput &&
+        controller.navigator.current == Screen.Terminal && controller.overlay == null)
+    val hardware = remember(session) { HardwareNavigation() }
     fun intercept(event: KeyEvent): Boolean {
+        if (event.key == Key.Back) {
+            val native = event.nativeKeyEvent
+            return hardware.back(native.action, native.repeatCount, native.deviceId, native.isCanceled,
+                backEligible && dispatcher?.hasEnabledCallbacks() == true) { dispatcher?.onBackPressed() }
+        }
         if (event.type != KeyEventType.KeyDown || !event.isCtrlPressed) return false
-        if (event.key == Key.Tab) { controller.cycle(if (event.isShiftPressed) -1 else 1); return true }
+        if (!editorActive || !controller.acceptsInput(session)) return false
+        if (event.key == Key.Tab) { controller.cycle(session, if (event.isShiftPressed) -1 else 1); return true }
         if (!event.isShiftPressed) return false
         return when (event.key) {
-            Key.P -> { controller.overlay = Overlay.Commands; true }
+            Key.K -> { showSessions(); true }
+            Key.P -> { controller.overlay = Overlay.Commands(session.id); true }
             Key.N -> { controller.open(session.environmentId); true }
-            Key.V -> { controller.paste(selection); true }
+            Key.V -> { pasteHere(); true }
             Key.C -> { selection?.takeIf { it.isSelectionActive }?.let { it.copySelection(); it.clearSelection() }; true }
             Key.W -> { controller.overlay = Overlay.Close(session.id); true }
             Key.Equals, Key.Plus -> { preferences.setTerminalFont(preferences.font + 1); true }
@@ -318,29 +365,38 @@ private fun SessionBody(session: TerminalSession, controller: WorkspaceControlle
                 TextButton(onClick = { controller.open(session.environmentId) }) { Text(stringResource(R.string.open_replacement)) }
             }
         }
-        val frame = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
-        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 6.dp).clip(frame).background(Color(scheme.background))
-            .then(if (scheme.dark) Modifier else Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, frame))) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             key(session.id) {
-                TerminalSurface(session.emulator, modifiers, Modifier.fillMaxSize().testTag("terminal-viewport").onGloballyPositioned { terminalBounds(it.boundsInRoot()) },
-                    onPaste = { controller.paste(selection) }, fontSize = preferences.font, scheme = scheme, fontId = preferences.terminalFont,
+                TerminalSurface(session.emulator, modifiers, Modifier.fillMaxSize().testTag("terminal-viewport"),
+                    paints = workspace.paints, onPaste = { pasteHere() }, fontSize = preferences.font, scheme = scheme, fontId = preferences.terminalFont,
                     onInterceptKey = ::intercept, onSelection = { selection = it; onSelection(it) }, focusRequester = focus,
-                    showKeyboard = showKeyboard, onTap = { showKeyboard = true; keyboardRequest++ }, onFontSizeChanged = preferences::setTerminalFont,
-                    inputEnabled = inputEnabled, keyboardRequest = keyboardRequest, onHyperlinkClick = { controller.overlay = Overlay.OpenLink(it) })
+                    showKeyboard = keyboard.requested && inputEnabled, onTap = { if (inputEnabled) keyboard.show() }, onFontSizeChanged = preferences::setTerminalFont,
+                    inputEnabled = inputEnabled, keyboardRequest = keyboard.sequence, onHyperlinkClick = { controller.overlay = Overlay.OpenLink(it) })
             }
             // Read only in the draw phase, so a bell never recomposes the terminal.
             Box(Modifier.matchParentSize().drawBehind { if (flash.value > 0f) drawRect(Color(scheme.foreground).copy(alpha = flash.value)) })
         }
         val layout = remember(preferences.keys) { QuickKeyLayout.parse(preferences.keys) }
-        TerminalKeyControls(layout, running, modifiers, selection, DockActions(
-            paste = { focus.requestFocus(); controller.paste(selection) },
-            commands = { controller.overlay = Overlay.Commands },
-            compose = { controller.overlay = Overlay.ComposeCommand },
+        val visibleKeys = showKeys || activeSelection != null
+        // Hardware keys must never inherit a hidden sticky modifier.
+        SideEffect { if (!visibleKeys || !inputEnabled) modifiers.disarm() }
+        var menuOpen by remember(session.id) { mutableStateOf(false) }
+        val dock = DockActions(
+            paste = { if (running && inputEnabled) pasteHere() },
+            commands = { controller.overlay = Overlay.Commands(session.id) },
+            compose = { controller.overlay = Overlay.ComposeCommand(session.id) },
             customize = { controller.navigator.push(Screen.Keyboard) },
             textSize = { textSize = true },
-            toggleKeyboard = if (inputEnabled) ({ showKeyboard = !imeVisible; keyboardRequest++ }) else null,
+            toggleKeyboard = if (inputEnabled) ({ keyboard.toggle(imeVisible) }) else null,
             imeVisible = imeVisible,
-        ), preferences.hapticKeys) { label ->
+            menu = { if (inputEnabled) menuOpen = true },
+        )
+        if (menuOpen) {
+            if (inputEnabled) SessionInputSheet(running, selection, dock) { menuOpen = false }
+            else LaunchedEffect(session.id) { menuOpen = false }
+        }
+        if (visibleKeys) TerminalKeyControls(layout, running && inputEnabled, modifiers, activeSelection, dock, preferences.hapticKeys) { label ->
+            if (!editorActive || !controller.acceptsInput(session)) return@TerminalKeyControls
             when (label) {
                 "/", "-", "|", "~" -> label.forEach { session.emulator.dispatchCharacter(modifiers.mask(), it.code) }
                 else -> quickKeyCode(label)?.let { session.emulator.dispatchKey(modifiers.mask(), it) }

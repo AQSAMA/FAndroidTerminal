@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wb_live_head">Edit without stopping your sessions</string>
+    <string name="wb_live_hint">Edit in a new terminal session, or go back to make a private draft. Your current jobs keep running.</string>
+    <string name="wb_choose_hint">Choose a text file to edit a private draft or use a terminal editor. Both keep your sessions running.</string>
+    <string name="wb_choose_file">Choose file</string>
+    <string name="wb_use_app">Review sessions before saving a draft</string>
+    <string name="wb_needs_exclusive">Saving a draft to Linux requires closing this environment’s sessions. You can edit first.</string>
+    <string name="wb_exclusive_hint">Only saving to Linux needs exclusive access. Save work in each terminal before stopping it.</string>
+    <string name="wb_read_only">Read only</string>
+    <string name="wb_browse_only">Browse only</string>
+    <string name="wb_type_hint">For Git, Python and Linux packages</string>
+    <string name="wb_phone_fallback">Open Linux VM</string>
+    <string name="wb_new_context">New shell</string>
+    <string name="wb_sessions">Sessions</string>
+    <string name="wb_chroot_plus">Review sessions or choose another environment</string>
+    <string name="wb_phone_tools">Phone</string>
+</resources>

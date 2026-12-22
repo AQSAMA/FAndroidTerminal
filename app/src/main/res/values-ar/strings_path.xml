@@ -1,0 +1,5 @@
+<resources>
+    <string name="path_confirm">إدراج المسار في الطرفية؟</string>
+    <string name="path_hint">يُلصق هذا المسار المقتبس فقط في البرنامج الحالي دون ضغط مفتاح الإدخال. تأكّد أن البرنامج المطلوب هو من ينتظر الإدخال.</string>
+    <string name="path_insert">إدراج المسار</string>
+</resources>

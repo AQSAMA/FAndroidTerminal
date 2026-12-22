@@ -22,7 +22,9 @@ object TarFixture {
     ) : Entry
     data class Symlink(val name: String, val target: String) : Entry
     data class Hardlink(val name: String, val target: String) : Entry
-    data class Raw(val header: ByteArray) : Entry
+    data class Raw(val header: ByteArray, val body: ByteArray = byteArrayOf()) : Entry
+    data class Pax(val fields: Map<String, String>, val global: Boolean = false) : Entry
+    data class GnuLongLink(val target: String) : Entry
     data class PaxPath(val overridePath: String, val wrapped: Entry) : Entry
     data class GnuLongName(val longName: String, val wrapped: Entry) : Entry
   }
@@ -73,8 +75,14 @@ object TarFixture {
     return block
   }
 
-  fun build(entries: List<Entry>): ByteArray {
+  fun build(entries: List<Entry>, extraEndBlocks: Int = 0): ByteArray {
+    require(extraEndBlocks in 0..32)
     val output = ByteArrayOutputStream()
+    fun metadata(type: Char, value: ByteArray) {
+      val name = if (type == 'K' || type == 'L') "././@LongLink" else "PaxHeader"
+      output.write(header(name, size = value.size.toLong(), typeFlag = type))
+      output.write(contentBlocks(value))
+    }
     fun emit(entry: Entry) {
       when (entry) {
         is Entry.Dir -> output.write(header(entry.name, 0b111_101_101, 0, '5'))
@@ -84,50 +92,55 @@ object TarFixture {
         }
         is Entry.Symlink -> output.write(header(entry.name, 0b111_101_101, 0, '2', entry.target))
         is Entry.Hardlink -> output.write(header(entry.name, 0b110_100_100, 0, '1', entry.target))
-        is Entry.Raw -> output.write(entry.header)
+        is Entry.Raw -> {
+          output.write(entry.header)
+          output.write(contentBlocks(entry.body))
+        }
+        is Entry.Pax -> {
+          val records = ByteArrayOutputStream()
+          for ((key, value) in entry.fields) records.write(paxRecord(key, value))
+          metadata(if (entry.global) 'g' else 'x', records.toByteArray())
+        }
         is Entry.PaxPath -> {
-          val record = paxPathRecord(entry.overridePath)
-          output.write(header("PaxHeader", 0b110_100_100, record.size.toLong(), 'x'))
-          output.write(contentBlocks(record))
+          metadata('x', paxRecord("path", entry.overridePath))
           emit(entry.wrapped)
         }
+        is Entry.GnuLongLink -> metadata('K', (entry.target + "\u0000").toByteArray())
         is Entry.GnuLongName -> {
-          val longName = entry.longName.toByteArray(Charsets.UTF_8)
-          output.write(header("././@LongLink", 0b110_100_100, longName.size.toLong(), 'L'))
-          output.write(contentBlocks(longName))
+          metadata('L', entry.longName.toByteArray())
           emit(entry.wrapped)
         }
       }
     }
     for (entry in entries) emit(entry)
-    output.write(ByteArray(1024))
+    output.write(ByteArray(512 * (2 + extraEndBlocks)))
     return output.toByteArray()
   }
 
-  fun buildGzip(entries: List<Entry>): ByteArray {
+  fun buildGzip(entries: List<Entry>, extraEndBlocks: Int = 0): ByteArray {
     val compressed = ByteArrayOutputStream()
-    GZIPOutputStream(compressed).use { it.write(build(entries)) }
+    GZIPOutputStream(compressed).use { it.write(build(entries, extraEndBlocks)) }
     return compressed.toByteArray()
   }
 
-  fun buildXz(entries: List<Entry>): ByteArray {
+  fun buildXz(entries: List<Entry>, extraEndBlocks: Int = 0): ByteArray {
     val compressed = ByteArrayOutputStream()
-    XZOutputStream(compressed, LZMA2Options()).use { it.write(build(entries)) }
+    XZOutputStream(compressed, LZMA2Options()).use { it.write(build(entries, extraEndBlocks)) }
     return compressed.toByteArray()
   }
 
-  fun build(entries: List<Entry>, format: ArchiveFormat): ByteArray = when (format) {
-    ArchiveFormat.TAR_GZ -> buildGzip(entries)
-    ArchiveFormat.TAR_XZ -> buildXz(entries)
+  fun build(entries: List<Entry>, format: ArchiveFormat, extraEndBlocks: Int = 0): ByteArray = when (format) {
+    ArchiveFormat.TAR_GZ -> buildGzip(entries, extraEndBlocks)
+    ArchiveFormat.TAR_XZ -> buildXz(entries, extraEndBlocks)
   }
 
-  private fun paxPathRecord(path: String): ByteArray {
-    val pathBytes = path.toByteArray(Charsets.UTF_8)
-    var length = pathBytes.size + 7 // " path=\n"
+  private fun paxRecord(key: String, value: String): ByteArray {
+    val body = " $key=$value\n".toByteArray()
+    var length = body.size + 1
     while (true) {
-      val candidate = "${length} path=${path}\n".toByteArray(Charsets.UTF_8)
-      if (candidate.size == length) return candidate
-      length = candidate.size
+      val digits = length.toString().toByteArray()
+      if (digits.size + body.size == length) return digits + body
+      length = digits.size + body.size
     }
   }
 }

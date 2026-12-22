@@ -1,1 +1,3 @@
-<resources><string name="app_name" translatable="false">FAndroidTerminal Preview</string></resources>
+<resources>
+    <string name="app_name" translatable="false">Preview · FAndroidTerminal</string>
+</resources>

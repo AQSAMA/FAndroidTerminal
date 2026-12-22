@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="device_tools_title">أدوات الجهاز</string>
+    <string name="device_tools_summary">البطارية والمصباح والاهتزاز وإعدادات أندرويد</string>
+    <string name="device_battery">البطارية</string>
+    <string name="device_charging">جارٍ الشحن</string>
+    <string name="device_discharging">يعمل على البطارية</string>
+    <string name="device_not_charging">لا يجري الشحن</string>
+    <string name="device_full">اكتمل الشحن</string>
+    <string name="device_unknown">الحالة غير متاحة</string>
+    <string name="device_copy_json">نسخ بيانات البطارية بصيغة JSON</string>
+    <string name="device_copied">نُسخت بيانات البطارية</string>
+    <string name="device_copy_failed">الحافظة غير متاحة</string>
+    <string name="device_hardware">تحكم سريع</string>
+    <string name="device_torch">المصباح</string>
+    <string name="device_no_torch">هذا الجهاز لا يحتوي على فلاش</string>
+    <string name="device_torch_allow">اضغط للسماح بالوصول إلى الكاميرا لتشغيل الفلاش فقط. لن تُلتقط أي صور.</string>
+    <string name="device_torch_denied">رُفض إذن الكاميرا. اضغط لمراجعة أذونات التطبيق.</string>
+    <string name="device_torch_busy">بانتظار توفر الكاميرا</string>
+    <string name="device_torch_external">المصباح يعمل من خارج هذا التطبيق</string>
+    <string name="device_torch_help">ينطفئ عند مغادرة هذه الشاشة</string>
+    <string name="device_torch_loading">جارٍ البحث عن فلاش خلفي…</string>
+    <string name="device_torch_retry">الفلاش غير متاح. اضغط للمحاولة مجددًا.</string>
+    <string name="device_torch_failed">تعذر التحكم في المصباح. تحقق من إذن الكاميرا.</string>
+    <string name="device_vibrate">اهتزاز</string>
+    <string name="device_vibration_help">تشغيل نبضة قصيرة</string>
+    <string name="device_vibration_missing">هذا الجهاز لا يدعم الاهتزاز</string>
+    <string name="device_vibration_failed">تعذر تشغيل الاهتزاز</string>
+    <string name="device_panels">إعدادات أندرويد</string>
+    <string name="device_network">الإنترنت</string>
+    <string name="device_network_help">شبكة واي فاي وبيانات الجوال</string>
+    <string name="device_volume">مستوى الصوت</string>
+    <string name="device_volume_help">صوت الوسائط والتنبيهات</string>
+    <string name="device_panel_failed">تعذر على أندرويد فتح هذا الإعداد</string>
+    <string name="device_boundary">أنت وحدك تتحكم في الجهاز باللمس. لا تستطيع جلسات لينكس الوصول إلى هذه الأدوات.</string>
+</resources>

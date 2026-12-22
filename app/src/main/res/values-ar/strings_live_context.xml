@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="live_context_blocker_count">
+        <item quantity="zero">لا جلسات تحتاج إلى إغلاق</item>
+        <item quantity="one">جلسة واحدة تحتاج إلى إغلاق</item>
+        <item quantity="two">جلستان تحتاجان إلى إغلاق</item>
+        <item quantity="few">%1$d جلسات تحتاج إلى إغلاق</item>
+        <item quantity="many">%1$d جلسة تحتاج إلى إغلاق</item>
+        <item quantity="other">%1$d جلسة تحتاج إلى إغلاق</item>
+    </plurals>
+    <string name="live_context_edit_files">تعديل الملفات</string>
+    <string name="live_context_manage_packages">إدارة الحزم</string>
+    <string name="live_context_save_guest">حفظ إعدادات البيئة</string>
+    <string name="live_context_guest_settings">إعدادات البيئة</string>
+    <string name="live_context_blocker_location">%1$s في «%2$s»</string>
+    <string name="live_context_stop_warning">إيقاف الجلسة ينهي مهامها ويمسح سجلّ الطرفية فيها.</string>
+    <string name="live_context_archive_status">مؤرشفة · %1$s</string>
+    <string name="live_context_return_shortcut">يبقى اختصار «%1$s» في الطرفية.</string>
+    <string name="live_context_copy_path">نسخ المسار</string>
+    <string name="live_context_clip_label">مسار في طرفية البيئة</string>
+    <string name="live_context_return_terminal">العودة إلى الطرفية</string>
+    <string name="live_context_copied">نُسخ المسار كوسيط واحد لأمر في الطرفية.</string>
+    <string name="live_context_copy_failed">تعذّر نسخ المسار.</string>
+    <string name="live_context_edit_terminal">التعديل في الطرفية</string>
+    <string name="live_context_session_cap">كل خانات الجلسات (%1$d) مشغولة. استخدم طرفية مفتوحة.</string>
+    <string name="live_context_launch_busy">البيئة مشغولة. استخدم طرفية مفتوحة أو جرّب مجددًا.</string>
+    <string name="live_context_check_editor">جارٍ التحقق من محرّرات البيئة…</string>
+    <string name="live_context_no_editor">لم يُعثر على محرّر مدعوم. يبحث هذا الاختصار عن ⁦Nano⁩ أو ⁦Vim⁩ أو ⁦BusyBox vi⁩.</string>
+    <string name="live_context_editor_unchecked">تعذّر التحقق من المحرّرات بأمان. حدّث المعاينة وجرّب مجددًا.</string>
+    <string name="live_context_editor_fallback">يمكنك نسخ المسار أو العودة إلى الطرفية.</string>
+    <string name="live_context_editor_stale">تغيّر الملف أو تعذّر التحقق منه. حدّث المعاينة قبل فتح المحرّر.</string>
+    <string name="live_context_open_editor">فتح المحرّر</string>
+    <string name="live_context_editor_guest">البيئة: %1$s</string>
+    <string name="live_context_editor_mode">يفتح الملف في جلسة ⁦PRoot⁩ عادية جديدة. تستمر الجلسات المفتوحة في العمل، ولا يُثبَّت أي برنامج.</string>
+</resources>

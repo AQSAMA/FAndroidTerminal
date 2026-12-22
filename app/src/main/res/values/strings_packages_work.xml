@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pkg_cached">You can search this snapshot while sessions run. Changes and fresh data need exclusive access.</string>
+    <string name="pkg_locked">No saved list yet. Reading packages requires closing this environment’s sessions.</string>
+    <string name="pkg_local">Read local list</string>
+    <string name="pkg_download">Download indexes</string>
+    <string name="pkg_local_help">Read the local list without refreshing, or download the latest repository indexes. Neither installs packages.</string>
+    <string name="pkg_refreshed">Indexes refreshed at %1$s</string>
+    <string name="pkg_profile">Set up packages</string>
+    <string name="pkg_profile_help">This updates the indexes and installs these packages immediately. Skipping leaves installed packages in place.</string>
+    <string name="pkg_invalid_names">Enter up to 100 package names separated by spaces or commas. For Alpine, omit architecture suffixes.</string>
+    <string name="pkg_import_hint">Paste package names or a copied list. Only the names are used. Review the proposed installation before applying it.</string>
+    <string name="pkg_review_install">Review installation</string>
+    <string name="pkg_review_update">Review update</string>
+    <string name="pkg_update_count">Review updates (%1$d)</string>
+    <string name="pkg_remove_count">Review removal (%1$d)</string>
+    <string name="pkg_selection">Review selection (%1$d)</string>
+    <string name="pkg_limit">Selection limit reached (100). Deselect a package to add another.</string>
+    <string name="pkg_missing">The selection no longer matches the list. Remove unavailable entries or reload the local list.</string>
+    <string name="pkg_remove_item">Deselect %1$s</string>
+    <string name="pkg_omitted">Not included in this operation: %1$d. Only the packages listed below were requested.</string>
+    <string name="pkg_need_review">This preview cannot be applied. Close it and review the operation again.</string>
+    <string name="pkg_stop_preview">Stop preview</string>
+    <string name="pkg_stop_batch">Stop package operation</string>
+    <string name="pkg_working">Closing this window leaves the operation running.</string>
+    <string name="pkg_output_tail">Output · last 12,000 characters</string>
+    <string name="pkg_update_scope">All available updates, including packages outside the current search.</string>
+    <string name="pkg_no_description">No description available.</string>
+    <string name="pkg_results">Package results</string>
+    <string name="pkg_sort">Sort and display</string>
+    <string name="pkg_manager">Package actions · %1$s</string>
+    <string name="pkg_no_updates">No updates in this list. Download indexes to check the repositories.</string>
+    <string name="pkg_clear_filters">Clear search and filters</string>
+    <string name="pkg_apk_repos">Configured apk repositories</string>
+    <string name="pkg_install_preview">Install preview</string>
+    <string name="pkg_removal_preview">Removal preview</string>
+    <string name="pkg_update_preview">Update preview</string>
+    <string name="pkg_current_size">Current installed size</string>
+    <string name="pkg_choose">Select %1$s</string>
+</resources>

@@ -1,0 +1,9 @@
+<resources>
+    <string name="link_failed">تعذّر الاتصال بجلساتك</string>
+    <string name="link_failed_detail">حاول الاتصال بخدمة الطرفية مرة أخرى. سيتحقق التطبيق من الجلسات التي ما زالت تعمل.</string>
+    <string name="link_retry">إعادة الاتصال</string>
+    <string name="link_notification_label">إشعارات الجلسات</string>
+    <string name="link_notification_edit">مسموح بها. تحكّم في اختصار العودة إلى الطرفية قيد التشغيل.</string>
+    <string name="link_notification_offer">لإظهار اختصار للعودة إلى جلساتك الجارية، اضغط للسماح بالإشعارات.</string>
+    <string name="link_notification_disabled">متوقفة. افتح إعدادات أندرويد للتحكم في إشعارات الجلسات.</string>
+</resources>

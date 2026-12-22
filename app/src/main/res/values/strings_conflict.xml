@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conflict_copy_hint">Choose an unused path for your edits. You’ll continue editing that copy. The original file won’t change.</string>
+    <string name="conflict_name_taken">Choose a different path. This name is already in use or points to the original.</string>
+    <string name="conflict_unavailable">The original is missing or points somewhere else. Your draft is intact. Save it under a new name.</string>
+    <string name="conflict_detected">The original changed. Compare versions or save your edits under a new name.</string>
+    <string name="conflict_changed_again">The file changed again. Check the updated comparison. Your edits are still here.</string>
+    <string name="conflict_saved_both">Copy saved. You’re editing the new file.</string>
+    <string name="conflict_confirm_reload">Discard your draft and its recovery copy? The editor will load the Linux version shown here only if it hasn’t changed.</string>
+    <string name="conflict_compare">Compare</string>
+    <string name="conflict_title">Compare versions</string>
+    <string name="conflict_keep_both">Keep both</string>
+    <string name="conflict_check">Check file again</string>
+    <string name="conflict_local">Your draft</string>
+    <string name="conflict_file">Linux file at last check</string>
+    <string name="conflict_same">All three versions match.</string>
+    <string name="conflict_local_same">Your draft matches the Linux file.</string>
+    <string name="conflict_file_same">The Linux file hasn’t changed. Return to your draft to save edits.</string>
+    <string name="conflict_safe">Keep both saves your edits in a new file. Reload replaces your draft with the Linux file after confirmation.</string>
+    <string name="conflict_next">Next differing page</string>
+    <string name="conflict_end">End of file</string>
+    <string name="conflict_empty">Empty file</string>
+    <string name="conflict_bytes">%1$d bytes</string>
+    <string name="conflict_last_checked">File checked %1$s</string>
+    <string name="conflict_reload_name">Reload %1$s…</string>
+</resources>

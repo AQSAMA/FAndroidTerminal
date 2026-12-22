@@ -100,6 +100,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+          fetch-depth: 0  # Same-run, immutable baseline for the opt-in emulator comparison
       - name: Fetch only the compiled source dependency
         run: bash scripts/bootstrap.sh
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
@@ -110,6 +111,8 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0 ndk;28.2.13676358 cmake;3.22.1'
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c
+      - name: Prepare both Debug targets before starting the emulator
+        run: bash tests/perf/prepare.sh
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -122,10 +125,16 @@ jobs:
           profile: pixel_6
           disable-animations: true
           script: |
-            ./gradlew :core:runtime:connectedDebugAndroidTest :app:connectedDebugAndroidTest --console=plain
+            bash tests/perf/paired.sh || touch build/paired-incomplete
+            ./gradlew :core:runtime:connectedDebugAndroidTest :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.runbookCapture=disposable-ci -Pandroid.testInstrumentationRunnerArguments.notClass=io.github.aqsama.fandroidterminal.PairedTerminalPerformanceTest --console=plain || touch build/functional-incomplete
             mkdir -p build/device-screenshots
+            adb pull /sdcard/Download/FAndroidTerminal-runbook-home.png build/device-screenshots/
+            adb pull /sdcard/Download/FAndroidTerminal-runbook-review.png build/device-screenshots/
+            adb pull /sdcard/Download/FAndroidTerminal-runbook-output.png build/device-screenshots/
             adb pull /sdcard/Download/FAndroidTerminal-terminal-tabs.png build/device-screenshots/
             adb pull /sdcard/Download/FAndroidTerminal-session-information.png build/device-screenshots/
+            test ! -f build/functional-incomplete
+            test ! -f build/paired-incomplete
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

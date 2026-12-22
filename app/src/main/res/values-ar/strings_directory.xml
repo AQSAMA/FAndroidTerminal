@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="directory_new">جديدة</string>
+    <string name="directory_choose">اختر بيئة لجلسة جديدة</string>
+    <string name="directory_empty">لا توجد جلسات بعد. اختر «جديدة» لفتح طرفية.</string>
+    <string name="directory_no_match">لا توجد جلسات مطابقة</string>
+    <string name="directory_unavailable">بيئة لينكس غير متاحة</string>
+    <string name="directory_running">قيد التشغيل: %1$d</string>
+    <string name="directory_chroot">⁦chroot⁩ · روت الجهاز</string>
+    <string name="directory_search">بحث في الجلسات</string>
+</resources>

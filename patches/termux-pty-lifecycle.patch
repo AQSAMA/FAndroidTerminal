@@ -1,0 +1,177 @@
+--- a/termux.c
++++ b/termux.c
+@@ -51,0 +52 @@
++        close(ptm);
+@@ -57 +58,4 @@
+-    tcgetattr(ptm, &tios);
++    if (tcgetattr(ptm, &tios) < 0) {
++        close(ptm);
++        return throw_runtime_exception(env, "Cannot read terminal settings");
++    }
+@@ -60 +64,4 @@
+-    tcsetattr(ptm, TCSANOW, &tios);
++    if (tcsetattr(ptm, TCSANOW, &tios) < 0) {
++        close(ptm);
++        return throw_runtime_exception(env, "Cannot configure terminal");
++    }
+@@ -64 +71,4 @@
+-    ioctl(ptm, TIOCSWINSZ, &sz);
++    if (ioctl(ptm, TIOCSWINSZ, &sz) < 0) {
++        close(ptm);
++        return throw_runtime_exception(env, "Cannot size terminal");
++    }
+@@ -67,0 +78 @@
++        close(ptm);
+@@ -79 +90 @@
+-        setsid();
++        if (setsid() == -1) _exit(126);
+@@ -82,5 +93 @@
+-        if (pts < 0) exit(-1);
+-
+-        dup2(pts, 0);
+-        dup2(pts, 1);
+-        dup2(pts, 2);
++        if (pts < 0 || dup2(pts, 0) < 0 || dup2(pts, 1) < 0 || dup2(pts, 2) < 0) _exit(126);
+@@ -103,5 +110,4 @@
+-            char* error_message;
+-            // No need to free asprintf()-allocated memory since doing execvp() or exit() below.
+-            if (asprintf(&error_message, "chdir(\"%s\")", cwd) == -1) error_message = "chdir()";
+-            perror(error_message);
+-            fflush(stderr);
++            // Falling back to the parent's working directory could modify unrelated files.
++            static const char error[] = "Terminal working directory unavailable\n";
++            (void)write(STDERR_FILENO, error, sizeof(error) - 1);
++            _exit(126);
+@@ -117,0 +124,51 @@
++// POSIX paths, arguments and environment need UTF-8, not JNI modified UTF-8
++// (which would encode a supplementary character as two surrogate sequences).
++static char *copy_utf8(JNIEnv *env, jstring text, jmethodID get_bytes, jstring charset) {
++    if (!text) {
++        throw_runtime_exception(env, "Null process argument");
++        return NULL;
++    }
++    jbyteArray encoded = (*env)->CallObjectMethod(env, text, get_bytes, charset);
++    if ((*env)->ExceptionCheck(env) || !encoded) return NULL;
++    jsize length = (*env)->GetArrayLength(env, encoded);
++    char *copy = malloc((size_t)length + 1);
++    if (!copy) {
++        throw_runtime_exception(env, "Cannot allocate process argument");
++    } else {
++        (*env)->GetByteArrayRegion(env, encoded, 0, length, (jbyte *)copy);
++        copy[length] = 0;
++        if ((*env)->ExceptionCheck(env) || memchr(copy, 0, (size_t)length)) {
++            free(copy);
++            copy = NULL;
++            if (!(*env)->ExceptionCheck(env)) throw_runtime_exception(env, "NUL in process argument");
++        }
++    }
++    (*env)->DeleteLocalRef(env, encoded);
++    return copy;
++}
++
++static void free_strings(char **items) {
++    if (!items) return;
++    for (char **item = items; *item; ++item) free(*item);
++    free(items);
++}
++
++static char **copy_strings(JNIEnv *env, jobjectArray array, jmethodID get_bytes, jstring charset) {
++    jsize count = array ? (*env)->GetArrayLength(env, array) : 0;
++    char **result = calloc((size_t)count + 1, sizeof(*result));
++    if (!result) {
++        throw_runtime_exception(env, "Cannot allocate process arguments");
++        return NULL;
++    }
++    for (jsize i = 0; i < count; ++i) {
++        jstring text = (*env)->GetObjectArrayElement(env, array, i);
++        if (!(*env)->ExceptionCheck(env)) result[i] = copy_utf8(env, text, get_bytes, charset);
++        if (text) (*env)->DeleteLocalRef(env, text);
++        if (!result[i]) {
++            free_strings(result);
++            return NULL;
++        }
++    }
++    return result;
++}
++
+@@ -131,41 +188,18 @@
+-    jsize size = args ? (*env)->GetArrayLength(env, args) : 0;
+-    char** argv = NULL;
+-    if (size > 0) {
+-        argv = (char**) malloc((size + 1) * sizeof(char*));
+-        if (!argv) return throw_runtime_exception(env, "Couldn't allocate argv array");
+-        for (int i = 0; i < size; ++i) {
+-            jstring arg_java_string = (jstring) (*env)->GetObjectArrayElement(env, args, i);
+-            char const* arg_utf8 = (*env)->GetStringUTFChars(env, arg_java_string, NULL);
+-            if (!arg_utf8) return throw_runtime_exception(env, "GetStringUTFChars() failed for argv");
+-            argv[i] = strdup(arg_utf8);
+-            (*env)->ReleaseStringUTFChars(env, arg_java_string, arg_utf8);
+-        }
+-        argv[size] = NULL;
+-    }
+-
+-    size = envVars ? (*env)->GetArrayLength(env, envVars) : 0;
+-    char** envp = NULL;
+-    if (size > 0) {
+-        envp = (char**) malloc((size + 1) * sizeof(char *));
+-        if (!envp) return throw_runtime_exception(env, "malloc() for envp array failed");
+-        for (int i = 0; i < size; ++i) {
+-            jstring env_java_string = (jstring) (*env)->GetObjectArrayElement(env, envVars, i);
+-            char const* env_utf8 = (*env)->GetStringUTFChars(env, env_java_string, 0);
+-            if (!env_utf8) return throw_runtime_exception(env, "GetStringUTFChars() failed for env");
+-            envp[i] = strdup(env_utf8);
+-            (*env)->ReleaseStringUTFChars(env, env_java_string, env_utf8);
+-        }
+-        envp[size] = NULL;
+-    }
+-
+-    int procId = 0;
+-    char const* cmd_cwd = (*env)->GetStringUTFChars(env, cwd, NULL);
+-    char const* cmd_utf8 = (*env)->GetStringUTFChars(env, cmd, NULL);
+-    int ptm = create_subprocess(env, cmd_utf8, cmd_cwd, argv, envp, &procId, rows, columns, cell_width, cell_height);
+-    (*env)->ReleaseStringUTFChars(env, cwd, cmd_cwd);
+-    (*env)->ReleaseStringUTFChars(env, cmd, cmd_utf8);
+-
+-    if (argv) {
+-        for (char** tmp = argv; *tmp; ++tmp) free(*tmp);
+-        free(argv);
+-    }
++    if (!processIdArray || (*env)->GetArrayLength(env, processIdArray) < 1 ||
++            !args || (*env)->GetArrayLength(env, args) < 1 || rows < 1 || rows > 1000 ||
++            columns < 1 || columns > 1000 || cell_width < 0 || cell_width > 65535 / columns ||
++            cell_height < 0 || cell_height > 65535 / rows) {
++        return throw_runtime_exception(env, "Invalid PTY parameters");
++    }
++    jclass string_class = (*env)->FindClass(env, "java/lang/String");
++    if (!string_class) return -1;
++    jmethodID get_bytes = (*env)->GetMethodID(env, string_class, "getBytes", "(Ljava/lang/String;)[B");
++    if (!get_bytes) return -1;
++    jstring charset = (*env)->NewStringUTF(env, "UTF-8");
++    if (!charset) return -1;
++
++    char *program = copy_utf8(env, cmd, get_bytes, charset);
++    char *directory = program ? copy_utf8(env, cwd, get_bytes, charset) : NULL;
++    char **argv = directory ? copy_strings(env, args, get_bytes, charset) : NULL;
++    char **envp = argv ? copy_strings(env, envVars, get_bytes, charset) : NULL;
++    int ptm = -1, pid = 0;
+@@ -173,2 +207,10 @@
+-        for (char** tmp = envp; *tmp; ++tmp) free(*tmp);
+-        free(envp);
++        ptm = create_subprocess(env, program, directory, argv, envp, &pid,
++            rows, columns, cell_width, cell_height);
++    }
++    free_strings(envp);
++    free_strings(argv);
++    free(directory);
++    free(program);
++    if (ptm >= 0) {
++        jint value = pid;
++        (*env)->SetIntArrayRegion(env, processIdArray, 0, 1, &value);
+@@ -176,7 +217,0 @@
+-
+-    int* pProcId = (int*) (*env)->GetPrimitiveArrayCritical(env, processIdArray, NULL);
+-    if (!pProcId) return throw_runtime_exception(env, "JNI call GetPrimitiveArrayCritical(processIdArray, &isCopy) failed");
+-
+-    *pProcId = procId;
+-    (*env)->ReleasePrimitiveArrayCritical(env, processIdArray, pProcId, 0);
+-

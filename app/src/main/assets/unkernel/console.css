@@ -1,0 +1,89 @@
+:root{color-scheme:dark;--bg:#1b1b1a;--ink:#f5f1e7;--faint:#d2c8b8;--accent:#ffac7a;--well:#383631;--line:#524d44;font:15px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;height:100dvh;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto;overflow:hidden}
+header,.row,.key-row{display:flex;align-items:center;gap:8px}
+header{padding-block:6px;padding-inline:14px 10px;border-bottom:1px solid var(--line);justify-content:space-between}
+#vm-state{min-width:0}
+#vm-state>div{display:flex;align-items:center;gap:8px}
+#network{display:block;padding-inline-start:16px;font-size:13px;color:var(--faint)}
+#light{width:8px;height:8px;border-radius:100%;background:var(--faint);flex-shrink:0}
+body[data-phase="active"] #light{background:var(--accent)}
+#status{font-weight:650;font-size:15px;color:var(--ink)}
+#surface{grid-row:3;margin:10px 4px 0 12px;min-height:0;overflow:hidden}
+.xterm{height:100%}
+.xterm .xterm-viewport{background-color:var(--bg)}
+button,input{color:inherit;background:var(--well);font:inherit;border:0;min-height:48px;border-radius:14px;padding-inline:14px;font-weight:550;touch-action:manipulation}
+button{cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+button:disabled{opacity:.52}
+button:active,button[aria-pressed=true],.primary{background:var(--accent);color:#321b0d}
+#packages{color:var(--accent);background:var(--well);padding-inline:14px;border-radius:24px}
+#packages:active{color:#321b0d;background:var(--accent)}
+/* Keep primary keys anchored to the bottom; reveal extras above them. The
+   disclosure never moves. Enter stays one column to its left, never in the
+   first slot used by Alt on the native terminal. */
+footer{grid-row:4;display:flex;flex-direction:column-reverse;gap:4px;border-top:1px solid var(--line);padding:7px 6px;min-width:0}
+.key-row{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
+.key-row[hidden]{display:none}
+.key-row button{padding:0;min-width:0;min-height:48px;border-radius:9px;font:500 14px/1 monospace}
+#keys-primary button:nth-child(n+4){font-size:18px}
+#extra-keys{display:grid;place-items:center;background:transparent}
+#extra-keys:active{background:var(--well);color:var(--ink)}
+#extra-keys span{width:11px;height:11px;border-top:2px solid;border-left:2px solid;transform:translateY(3px) rotate(45deg)}
+#extra-keys[aria-expanded=true] span{transform:translateY(-3px) rotate(225deg)}
+#enter{background:#4c301d;color:#ffceae;font:650 13px/1 system-ui,sans-serif}
+#enter:active{background:var(--accent);color:#321b0d}
+/* At 320px each primary key owns a contiguous 40×48 target. */
+@media(max-width:375px){
+  footer{padding-inline:4px}
+  .key-row{gap:2px}
+}
+@media(max-width:341px){
+  footer{padding-inline:0}
+  .key-row{gap:0}
+  .key-row button{box-shadow:inset 0 0 0 1px var(--bg)}
+}
+@media(max-width:319px){
+  .key-row{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+/* Under a short IME, page the single row instead of shrinking the live
+   terminal. The disclosure stays in the last column on either page. */
+@media(max-height:255px), (max-width:319px) and (max-height:332px){
+  footer{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:0;padding:4px 0}
+  footer .key-row{display:contents}
+  footer[data-extra-keys=true] #keys-primary button:not(#extra-keys){display:none}
+  footer #extra-keys{grid-column:8;grid-row:1}
+}
+dialog{width:min(94vw,450px);max-height:92dvh;color:inherit;border:1px solid var(--line);padding:18px;background:#232321;border-radius:24px}
+dialog::backdrop{background:#080703b8}
+dialog .row{margin-block:12px;flex-wrap:wrap}
+dialog .row:first-child{margin-top:0;justify-content:space-between}
+h2{font:700 24px/1.2 Georgia,serif;margin:0}
+#close{min-width:48px;font-size:20px}
+#about{color:var(--faint);margin-bottom:20px}
+input{min-width:0;flex:1 1 110px;border:1px solid var(--line)}
+#package-result{margin-block-start:16px;padding:12px 14px 4px;background:var(--well);border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere}
+#package-result[hidden],#details[hidden]{display:none}
+#package-result[hidden]{margin:0}
+#response{font-weight:650;color:var(--accent)}
+#package-result[data-tone="error"] #response{color:#ffdfd5}
+#saved{display:block;color:var(--faint);font-size:14px}
+#saved[hidden],#save-status[hidden]{display:none}
+#save-status{margin-block:12px;padding:12px 14px;background:var(--well);border-radius:12px}
+#save-note{margin:0;font-size:14px}
+#retry-save{width:100%;margin-top:12px}
+#manager[data-save=failed] #save-status{color:#ffdfd5;background:#502820}
+#manager[data-save=failed] #response{color:#ffdfd5}
+#manager[data-save] :is(#add,#index-actions,#after-add,#maintenance){display:none}
+#details summary{cursor:pointer;min-height:44px;padding-block:12px;font-size:14px;color:var(--faint)}
+#details summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+#command-output{margin:0 0 12px;font:13px/1.45 monospace;white-space:pre-wrap;overflow:auto;max-height:24dvh;color:var(--ink);overflow-wrap:anywhere}
+#message{grid-row:2;padding:8px 14px;background:#502820;color:#ffdfd5;overflow-y:auto;max-height:35dvh}
+#maintenance{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding-block-start:16px;margin-block-start:16px;border-top:1px solid var(--line)}
+#maintenance[hidden],#index-actions[hidden],#after-add[hidden]{display:none}
+#maintenance h3{font-size:15px;margin:0}
+#maintenance p,#upgrade-copy{color:var(--faint);margin:4px 0 0}
+#maintenance button{background:transparent;border:1px solid var(--line);color:var(--accent)}
+#upgrade-copy{margin-block:12px 18px}
+#upgrade-actions{justify-content:flex-end;margin-block-end:0}
+#after-add{justify-content:flex-end}
