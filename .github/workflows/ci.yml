@@ -60,14 +60,19 @@ jobs:
       # The whole workspace lives on a Blacksmith sticky disk, with Gradle's caches, the build folders and the SDK
       # packages the runner lacks, so a push compiles only what it changed. Nothing Production is built from it.
       - name: Mount the warm workspace
+        id: disk
         if: >-
           startsWith(vars.CI_RUNNER || 'blacksmith', 'blacksmith') &&
           (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: useblacksmith/stickydisk@61dac6a8aa5927f7d3343d9dbdc8153787d08a1c
         with:
           key: ${{ github.repository }}-workspace-v1
-          path: ${{ github.workspace }}
+          path: /mnt/workspace
           commit: on-change
+      # Bound here instead of mounted here: the runner stands in this folder, so a disk in it could never be let go.
+      - name: Put it where the runner works
+        if: steps.disk.outcome == 'success'
+        run: sudo mount --bind /mnt/workspace "$GITHUB_WORKSPACE"
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -98,10 +103,14 @@ jobs:
             **/build/reports/
             **/build/test-results/
           retention-days: 7
-      # A daemon left running would keep the disk busy when it is unmounted.
+      # The last step before the action that mounted the disk saves it.
       - name: Let go of the disk
-        if: always()
-        run: ./gradlew --stop
+        if: ${{ always() && steps.disk.outcome == 'success' }}
+        run: |
+          pkill java || true # The daemons of Gradle and Kotlin.
+          timeout 20 sh -c 'while pgrep java; do sleep 0.2; done' >/dev/null || true
+          cd /
+          sudo umount -l "$GITHUB_WORKSPACE"
   device:
     name: Android device integration
     needs: foundation
