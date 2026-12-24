@@ -61,6 +61,12 @@ Stop. Device tests do not establish physical-device latency, thermal or battery 
 chrome with Robolectric/Roborazzi into `build/screenshots/` (no emulator or device). The native
 terminal cannot run on the JVM, so its viewport shows a static sample in the selected scheme.
 
+## What Android CI keeps
+
+The Android build job runs on Blacksmith and keeps its workspace on a sticky disk, so it compiles
+only what changed. Pull requests from forks do not get the disk, and Production is never built
+from it. Set the repository variable CI_RUNNER to ubuntu-24.04 to use GitHub's runners instead.
+
 ## Versions
 
 For local builds versionCode is 1. CI uses 1000 + Android CI's run number; rerunning a run

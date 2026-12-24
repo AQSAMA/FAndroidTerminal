@@ -38,6 +38,7 @@ jobs:
         run: |
           python3 scripts/check_repository.py
           python3 -m unittest discover -s tests -v
+          python3 -B -m unittest discover -s scripts -p 'test_*.py'
       - name: Actual PTY host integration
         run: scripts/test-native-host.sh
       - name: Decide Android work
@@ -50,30 +51,43 @@ jobs:
     name: Android build and checks
     needs: foundation
     if: needs.foundation.outputs.build == 'true' && github.event_name != 'push'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNER || 'blacksmith-8vcpu-ubuntu-2404' }}
     timeout-minutes: 30
     env:
       BUILD_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
       BUILD_PR: ${{ github.event.pull_request.number }}
     steps:
+      # The whole workspace lives on a Blacksmith sticky disk, with Gradle's caches, the build folders and the SDK
+      # packages the runner lacks, so a push compiles only what it changed. Nothing Production is built from it.
+      - name: Mount the warm workspace
+        id: disk
+        if: >-
+          startsWith(vars.CI_RUNNER || 'blacksmith', 'blacksmith') &&
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: useblacksmith/stickydisk@61dac6a8aa5927f7d3343d9dbdc8153787d08a1c
+        with:
+          key: ${{ github.repository }}-workspace-v1
+          path: /mnt/workspace
+          commit: on-change
+      # Bound here instead of mounted here: the runner stands in this folder, so a disk in it could never be let go.
+      - name: Put it where the runner works
+        if: steps.disk.outcome == 'success'
+        run: sudo mount --bind /mnt/workspace "$GITHUB_WORKSPACE"
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          clean: false
           persist-credentials: false
       - name: Fetch only the compiled source dependency
         run: bash scripts/bootstrap.sh
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+      - uses: ./.github/actions/setup
         with:
-          distribution: temurin
-          java-version: '17'
-      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
-        with:
-          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0 ndk;28.2.13676358 cmake;3.22.1'
-      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c
+          java: '17'
+          sdk: cmake;3.22.1
       - name: Verify, build unsigned Preview and temporary Dev APK
         run: ./gradlew :core:runtime:testDebugUnitTest :app:lintDebug :app:assemblePreview :app:assembleDebug --console=plain
       - name: Package APKs and source metadata
-        run: python3 scripts/package_build.py
+        run: rm -rf dist && python3 scripts/package_build.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: android-build
@@ -89,11 +103,19 @@ jobs:
             **/build/reports/
             **/build/test-results/
           retention-days: 7
+      # The last step before the action that mounted the disk saves it.
+      - name: Let go of the disk
+        if: ${{ always() && steps.disk.outcome == 'success' }}
+        run: |
+          pkill java || true # The daemons of Gradle and Kotlin.
+          timeout 20 sh -c 'while pgrep java; do sleep 0.2; done' >/dev/null || true
+          cd /
+          sudo umount -l "$GITHUB_WORKSPACE"
   device:
     name: Android device integration
     needs: foundation
     if: (github.event_name == 'workflow_dispatch' && inputs.device_tests) || contains(github.event.pull_request.labels.*.name, 'device-tests')
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CI_RUNNER || 'blacksmith-4vcpu-ubuntu-2404' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09

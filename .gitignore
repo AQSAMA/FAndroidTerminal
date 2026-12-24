@@ -20,3 +20,7 @@ __pycache__/
 /third_party/termlib/
 /third_party/proot/
 /third_party/libandroid-shmem/
+
+# What CI keeps between runs, and what it makes
+/.ci/
+/out/
