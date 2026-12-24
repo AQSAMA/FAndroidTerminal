@@ -1,0 +1,9 @@
+# What scripts/ship.py needs to know about this repository. The script itself is the same file in all of them.
+name = "FAndroidTerminal"
+
+[ci]
+# Files that cannot change a build or a test. Everything else counts towards "these files were built before".
+ignore = ["*.md", "LICENSE", "docs/*", "references/*"]
+
+[release]
+first_version = "0.1.0"

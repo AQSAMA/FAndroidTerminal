@@ -1,89 +1,235 @@
-name: Production release
+name: Release
+run-name: >-
+  ${{ inputs.publish && format('Release {0}', inputs.version) || format('Build {0}', inputs.source || 'main') }}
+
+# Builds, signs and, when asked, publishes the app. Start it with `scripts/ship.py build` or `scripts/ship.py release`,
+# or from the Actions tab. The inputs are the same in sheaf, curiosity and FAndroidTerminal; docs/releases.md explains.
+
 on:
   workflow_dispatch:
     inputs:
-      version_name:
-        description: Version name (for example 0.1.0)
-        required: true
-        default: '0.1.0'
-        type: string
-      version_code:
-        description: Integer strictly greater than previous Production releases
-        required: true
-        type: string
+      source:
+        description: What to build - a branch, tag, commit or pull request number
+        default: main
+      version:
+        description: patch, minor, major, beta, or an exact version such as 1.4.0-beta.1
+        default: patch
       publish:
-        description: Publish a public Production release (otherwise signed artifact only)
-        default: false
+        description: Publish it as a GitHub release (merged commits only)
         type: boolean
+        default: false
+      draft:
+        description: Leave the release as a draft
+        type: boolean
+        default: false
+      abis:
+        description: Processor types, such as arm64-v8a,x86_64 (empty = the usual ones)
+        default: ""
+      bundle:
+        description: Also make an Android App Bundle
+        type: boolean
+        default: false
+      notes:
+        description: A few words above the generated release notes
+        default: ""
+
 permissions:
+  actions: read
   contents: read
+  pull-requests: read
+
 concurrency:
-  group: production-release
+  group: release-${{ inputs.publish && 'publish' || format('{0}-{1}', inputs.source, inputs.abis) }}
   cancel-in-progress: false
+
 jobs:
   build:
+    name: Build
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    env:
-      VERSION_NAME: ${{ inputs.version_name }}
-      VERSION_CODE: ${{ inputs.version_code }}
-      BUILD_COMMIT: ${{ github.sha }}
+    runs-on: ${{ vars.CI_RUNNER || 'blacksmith-8vcpu-ubuntu-2404' }}
+    timeout-minutes: 30
+    outputs:
+      commit: ${{ steps.what.outputs.commit }}
+      version: ${{ steps.build.outputs.version || steps.what.outputs.version }}
+      tag: ${{ steps.what.outputs.tag }}
+      name: ${{ steps.what.outputs.name }}
+      preview: ${{ steps.what.outputs.preview }}
+      package: ${{ steps.build.outputs.package }}
+      code: ${{ steps.build.outputs.code }}
+      marker: ${{ steps.what.outputs.marker }}-${{ steps.plan.outputs.fingerprint }}
+      reuse: ${{ steps.reuse.outputs.run }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      # No warm disk here. This repository is public and its pull requests write to CI's disk; what is signed is
+      # built from the source alone.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          clean: false
           persist-credentials: false
-      - run: bash scripts/bootstrap.sh
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
-        with:
-          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0 ndk;28.2.13676358 cmake;3.22.1'
-      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c
-      - name: Verify and build unsigned Production
+
+      # What is built may be older than these tools, or change them. The ones used here are always the workflow's own.
+      - name: Settle the commit and the version
+        id: what
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.source || 'main' }}
+          VERSION: ${{ inputs.version }}
+          PUBLISH: ${{ inputs.publish }}
+          ABIS: ${{ inputs.abis }}
+          BUNDLE: ${{ inputs.bundle }}
         run: |
-          ./gradlew :core:runtime:testDebugUnitTest :app:lintRelease :app:assembleRelease --console=plain
-          python3 scripts/package_release.py
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+          rm -rf .ci/tools && mkdir -p .ci/tools/.github
+          cp -r scripts ship.toml .ci/tools/
+          cp -r .github/actions .ci/tools/.github/
+          publish=(); [ "$PUBLISH" = true ] && publish=(--publish)
+          [[ "$ABIS" =~ ^[a-z0-9_,-]*$ ]] || { echo "::error::abis must look like arm64-v8a,x86_64"; exit 1; }
+          python3 -B .ci/tools/scripts/ship.py resolve --source "$SOURCE" --version "$VERSION" "${publish[@]}"
+          pull="$(sed -n 's/^pull=//p' "$GITHUB_OUTPUT")"
+          abis="${ABIS:-usual}"; [ "$BUNDLE" = true ] && abis="$abis-bundle"
+          echo "marker=release-${pull:-main}-${abis//,/_}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          name: production-unsigned
-          path: dist/
-          retention-days: 7
+          ref: ${{ steps.what.outputs.commit }}
+          clean: false
+          persist-credentials: false
+
+      - name: Were these files built before?
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B .ci/tools/scripts/ship.py plan "${{ steps.what.outputs.marker }}"
+
+      - name: Then sign nothing anew
+        id: reuse
+        if: ${{ !inputs.publish }}
+        env:
+          OUTPUTS: ${{ toJSON(steps.plan.outputs) }}
+          MARKER: ${{ steps.what.outputs.marker }}
+        run: echo "run=$(jq -r --arg key "$MARKER-run" '.[$key] // ""' <<< "$OUTPUTS")" >> "$GITHUB_OUTPUT"
+
+      - uses: ./.ci/tools/.github/actions/setup
+        if: steps.reuse.outputs.run == ''
+        with:
+          java: 17
+          sdk: cmake;3.22.1
+
+      - name: Build
+        id: build
+        if: steps.reuse.outputs.run == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ steps.what.outputs.name }}
+          VERSION: ${{ steps.what.outputs.version }}
+          CODE: ${{ steps.what.outputs.code }}
+          PULL: ${{ steps.what.outputs.pull }}
+          PREVIEW: ${{ steps.what.outputs.preview }}
+          ABIS: ${{ inputs.abis }}
+          PUBLISH: ${{ inputs.publish || false }}
+          BUNDLE: ${{ inputs.bundle || false }}
+        run: .ci/tools/scripts/build-release.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: steps.reuse.outputs.run == ''
+        with:
+          name: unsigned
+          path: out/unsigned/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+      # What turns a crash report of this build back into names.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: steps.reuse.outputs.run == ''
+        with:
+          name: mapping-${{ steps.what.outputs.name }}
+          path: out/mapping.txt
+          if-no-files-found: ignore
+          retention-days: ${{ inputs.publish && 90 || 7 }}
+
+      - name: Let go of the disk
+        if: ${{ always() && steps.build.outcome != 'skipped' }}
+        run: ./gradlew --stop >/dev/null || true
+
+  # Apart from the build, so that no code of the app or its build ever runs beside the signing key.
   sign:
+    name: ${{ inputs.publish && 'Sign and publish' || 'Sign' }}
     needs: build
-    runs-on: ubuntu-24.04
-    environment: production
+    runs-on: ${{ vars.CI_RUNNER || 'blacksmith-2vcpu-ubuntu-2404' }}
+    timeout-minutes: 10
+    # Each holds its own signing key. Only a merged commit gets the one of production.
+    environment: ${{ needs.build.outputs.preview == 'false' && 'production' || 'preview' }}
     permissions:
       actions: read
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      NAME: ${{ needs.build.outputs.name }}
+      REUSE: ${{ needs.build.outputs.reuse }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
-        with:
-          packages: 'build-tools;37.0.0'
-      - name: Sign verified Production artifact
+
+      - name: Fetch what was built
+        run: |
+          if [ -n "$REUSE" ]; then
+            gh run download "$REUSE" --pattern 'release-*' --dir out/found
+            mkdir -p out/signed
+            mv out/found/*/* out/signed/
+          else
+            gh run download "$GITHUB_RUN_ID" --name unsigned --dir out/unsigned
+          fi
+
+      - name: Sign and check
+        if: needs.build.outputs.reuse == ''
         env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION_NAME: ${{ inputs.version_name }}
-          VERSION_CODE: ${{ inputs.version_code }}
-          PUBLISH_RELEASE: ${{ inputs.publish }}
+          PACKAGE: ${{ needs.build.outputs.package }}
+          VERSION: ${{ needs.build.outputs.version }}
+          CODE: ${{ needs.build.outputs.code }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name production-unsigned --dir "$RUNNER_TEMP/production-input"
-          python3 scripts/publish_release.py "$RUNNER_TEMP/production-input"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+          export PATH="$JAVA_HOME_17_X64/bin:$PATH"
+          python3 -B scripts/ship.py sign out/unsigned --out out/signed \
+            --package "$PACKAGE" --version "$VERSION" --code "$CODE"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: upload
         with:
-          name: production-signed
-          path: dist/
-          retention-days: 30
+          name: release-${{ needs.build.outputs.name }}
+          path: out/signed/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Say where it is
+        env:
+          URL: ${{ steps.upload.outputs.artifact-url }}
+        run: |
+          echo "### [Download $NAME]($URL)" >> "$GITHUB_STEP_SUMMARY"
+          [ -z "$REUSE" ] || echo "Built before from the same files, in run $REUSE." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish
+        if: inputs.publish
+        env:
+          TAG: ${{ needs.build.outputs.tag }}
+          COMMIT: ${{ needs.build.outputs.commit }}
+          CODE: ${{ needs.build.outputs.code }}
+          NOTES: ${{ inputs.notes }}
+          DRAFT: ${{ inputs.draft }}
+        run: |
+          draft=(); [ "$DRAFT" = true ] && draft=(--draft)
+          python3 -B scripts/ship.py publish out/signed --tag "$TAG" --commit "$COMMIT" --code "$CODE" \
+            --notes "$NOTES" "${draft[@]}"
+
+      - name: Remember what was built
+        if: ${{ !inputs.publish }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: passed-${{ needs.build.outputs.marker }}
+          path: ship.toml
+          overwrite: true
+          retention-days: 13

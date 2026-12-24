@@ -36,11 +36,23 @@ setup; they do not silently produce a different Preview signature.
 
 ## Production
 
-The Production release workflow is manual and accepts main only. Supply version_name and a
-new version_code. By default it produces a signed artifact only; explicitly enable publish
-to create a public release. Build/check jobs have no signing secrets. The signing job is in
-the production environment, checks artifact identity and uses the distinct Production key.
-Publication refuses existing versions and non-increasing recorded Production version codes.
+scripts/ship.py starts and follows the Release workflow, which runs from main only. It needs
+Python 3.11 and a signed-in `gh`, and is the same tool in sheaf, curiosity and here.
+
+```sh
+scripts/ship.py status                    # what is running, what was released
+scripts/ship.py test                      # Android CI on the current branch
+scripts/ship.py build                     # main, signed with the Production key, not published
+scripts/ship.py build --pr 12             # a pull request, signed with the Preview key
+scripts/ship.py release patch --draft     # the next version: patch, minor, major, beta or 1.4.0
+```
+
+The version code is the number of minutes since 2020, so it always increases. Only commits
+on main are published or get the Production key. The build job has no signing secrets; the
+signing job uses the production or preview environment and refuses an APK that is debuggable
+or not the package, version and code it should be. Publication refuses existing versions and
+non-increasing version codes, and uploads every file before the release becomes public.
+This build is always clean: it never reads the disk Android CI keeps between pull requests.
 Do not rotate either channel's key to repair an ordinary CI failure. Preserve local backups.
 
 See github-setup.md for one-time administration and signing setup. No personal access token

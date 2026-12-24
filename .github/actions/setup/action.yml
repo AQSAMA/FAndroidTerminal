@@ -1,0 +1,87 @@
+name: Set up the build
+description: >-
+  Java, Gradle, Rust and what the runner's image lacks, kept in `.ci` on the sticky disk that holds the workspace. A
+  later run finds them in place and downloads nothing. The same file in sheaf, curiosity and FAndroidTerminal.
+
+inputs:
+  java:
+    description: The Java version. The runner's image has 11, 17, 21 and 25.
+    required: true
+  rust:
+    description: The folder whose rust-toolchain.toml names the Rust version. Left out, Rust is not set up.
+    default: ""
+  cargo-ndk:
+    description: The version of cargo-ndk to install.
+    default: ""
+  sdk:
+    description: Android SDK packages the runner's image lacks, separated by spaces.
+    default: ""
+  fonts:
+    description: Set to true to install Roboto and Noto, for screens that are drawn on the runner.
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Tools from the disk
+      shell: bash
+      env:
+        JAVA: ${{ inputs.java }}
+        RUST: ${{ inputs.rust }}
+        CARGO_NDK: ${{ inputs.cargo-ndk }}
+        SDK: ${{ inputs.sdk }}
+        FONTS: ${{ inputs.fonts }}
+      run: |
+        ci="$GITHUB_WORKSPACE/.ci"
+        mkdir -p "$ci"/{gradle,cargo/bin,rustup,sdk,m2}
+        java="JAVA_HOME_${JAVA}_X64"
+        export CARGO_HOME="$ci/cargo" RUSTUP_HOME="$ci/rustup"
+        {
+          echo "JAVA_HOME=${!java}"
+          echo "GRADLE_USER_HOME=$ci/gradle"
+          echo "CARGO_HOME=$CARGO_HOME"
+          echo "RUSTUP_HOME=$RUSTUP_HOME"
+          # The runner sets XDG_CONFIG_HOME, which would make the Android plugin create a second debug key there.
+          echo "ANDROID_USER_HOME=$HOME/.android"
+        } >> "$GITHUB_ENV"
+        { echo "$CARGO_HOME/bin"; echo "${!java}/bin"; } >> "$GITHUB_PATH"
+        # Robolectric keeps the Android versions it tests on in Maven's folder.
+        [ -e ~/.m2 ] || ln -s "$ci/m2" ~/.m2
+
+        if [ -n "$RUST" ]; then
+          (cd "$RUST" && { rustup show active-toolchain || rustup toolchain install; })
+        fi
+
+        if [ -n "$CARGO_NDK" ] && [ "$(cat "$ci/cargo-ndk-version" 2>/dev/null)" != "$CARGO_NDK" ]; then
+          curl -fsSL --retry 3 "https://github.com/bbqsrc/cargo-ndk/releases/download/v$CARGO_NDK/cargo-ndk-x86_64-unknown-linux-gnu-v$CARGO_NDK.tgz" \
+            | tar -xz --strip-components=1 -C "$CARGO_HOME/bin"
+          chmod +x "$CARGO_HOME/bin/cargo-ndk"
+          echo "$CARGO_NDK" > "$ci/cargo-ndk-version"
+        fi
+
+        # A package is installed once, moved to the disk and linked into the SDK from then on.
+        for package in $SDK; do
+          path="${package//;//}"
+          [ -e "$ANDROID_HOME/$path" ] && continue
+          if [ ! -e "$ci/sdk/$path/package.xml" ]; then
+            yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "$package" >/dev/null || true
+            rm -rf "${ci:?}/sdk/$path"
+            mkdir -p "$(dirname "$ci/sdk/$path")"
+            mv "$ANDROID_HOME/$path" "$ci/sdk/$path"
+          fi
+          mkdir -p "$(dirname "$ANDROID_HOME/$path")"
+          ln -s "$ci/sdk/$path" "$ANDROID_HOME/$path"
+        done
+
+        if [ "$FONTS" = true ]; then
+          if [ -z "$(ls -A "$ci/fonts" 2>/dev/null)" ]; then
+            mkdir -p "$ci/fonts"
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends fonts-roboto fonts-noto-core >/dev/null
+            cp -a /usr/share/fonts/truetype/roboto/. "$ci/fonts/"
+            cp -a /usr/share/fonts/truetype/noto/Noto{Sans-,SansArabic,NaskhArabic,KufiArabic,Mono}*.ttf "$ci/fonts/"
+          fi
+          mkdir -p ~/.local/share/fonts
+          ln -sfn "$ci/fonts" ~/.local/share/fonts/ci
+          fc-cache -f ~/.local/share/fonts
+        fi
