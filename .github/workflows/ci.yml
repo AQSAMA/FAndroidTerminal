@@ -20,7 +20,7 @@ jobs:
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 5
     steps:
-      - uses: useblacksmith/stickydisk@a6f249f8370a56aa9dc4adfee19b3127d0f7f9ec
+      - uses: useblacksmith/stickydisk@61dac6a8aa5927f7d3343d9dbdc8153787d08a1c
         with:
           key: probe-v1
           path: ${{ github.workspace }}
