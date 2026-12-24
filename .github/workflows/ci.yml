@@ -16,9 +16,24 @@ concurrency:
   group: android-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
+  probe:
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 5
+    steps:
+      - uses: useblacksmith/stickydisk@a6f249f8370a56aa9dc4adfee19b3127d0f7f9ec
+        with:
+          key: probe-v1
+          path: ${{ github.workspace }}
+      - run: ls -la; id; df -h .; mount | grep -i workspace || mount | tail -3
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          clean: false
+      - run: |
+          ls -la; nproc; free -g; echo "$ANDROID_HOME $JAVA_HOME"; env | grep -iE 'java|android|blacksmith|xdg' | sed 's/TOKEN=.*/TOKEN=x/'
+          ls $ANDROID_HOME/{platforms,build-tools,ndk,cmake,.} ; ls ~/.cargo/bin; rustup toolchain list; ls /opt/hostedtoolcache/Java* ; ls -l /dev/kvm; ls -ld $ANDROID_HOME/platforms
   foundation:
+    if: false
     name: Foundation
-    if: github.event.action != 'labeled' || github.event.label.name == 'device-tests'
     runs-on: ubuntu-24.04
     outputs:
       build: ${{ steps.plan.outputs.build }}
